@@ -187,3 +187,18 @@ test('6. Migration script is strictly additive and non-destructive', () => {
   assert.ok(sql.includes("column_name = 'language_details'"))
   assert.ok(sql.includes("column_name = 'session_language'"))
 })
+
+test('7. Mentor language_details production repair migration is transactional, idempotent, and nullable', () => {
+  const repairSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261217143000_mentors_language_details.sql'),
+    'utf-8'
+  )
+
+  assert.ok(repairSql.includes('BEGIN;'), 'Repair must wrap DDL in explicit transaction')
+  assert.ok(repairSql.includes("SET LOCAL lock_timeout = '3s';"), 'Repair must enforce 3s lock timeout')
+  assert.ok(repairSql.includes('ADD COLUMN IF NOT EXISTS language_details jsonb DEFAULT'), 'Must add nullable jsonb language_details idempotently')
+  assert.ok(!/language_details\s+jsonb[^;\n]*NOT\s+NULL/i.test(repairSql), 'Must remain nullable because AuthContext writes merged.languageDetails ?? null')
+  assert.ok(repairSql.includes("NOTIFY pgrst, 'reload schema';"), 'Must reload PostgREST schema cache')
+  assert.ok(repairSql.includes('COMMIT;'), 'Must commit transaction cleanly')
+  assert.ok(!/DROP\s+(TABLE|COLUMN)|TRUNCATE|DELETE\s+FROM/i.test(repairSql), 'Must never contain destructive DDL/DML')
+})
