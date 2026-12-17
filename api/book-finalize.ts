@@ -19,6 +19,13 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 import nodemailer from 'nodemailer'
+import {
+  applyCorsHeaders,
+  createGoogleMeetRoomWithRecovery,
+  GoogleMeetError,
+  isValidMeetUrl,
+  resolveCentralMeetCredentials,
+} from './_googleMeet.js'
 
 // ─── Supabase admin client ────────────────────────────────────────────────────
 function adminSupabase() {
@@ -28,283 +35,40 @@ function adminSupabase() {
   return createClient(url, key, { auth: { persistSession: false } })
 }
 
-// ─── Verify JWT ───────────────────────────────────────────────────────────────
-async function verifyJwt(authHeader: string | undefined): Promise<string> {
+// ─── Authoritative Supabase JWT verification ─────────────────────────────────
+async function verifyJwt(
+  authHeader: string | undefined,
+  db: ReturnType<typeof adminSupabase>,
+): Promise<string> {
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
   if (!token) {
     console.error('[BOOK-FINALIZE] Missing authorization header')
     throw new Error('Not authenticated.')
   }
 
-  try {
-    // Decode JWT to extract user ID without needing to call Supabase auth endpoint
-    // JWT format: header.payload.signature
-    const parts = token.split('.')
-    if (parts.length !== 3) {
-      throw new Error('Invalid token format.')
-    }
-
-    // Decode payload (add padding if needed)
-    const payload = parts[1]
-    const padded = payload + '='.repeat((4 - payload.length % 4) % 4)
-    const decoded = JSON.parse(Buffer.from(padded, 'base64').toString()) as { sub?: string; user_id?: string }
-
-    const userId = decoded.sub || decoded.user_id
-    if (!userId) {
-      console.error('[BOOK-FINALIZE] No user ID in JWT')
-      throw new Error('Could not identify user from token.')
-    }
-
-    console.log('[BOOK-FINALIZE] JWT decoded for user:', userId)
-    return userId
-  } catch (err: any) {
-    console.error('[BOOK-FINALIZE] JWT decoding error:', err.message)
-    throw new Error('Authentication failed.')
-  }
-}
-
-// ─── Resolve central Google Meet credentials ──────────────────────────────────
-// Hierarchy:
-//   1. google_service_connections table (written by /api/admin-meet-callback)
-//   2. GOOGLE_MEET_REFRESH_TOKEN or HELPAMART_GOOGLE_REFRESH_TOKEN env vars
-async function getCentralMeetCredentials(db: ReturnType<typeof adminSupabase>): Promise<{
-  clientId: string
-  clientSecret: string
-  refreshToken: string
-  cachedAccessToken?: string | null
-  connectionKey?: string
-} | null> {
-  const clientId = process.env.GOOGLE_CLIENT_ID
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET
-
-  if (!clientId || !clientSecret) {
-    console.error('[FINALIZE] CRITICAL: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET not set in Vercel env vars')
-    return null
+  const { data, error } = await db.auth.getUser(token)
+  if (!error && data?.user?.id) {
+    return data.user.id
   }
 
-  let refreshToken: string | null = null
-  let cachedAccessToken: string | null = null
-  let connectionKey = 'helpamart_meet'
-
-  // 1. Try DB (authoritative)
-  try {
-    const { data: conn, error: dbErr } = await db
-      .from('google_service_connections')
-      .select('key, refresh_token, access_token, expiry, status, account_email')
-      .in('key', ['helpamart_meet', 'helpamart_organizer'])
-      .eq('status', 'connected')
-      .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (dbErr) {
-      console.warn(`[FINALIZE] google_service_connections query error: ${dbErr.message}`)
-    }
-
-    if (conn?.status === 'connected' && conn.refresh_token) {
-      refreshToken = conn.refresh_token
-      connectionKey = conn.key || 'helpamart_meet'
-      console.log(`[FINALIZE] Central Google Meet token resolved from DB (account: ${conn.account_email || 'unknown'}, key: ${connectionKey})`)
-
-      // Check if access_token in DB is still valid (with 5 min safety buffer)
-      if (conn.access_token && conn.expiry) {
-        const expiryMs = new Date(conn.expiry).getTime()
-        const bufferMs = 5 * 60 * 1000 // 5 minutes
-        if (!isNaN(expiryMs) && expiryMs > Date.now() + bufferMs) {
-          cachedAccessToken = conn.access_token
-          console.log('[FINALIZE] Active valid Google access token found in DB cache (expires:', conn.expiry, ')')
-        }
-      }
-    }
-  } catch (e: any) {
-    console.error(`[FINALIZE] google_service_connections lookup failed: ${e?.message}`)
-  }
-
-  // 2. Env var fallback
-  if (!refreshToken) {
-    const envToken = process.env.GOOGLE_MEET_REFRESH_TOKEN || process.env.HELPAMART_GOOGLE_REFRESH_TOKEN
-    if (envToken) {
-      refreshToken = envToken
-      console.log(`[FINALIZE] Central Google Meet token resolved from env_var`)
+  const url = process.env.SUPABASE_URL!
+  const anonKey =
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  if (anonKey) {
+    const res = await fetch(`${url}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: anonKey },
+    })
+    if (res.ok) {
+      const user = (await res.json()) as { id?: string }
+      if (user?.id) return user.id
     }
   }
 
-  if (!refreshToken) {
-    console.error(`[FINALIZE] CRITICAL: No Google Meet refresh token found (DB or env). Visit /admin/meet to authorize.`)
-    return null
-  }
-
-  return { clientId, clientSecret, refreshToken, cachedAccessToken, connectionKey }
-}
-
-// ─── Generate Google access token from refresh token ──────────────────────────
-async function getGoogleAccessToken(
-  creds: {
-    clientId: string
-    clientSecret: string
-    refreshToken: string
-    cachedAccessToken?: string | null
-    connectionKey?: string
-  },
-  db?: ReturnType<typeof adminSupabase>
-): Promise<string> {
-  // If we have an active, valid cached access token, use it directly
-  if (creds.cachedAccessToken) {
-    return creds.cachedAccessToken
-  }
-
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: creds.clientId,
-      client_secret: creds.clientSecret,
-      refresh_token: creds.refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  })
-
-  if (!tokenRes.ok) {
-    const errText = await tokenRes.text()
-    console.error('[FINALIZE] Google OAuth token refresh FAILED (HTTP', tokenRes.status, '):', errText)
-    
-    let isInvalidGrant = false
-    try {
-      const parsed = JSON.parse(errText)
-      if (
-        parsed.error === 'invalid_grant' ||
-        String(parsed.error_description || '').toLowerCase().includes('revoked') ||
-        String(parsed.error_description || '').toLowerCase().includes('expired')
-      ) {
-        isInvalidGrant = true
-      }
-    } catch {
-      if (errText.includes('invalid_grant')) isInvalidGrant = true
-    }
-
-    if (isInvalidGrant && db) {
-      console.warn('[FINALIZE] Refresh token is expired or revoked. Marking google_service_connections as disconnected in DB.')
-      try {
-        await db
-          .from('google_service_connections')
-          .update({
-            status: 'disconnected',
-            updated_at: new Date().toISOString(),
-          })
-          .in('key', ['helpamart_meet', 'helpamart_organizer'])
-      } catch (markErr: any) {
-        console.error('[FINALIZE] Failed to update connection status to disconnected:', markErr?.message)
-      }
-    }
-
-    const error = new Error(
-      isInvalidGrant
-        ? 'Google Meet authorization expired or revoked. Re-authorization is required at /admin/meet.'
-        : `Google token refresh failed (HTTP ${tokenRes.status})`
-    )
-    ;(error as any).isInvalidGrant = isInvalidGrant
-    throw error
-  }
-
-  const tokenData = (await tokenRes.json()) as {
-    access_token?: string
-    expires_in?: number
-    refresh_token?: string
-    error?: string
-    error_description?: string
-  }
-
-  if (tokenData.error) {
-    console.error('[FINALIZE] Google OAuth token error field:', tokenData.error, tokenData.error_description)
-    throw new Error(`Google token error: ${tokenData.error}`)
-  }
-  if (!tokenData.access_token) {
-    throw new Error('Google token refresh returned no access_token.')
-  }
-
-  // Persist the newly acquired access_token, expiry, and any rotated refresh_token to DB
-  if (db) {
-    try {
-      const expiresInSec = typeof tokenData.expires_in === 'number' ? tokenData.expires_in : 3600
-      const expiryDate = new Date(Date.now() + Math.max(0, expiresInSec - 60) * 1000).toISOString()
-      const updatePayload: Record<string, any> = {
-        access_token: tokenData.access_token,
-        expiry: expiryDate,
-        status: 'connected',
-        updated_at: new Date().toISOString(),
-      }
-      if (tokenData.refresh_token) {
-        updatePayload.refresh_token = tokenData.refresh_token
-        console.log('[FINALIZE] Google issued rotated refresh_token; persisting to DB')
-      }
-
-      await db
-        .from('google_service_connections')
-        .update(updatePayload)
-        .in('key', ['helpamart_meet', 'helpamart_organizer'])
-
-      console.log('[FINALIZE] Cached fresh Google access token and expiry to DB')
-    } catch (saveErr: any) {
-      console.warn('[FINALIZE] Failed to cache access token in DB (non-fatal):', saveErr?.message)
-    }
-  }
-
-  return tokenData.access_token
-}
-
-// ─── Create real Google Meet space via Google Meet REST API v2 ────────────────
-// Direct call to POST https://meet.googleapis.com/v2/spaces
-// Returns the real meetingUri generated by Google
-async function createGoogleMeetSpace(accessToken: string): Promise<{
-  meetingUri: string
-  spaceName: string
-  meetingCode: string
-}> {
-  console.log('[FINALIZE] Calling Google Meet REST API: POST https://meet.googleapis.com/v2/spaces')
-
-  const meetRes = await fetch('https://meet.googleapis.com/v2/spaces', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({}),
-  })
-
-  if (!meetRes.ok) {
-    const errText = await meetRes.text()
-    let parsedErr: any = null
-    try { parsedErr = JSON.parse(errText) } catch { /* raw text */ }
-    const googleErrMsg = parsedErr?.error?.message || parsedErr?.message || errText
-    const googleErrStatus = parsedErr?.error?.status || parsedErr?.status || 'UNKNOWN'
-    console.error(
-      `[FINALIZE] Google Meet API spaces.create FAILED:`,
-      `HTTP ${meetRes.status}`,
-      `status=${googleErrStatus}`,
-      `message=${googleErrMsg}`,
-      `full_body=${errText}`,
-    )
-    throw new Error(`Google Meet API error (HTTP ${meetRes.status} ${googleErrStatus}): ${googleErrMsg}`)
-  }
-
-  const meetData = (await meetRes.json()) as {
-    name?: string
-    meetingUri?: string
-    meetingCode?: string
-  }
-
-  const meetingUri = meetData.meetingUri
-  if (!meetingUri || typeof meetingUri !== 'string' || !meetingUri.startsWith('https://meet.google.com/')) {
-    console.error('[FINALIZE] Google Meet API returned unexpected body:', JSON.stringify(meetData))
-    throw new Error(`Google Meet API did not return a valid meetingUri. Body: ${JSON.stringify(meetData)}`)
-  }
-
-  console.log(`[FINALIZE] Google Meet space created successfully: ${meetingUri} (space: ${meetData.name || 'none'})`)
-  return {
-    meetingUri,
-    spaceName: meetData.name || '',
-    meetingCode: meetData.meetingCode || '',
-  }
+  console.error('[BOOK-FINALIZE] Session token verification failed:', error?.message || 'unauthorized')
+  throw new Error('Session expired. Please sign in again.')
 }
 
 // ─── Email helpers (Hostinger SMTP) ───────────────────────────────────────────
@@ -538,17 +302,16 @@ async function sendMenteeBookingEmail(opts: {
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || 'https://www.helpamart.com')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  applyCorsHeaders(req, res, 'POST, OPTIONS', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
 
-  console.log('[FINALIZE] Request received')
+  const requestId = crypto.randomUUID().slice(0, 8)
+  console.log(`[FINALIZE] req=${requestId} Request received`)
 
   try {
-    const userId = await verifyJwt(req.headers.authorization)
     const db = adminSupabase()
+    const userId = await verifyJwt(req.headers.authorization, db)
 
     const { bookingId } = req.body as { bookingId?: string }
 
@@ -607,45 +370,90 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       mentorEmail = mentorProfile?.email
     }
 
-    // Create (or reuse existing) Google Meet space — idempotent
+    // Create (or reuse existing) Google Meet space — idempotent & atomic across retries
     let meetUrl: string
-    if (booking.meet_link) {
-      // Reuse existing Meet link — do not create a duplicate space
-      meetUrl = booking.meet_link
-      console.log('[FINALIZE] Reusing existing Meet link:', meetUrl.slice(0, 30) + '...')
-    } else {
-      console.log('[FINALIZE] Resolving central Google Meet credentials...')
-      const creds = await getCentralMeetCredentials(db)
-      if (!creds) {
-        throw new Error('Google Meet credentials not configured in DB or environment. Please visit /admin/meet to connect.')
-      }
-      const accessToken = await getGoogleAccessToken(creds, db)
-      const meetSpace = await createGoogleMeetSpace(accessToken)
-      meetUrl = meetSpace.meetingUri
-      console.log('[FINALIZE] Google Meet created:', meetUrl.slice(0, 30) + '...')
+    let shouldSendNotifications = false
 
-      // Save Meet link to booking
-      const { error: primaryUpdateErr } = await db
+    if (isValidMeetUrl(booking.meet_link)) {
+      meetUrl = booking.meet_link
+      console.log(`[FINALIZE] req=${requestId} Reusing existing Meet link`)
+    } else {
+      console.log(`[FINALIZE] req=${requestId} Resolving central Google Meet credentials...`)
+      const credResolution = await resolveCentralMeetCredentials(db, {
+        requestId,
+        logPrefix: '[FINALIZE]',
+      })
+      if (!credResolution.ok) {
+        return res.status(503).json({
+          error: credResolution.userMessage,
+          code: credResolution.code,
+          hint: credResolution.detail,
+          requestId,
+        })
+      }
+
+      const meetSpace = await createGoogleMeetRoomWithRecovery(credResolution.credentials, db, {
+        requestId,
+        logPrefix: '[FINALIZE]',
+      })
+      const candidateMeetUrl = meetSpace.meetingUri
+
+      // Conditionally persist meet_link only when still NULL so concurrent retries never double-notify
+      let { data: updatedRows, error: updateErr } = await db
         .from('bookings')
         .update({
-          meet_link: meetUrl,
+          meet_link: candidateMeetUrl,
           meet_space_name: meetSpace.spaceName || null,
           updated_at: new Date().toISOString(),
         })
         .eq('id', bookingId)
+        .is('meet_link', null)
+        .select('id, meet_link')
 
-      // Fallback if meet_space_name column not found in DB schema
-      if (primaryUpdateErr?.code === 'PGRST204' && primaryUpdateErr?.message?.includes('meet_space_name')) {
-        await db
+      if (updateErr?.code === 'PGRST204' && updateErr.message?.includes('meet_space_name')) {
+        const retryUpdate = await db
           .from('bookings')
-          .update({ meet_link: meetUrl, updated_at: new Date().toISOString() })
+          .update({ meet_link: candidateMeetUrl, updated_at: new Date().toISOString() })
           .eq('id', bookingId)
+          .is('meet_link', null)
+          .select('id, meet_link')
+        updatedRows = retryUpdate.data
+        updateErr = retryUpdate.error
+      }
+
+      if (updateErr) {
+        console.error(`[FINALIZE] req=${requestId} Booking persistence error:`, updateErr.message)
+        return res.status(500).json({
+          error: 'Could not save Google Meet link for this booking. Your payment remains confirmed — please retry.',
+          code: 'BOOKING_PERSISTENCE_FAILED',
+          requestId,
+        })
+      }
+
+      if (Array.isArray(updatedRows) && updatedRows.length > 0 && isValidMeetUrl(updatedRows[0].meet_link)) {
+        meetUrl = updatedRows[0].meet_link
+        shouldSendNotifications = true
+      } else {
+        // Another concurrent request finalized this booking milliseconds earlier
+        const { data: latestRow } = await db
+          .from('bookings')
+          .select('meet_link')
+          .eq('id', bookingId)
+          .maybeSingle()
+
+        if (!isValidMeetUrl(latestRow?.meet_link)) {
+          return res.status(500).json({
+            error: 'Could not verify saved Google Meet link. Please retry.',
+            code: 'BOOKING_PERSISTENCE_FAILED',
+            requestId,
+          })
+        }
+        meetUrl = latestRow.meet_link
       }
     }
 
-    // Send confirmation emails and notifications only on FIRST finalization
-    // (i.e. when the Meet link was not previously set — avoids duplicate sends on retry)
-    if (!booking.meet_link) {
+    // Send confirmation emails and notifications only once when transition NULL -> meet_link succeeded
+    if (shouldSendNotifications) {
       console.log('[FINALIZE] Sending confirmation emails...')
       const priceCents = booking.price_cents ?? 9900
 
@@ -726,23 +534,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       booking: {
         id: bookingId,
         meetUrl,
+        meetLink: meetUrl,
         status: 'confirmed',
       },
     })
   } catch (err: any) {
-    console.error('[FINALIZE] Error:', err?.message || err)
-    const isAuthErr =
-      err?.isInvalidGrant ||
-      String(err?.message || '').toLowerCase().includes('authorization') ||
-      String(err?.message || '').toLowerCase().includes('token') ||
-      String(err?.message || '').toLowerCase().includes('google meet')
-    return res.status(500).json({
-      error: isAuthErr
-        ? 'We could not generate the Google Meet room for this session. Please try again in a few moments, or contact support.'
-        : (err?.message || 'Booking finalization failed.'),
-      hint: isAuthErr
-        ? 'Google Meet authorization expired. Please reconnect the central Google account at /admin/meet.'
-        : undefined,
+    console.error(`[FINALIZE] req=${requestId} Error:`, err?.message || err)
+    if (err instanceof GoogleMeetError) {
+      return res.status(err.httpStatus).json({
+        error: err.userMessage,
+        code: err.code,
+        hint: err.hint,
+        requestId,
+      })
+    }
+    const msg = String(err?.message || '')
+    const isAuth = msg.toLowerCase().includes('authenticated') || msg.toLowerCase().includes('sign in')
+    return res.status(isAuth ? 401 : 500).json({
+      error: msg || 'Booking finalization failed.',
+      requestId,
     })
   }
 }

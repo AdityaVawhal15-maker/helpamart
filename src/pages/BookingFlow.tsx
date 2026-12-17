@@ -326,13 +326,14 @@ export default function BookingFlow() {
               currency={displayCurrency}
               environment={(sessionStorage.getItem('cashfreeEnvironment') as 'sandbox' | 'production') || 'sandbox'}
               onSuccess={async () => {
-                // Clear session storage
+                const paidOrderId = sessionStorage.getItem('cashfreeOrderId') || ''
+                // Clear transient session storage markers once payment verified
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
                 sessionStorage.removeItem('cashfreePaymentSessionId')
                 sessionStorage.removeItem('cashfreeEnvironment')
                 
-                // Fetch the completed booking
+                // Finalize paid booking (generates Google Meet room idempotently)
                 try {
                   const { data: sessionData } = await supabase.auth.getSession()
                   const token = sessionData?.session?.access_token
@@ -355,6 +356,10 @@ export default function BookingFlow() {
                   setStep('done')
                 } catch (err) {
                   toast((err as Error).message || 'Failed to finalize booking', 'error')
+                  if (paidOrderId) {
+                    navigate(`/booking-payment-result?order_id=${encodeURIComponent(paidOrderId)}`)
+                    return
+                  }
                   setStep('confirm')
                 }
               }}
@@ -375,8 +380,8 @@ export default function BookingFlow() {
               }}
             />
 
-            <div className="bg-gold/8 border border-gold/20 rounded-xl p-4 mt-6">
-              <p className="text-xs text-navy/70 leading-relaxed">
+            <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 mt-6">
+              <p className="text-xs text-ink/80 leading-relaxed">
                 Your booking will be confirmed after successful payment.
                 A Google Meet link will be generated and sent to both you and your mentor.
               </p>
@@ -462,7 +467,7 @@ export default function BookingFlow() {
                   id="session-language-select"
                   value={sessionLanguage}
                   onChange={e => setSessionLanguage(e.target.value)}
-                  className="w-full text-sm bg-white border border-grey-soft rounded-xl px-3 py-2 text-navy font-nav font-medium outline-none focus:border-gold cursor-pointer"
+                  className="field-input py-2 text-sm cursor-pointer"
                 >
                   {mentorLanguages.map(l => (
                     <option key={l} value={l}>
@@ -480,28 +485,28 @@ export default function BookingFlow() {
             <div className="h-px bg-grey-soft" />
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-xs text-grey font-medium uppercase tracking-wider">{t('booking.total')}</p>
+                <p className="text-xs text-secondary font-medium uppercase tracking-wider">{t('booking.total')}</p>
                 {isFirstSession === true ? (
-                  <p className="text-[0.6875rem] text-gold mt-0.5">{t('booking.firstFreeNote')}</p>
+                  <p className="text-[0.6875rem] font-semibold text-lavender-deep mt-0.5">{t('booking.firstFreeNote')}</p>
                 ) : (
-                  <p className="text-[0.6875rem] text-grey mt-0.5">{t('booking.subsequentNote')}</p>
+                  <p className="text-[0.6875rem] text-secondary mt-0.5">{t('booking.subsequentNote')}</p>
                 )}
               </div>
               {checkingPrice ? (
-                <div className="flex items-center gap-1.5 text-grey text-sm">
+                <div className="flex items-center gap-1.5 text-secondary text-sm">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   {t('booking.calculating')}
                 </div>
               ) : (
-                <p className="text-lg font-bold text-navy">
+                <p className="text-lg font-bold text-ink">
                   {formatPrice(displayPriceCents, displayCurrency)}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="bg-gold/8 border border-gold/20 rounded-xl p-4 mb-6">
-            <p className="text-xs text-navy/70 leading-relaxed">
+          <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 mb-6">
+            <p className="text-xs text-ink/80 leading-relaxed">
               {t('booking.googleMeetNote')}
             </p>
           </div>
@@ -509,7 +514,7 @@ export default function BookingFlow() {
           <button
             onClick={confirmBooking}
             disabled={step === 'processing' || submitting || checkingPrice}
-            className="w-full py-4 bg-navy text-white rounded-xl font-semibold hover:bg-navy-mid transition-all hover:shadow-[0_6px_24px_rgba(7,26,53,0.2)] disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-ink w-full disabled:opacity-60"
           >
             {step === 'processing' ? (
               <>
@@ -533,8 +538,8 @@ export default function BookingFlow() {
 function ConfettiBurst() {
   const particles = Array.from({ length: 18 }, (_, i) => ({
     id: i,
-    // Alternate between HELPAMART gold, ivory, and navy
-    color: i % 3 === 0 ? '#B77A22' : i % 3 === 1 ? '#F5F0E8' : '#071A35',
+    // Alternate between Helpamart lime, lavender, and ink
+    color: i % 3 === 0 ? '#C9EE8B' : i % 3 === 1 ? '#DCD6F5' : '#151515',
     angle: (360 / 18) * i,
     distance: 60 + (i % 4) * 20,
     size: i % 3 === 0 ? 6 : 4,
