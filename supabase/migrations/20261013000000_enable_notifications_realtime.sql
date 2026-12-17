@@ -8,11 +8,14 @@
 --   2. Frontend subscribers to receive INSERT/UPDATE events
 --   3. No page refresh needed for new booking notifications
 --
--- Idempotent: Uses ADD TABLE IF NOT EXISTS (PostgreSQL 15+)
--- ============================================================================
-
--- Enable Realtime for notifications table (idempotent via IF NOT EXISTS)
-ALTER PUBLICATION supabase_realtime ADD TABLE IF NOT EXISTS public.notifications;
-
--- Signal schema change
+-- PostgreSQL has no ADD TABLE IF NOT EXISTS for a publication.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT FROM pg_publication_tables WHERE pubname = 'supabase_realtime'
+    AND schemaname = 'public' AND tablename = 'notifications'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications;
+  END IF;
+END $$;
 NOTIFY pgrst, 'reload schema';
