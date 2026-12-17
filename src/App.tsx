@@ -28,6 +28,7 @@ const MentorBookings = lazy(() => import('@/pages/mentor-dashboard/MentorBooking
 const MentorAvailability = lazy(() => import('@/pages/mentor-dashboard/MentorAvailability'))
 const MentorServices = lazy(() => import('@/pages/mentor-dashboard/MentorServices'))
 const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
+const MentorReview = lazy(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
 const Udaan30 = lazy(() => import('@/pages/Udaan30'))
 const UdaanPaymentResult = lazy(() => import('@/pages/UdaanPaymentResult'))
@@ -97,7 +98,7 @@ export default function App() {
           <Route path="/mentor-dashboard/services" element={<MentorServices />} />
           <Route path="/mentor-dashboard/profile" element={<MentorProfileEdit />} />
           <Route path="/admin/meet" element={<AdminMeet />} />
-          <Route path="/admin" element={<AdminMeet />} />
+          <Route path="/admin" element={<MentorReview />} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
           <Route path="/about" element={<About />} />

@@ -1,3 +1,4 @@
+import { validService } from '@/lib/mentorDraft'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -30,7 +31,7 @@ export default function MentorServices() {
   }, [user, mentor, authLoading, navigate, toast])
 
   function add() {
-    setServices(prev => [...prev, { title: '', description: '', durationMinutes: 45, priceCents: 0, currency: 'USD', format: 'online' }])
+    setServices(prev => [...prev, { title: '', description: '', durationMinutes: 45, priceCents: 9900, currency: 'INR', format: 'online' }])
   }
 
   function update(i: number, key: string, value: unknown) {
@@ -45,6 +46,7 @@ export default function MentorServices() {
     setSaving(true)
     try {
       if (!mentor) throw new Error('Not authenticated')
+      if (services.some(service => !validService(service))) throw Error('Check each title, price and duration (15–180 minutes).')
       await updateMentorServices(mentor.id, services)
       toast('Services saved!', 'success')
     } catch (e: unknown) {

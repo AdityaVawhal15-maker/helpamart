@@ -147,11 +147,10 @@ export function PhotoCropUpload({
     try {
       const blob = await getCroppedImg(previewUrl, croppedAreaPixels)
       const croppedFile = new File([blob], selectedFile.name, { type: 'image/jpeg' })
-      const userId = localStorage.getItem('supabase-auth-user-id') || 'anon'
 
       let photoUrl: string
       try {
-        photoUrl = await uploadProfilePhoto(croppedFile, userId)
+        photoUrl = await uploadProfilePhoto(croppedFile)
       } catch (uploadErr) {
         if (allowLocalPreviewFallback) {
           photoUrl = await blobToDataUrl(blob)

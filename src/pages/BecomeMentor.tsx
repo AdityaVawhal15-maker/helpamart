@@ -1,3 +1,4 @@
+import { validService } from '@/lib/mentorDraft'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -29,6 +30,8 @@ import { ease } from '@/lib/motion'
 
 type AvailRule = { weekday: number; startTime: string; endTime: string; enabled: boolean }
 type Service = {
+  id?: string
+  active?: boolean
   title: string
   description: string
   durationMinutes: number
@@ -145,7 +148,15 @@ export function formatPrice(priceCents: number, currency: string = 'INR') {
 }
 
 export default function BecomeMentor() {
+  const { user, loading } = useAuth()
+  if (loading) return <main className="py-32 text-center">Loading…</main>
+  return <Onboarding key={user?.id ?? 'guest'} />
+}
+
+function Onboarding() {
   const { user, mentor, loading: authLoading, refresh, saveMentorProfile } = useAuth()
+  const draftKey = DRAFT_STORAGE_KEY + ':' + (user?.id ?? 'guest')
+  const [ready, setReady] = useState(false)
   const navigate = useNavigate()
   const { toast } = useToast()
 
@@ -189,11 +200,11 @@ export default function BecomeMentor() {
   // Load saved local draft on mount
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
+      const raw = localStorage.getItem(draftKey)
       if (!raw) return
       const draft = JSON.parse(raw)
       if (draft.fullName) setFullName(draft.fullName)
-      if (draft.email) setEmail(draft.email)
+      if (!user && draft.email) setEmail(draft.email)
       if (draft.photoUrl) setPhotoUrl(draft.photoUrl)
       if (draft.roleTitle) setRoleTitle(draft.roleTitle)
       if (draft.company) setCompany(draft.company)
@@ -214,14 +225,15 @@ export default function BecomeMentor() {
       }
     } catch {
       // ignore invalid draft
-    }
+    } finally { setReady(true) }
   }, [])
 
   // Hydrate from authenticated user / existing mentor record
   useEffect(() => {
+    if (ready) return
     if (user) {
       if (user.name && !fullName) setFullName(user.name)
-      if (user.email && !email) setEmail(user.email)
+      if (user.email) setEmail(user.email)
     }
     if (mentor) {
       if (mentor.photoUrl) setPhotoUrl(mentor.photoUrl)
@@ -247,6 +259,7 @@ export default function BecomeMentor() {
       if (mentor.services?.length) {
         setServices(
           mentor.services.map(s => ({
+            ...s,
             title: s.title,
             description: s.description || '',
             durationMinutes: s.durationMinutes,
@@ -261,9 +274,10 @@ export default function BecomeMentor() {
 
   // Persist local draft automatically as user edits
   useEffect(() => {
+    if (!ready || submitMode) return
     try {
       localStorage.setItem(
-        DRAFT_STORAGE_KEY,
+        draftKey,
         JSON.stringify({
           fullName,
           email,
@@ -289,7 +303,7 @@ export default function BecomeMentor() {
       // ignore storage quota errors
     }
   }, [
-    fullName,
+    ready, submitMode, draftKey, fullName,
     email,
     photoUrl,
     roleTitle,
@@ -346,10 +360,10 @@ export default function BecomeMentor() {
         errors.intro = 'Write a short introduction so mentees know how you can help.'
       }
     } else if (stepIndex === 2) {
-      if (services.length === 0 || !services.some(s => s.title.trim())) {
-        errors.services = 'Include at least one mentorship service with a title.'
+      if (!services.length || !services.every(validService)) {
+        errors.services = 'Check each title, duration (15–180 minutes) and price.'
       }
-      if (!availability.some(r => r.enabled)) {
+      if (!availability.some(r => r.enabled) || availability.some(r => r.enabled && (!r.startTime || r.startTime >= r.endTime))) {
         errors.availability = 'Enable at least one weekly availability window.'
       }
     }
@@ -363,38 +377,20 @@ export default function BecomeMentor() {
   }
 
   async function saveAndContinue() {
-    if (!validateStep(step)) return
+    if (saving || !validateStep(step)) return
 
     if (user) {
       setSaving(true)
       try {
-        await saveMentorProfile({
-          name: fullName.trim(),
-          role: roleTitle.trim(),
-          company: company.trim(),
-          location: location.trim(),
-          intro: intro.trim(),
-          about: about.trim(),
-          photoUrl: photoUrl || null,
-          languages,
-          languageDetails: languageEntries,
-          yearsExperience: yearsExp,
-          education,
-          companies,
-          timezone,
-          categories,
-          skills,
-          availability,
-          services: services.map(s => ({
-            title: s.title.trim(),
-            description: s.description.trim(),
-            durationMinutes: s.durationMinutes,
-            priceCents: s.priceCents,
-            currency: s.currency,
-            format: s.format,
-          })),
-        })
-        await refresh()
+        if (step === 0) {
+          await saveMentorProfile({ name: fullName.trim(), role: roleTitle.trim(),
+            company: company.trim(), location: location.trim(), ...(photoUrl ? { photoUrl } : {}) })
+        } else if (step === 1) {
+          await saveMentorProfile({ intro: intro.trim(), about: about.trim(), languages,
+            languageDetails: languageEntries, yearsExperience: yearsExp, education, companies, categories, skills })
+        } else if (step === 2) {
+          await saveMentorProfile({ timezone, availability, services })
+        }
       } catch (err: any) {
         toast(err?.message || 'Could not save progress to your account.', 'error')
         setSaving(false)
@@ -408,7 +404,7 @@ export default function BecomeMentor() {
   }
 
   async function handleSubmitProfile(asPrototype = false) {
-    if (!validateStep(0) || !validateStep(1) || !validateStep(2)) return
+    if (publishing || !validateStep(0) || !validateStep(1) || !validateStep(2)) return
 
     if (asPrototype || !user) {
       setSubmitMode('prototype')
@@ -425,7 +421,7 @@ export default function BecomeMentor() {
         location: location.trim(),
         intro: intro.trim(),
         about: about.trim(),
-        photoUrl: photoUrl || null,
+        ...(photoUrl ? { photoUrl } : {}),
         languages,
         languageDetails: languageEntries,
         yearsExperience: yearsExp,
@@ -436,6 +432,7 @@ export default function BecomeMentor() {
         skills,
         availability,
         services: services.map(s => ({
+          ...s,
           title: s.title.trim(),
           description: s.description.trim(),
           durationMinutes: s.durationMinutes,
@@ -443,11 +440,11 @@ export default function BecomeMentor() {
           currency: s.currency,
           format: s.format,
         })),
-        status: 'published',
+        ...((!mentor || mentor.status === 'draft') ? { reviewRequestedAt: new Date().toISOString() } : {}),
       })
       await refresh()
-      localStorage.removeItem(DRAFT_STORAGE_KEY)
-      setPublishedSlug(saved.slug)
+      try { localStorage.removeItem(draftKey) } catch {}
+      setPublishedSlug(saved.status === 'published' ? saved.slug : null)
       setSubmitMode('live')
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err: any) {
@@ -467,6 +464,7 @@ export default function BecomeMentor() {
 
   // ── Completion State ───────────────────────────────────────
   if (submitMode) {
+    const existing = mentor?.status === 'published' || mentor?.status === 'paused'
     return (
       <main id="main-content" className="min-h-screen bg-ivory py-16 px-4 sm:px-6 flex items-center justify-center">
         <motion.div
@@ -480,39 +478,39 @@ export default function BecomeMentor() {
           </div>
 
           <span className="inline-block rounded-full bg-lavender px-3 py-1 text-xs font-semibold text-ink mb-4">
-            {submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
+            {existing ? 'Profile Saved' : submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
           </span>
 
           <h1 className="text-display-md font-display text-ink mb-3">
             {submitMode === 'live'
-              ? 'Thank you for submitting your mentor profile.'
+              ? existing ? 'Your mentor profile has been updated.' : 'Thank you for submitting your mentor profile.'
               : 'Prototype submission complete.'}
           </h1>
 
           <p className="text-sm text-secondary leading-relaxed mb-6">
             {submitMode === 'live'
-              ? 'Your mentor profile details have been saved and submitted for publishing. You can manage your availability, services, and profile details anytime from your Mentor Dashboard.'
+              ? existing ? 'Your publishing status has stayed the same.' : 'Your mentor profile has been submitted for administrator review. You can manage your availability, services, and profile details anytime from your Mentor Dashboard.'
               : 'This demonstrates the complete 5-step mentor registration experience. Your form details are saved locally on this browser; sign in to publish a live mentor profile to Helpamart.'}
           </p>
 
-          <div className="rounded-2xl bg-ivory border border-warm-grey p-4 mb-7 space-y-2 text-xs text-ink">
+          {!existing && <div className="rounded-2xl bg-ivory border border-warm-grey p-4 mb-7 space-y-2 text-xs text-ink">
             <p className="font-bold uppercase tracking-wider text-secondary">What happens next</p>
             <p>1. Your profile enters the Helpamart publishing and verification review workflow.</p>
             <p>2. Verification badges are granted only after review confirms applicable details.</p>
             <p>3. You remain in control of your session formats, pricing, and calendar availability.</p>
-          </div>
+          </div>}
 
           <div className="space-y-3">
-            {submitMode === 'live' && publishedSlug ? (
+            {submitMode === 'live' ? (
               <>
-                <button
+                {publishedSlug && <button
                   type="button"
                   onClick={() => navigate(`/mentor/${publishedSlug}`)}
                   className="btn-ink w-full"
                 >
                   View Public Mentor Profile
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => navigate('/mentor-dashboard')}
@@ -691,6 +689,7 @@ export default function BecomeMentor() {
                       </label>
                       <input
                         id="mentor-email"
+                        readOnly={!!user?.email}
                         type="email"
                         required
                         autoComplete="email"
@@ -874,7 +873,7 @@ export default function BecomeMentor() {
             <button
               type="button"
               onClick={() => setStep(s => Math.max(0, s - 1))}
-              disabled={step === 0}
+              disabled={step === 0 || saving}
               enterKeyHint="previous"
               className="btn-outline disabled:opacity-35 disabled:cursor-not-allowed"
             >

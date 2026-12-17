@@ -1,9 +1,11 @@
 import { useAuth } from '@/context/AuthContext'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 
 export default function DashboardSettings() {
-  const { user, logout } = useAuth()
+  const { user, logout, loading } = useAuth()
+  if (loading) return null
+  if (!user) return <Navigate replace to="/login?next=/dashboard/settings" />
 
   return (
     <div className="min-h-screen bg-ivory">

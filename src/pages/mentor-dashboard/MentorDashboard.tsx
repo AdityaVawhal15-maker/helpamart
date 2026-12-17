@@ -206,7 +206,7 @@ export default function MentorDashboard() {
               </div>
               {mentor.status !== 'published' && (
                 <div className="bg-orange/10 border border-orange/20 rounded-xl px-4 py-2">
-                  <p className="text-xs font-semibold text-orange">Profile not yet published</p>
+                  <p className="text-xs font-semibold text-orange">{mentor.reviewRequestedAt ? 'Profile awaiting admin review' : 'Profile not yet published'}</p>
                 </div>
               )}
             </div>

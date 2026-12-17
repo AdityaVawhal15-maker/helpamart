@@ -127,18 +127,18 @@ export async function signOutSupabase() {
  *
  * Bucket: "avatars" — must exist in the Supabase project with public read access.
  * The returned URL is a permanent public URL that works across browsers and sessions.
- * Falls back to a blob: URL (device-local only) if Storage is unavailable.
+ * Each upload creates a new object owned by the signed-in account.
  */
-export async function uploadProfilePhoto(file: File, userId: string): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-  // Sanitize userId so path has no special characters that could break the URL
-  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  const filename = `${safeUserId}/${Date.now()}.${ext}`
+export async function uploadProfilePhoto(file: File): Promise<string> {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw Error('Sign in before uploading a photo.')
+  if (file.type !== 'image/jpeg' || !file.size || file.size > 4 * 1024 * 1024) throw Error('Select a smaller photo.')
+  const filename = user.id + '/' + crypto.randomUUID() + '.jpg'
 
   const { data, error } = await supabase.storage
     .from('avatars')
     .upload(filename, file, {
-      upsert: true,
+      upsert: false,
       contentType: file.type || 'image/jpeg',
       cacheControl: '3600',
     })
@@ -147,7 +147,7 @@ export async function uploadProfilePhoto(file: File, userId: string): Promise<st
     console.error('[Storage] uploadProfilePhoto error:', error.message)
     // Throw so the caller can show a real error message — a blob: URL would silently
     // break after the page reloads, which is worse than surfacing the failure now.
-    throw new Error(`Photo upload failed: ${error.message}`)
+    throw new Error('Photo upload failed. Please try again.')
   }
 
   // data.path is the full path returned by Supabase after upload (same as filename above)
