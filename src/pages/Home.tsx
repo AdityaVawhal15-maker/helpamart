@@ -16,6 +16,7 @@ import { ease } from '@/lib/motion'
 import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
 import { HeroExperience } from '@/components/home/hero/HeroExperience'
 import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
+import { PowerOfGuidanceSection } from '@/components/home/guidance/PowerOfGuidanceSection'
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
@@ -347,79 +348,9 @@ export default function Home() {
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          2. STORYTELLING — THE POWER OF THE RIGHT GUIDANCE
+          2. STORYTELLING — THE RIPPLE OF GUIDANCE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-ink text-white py-20 lg:py-28">
-        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
-            <div className="lg:col-span-6">
-              <Reveal>
-                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-coral mb-5">
-                  <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
-                  The Power of Guidance
-                </p>
-
-                <h2 className="text-editorial-xl font-display text-white">
-                  Sometimes, one conversation{' '}
-                  <span className="italic-serif font-normal text-lavender">
-                    changes everything.
-                  </span>
-                </h2>
-
-                <p className="mt-6 text-editorial-body text-white/75 max-w-[54ch]">
-                  Whether you are weighing a career shift, choosing an academic direction,
-                  sharpening a new skill, building a business, or navigating personal growth,
-                  articles and tutorials rarely answer your exact situation.
-                </p>
-
-                <p className="mt-4 text-editorial-body text-white/75 max-w-[54ch]">
-                  Helpamart connects you directly with people who hold lived experience—so
-                  you can ask honest questions, see blind spots early, and move forward with
-                  calm conviction.
-                </p>
-
-                <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-5 pt-8 border-t border-white/12">
-                  {[
-                    { label: 'Lived perspective', sub: 'Learn from people who walked the path' },
-                    { label: 'Honest dialogue', sub: 'Ask questions tailored to your context' },
-                    { label: 'Clearer direction', sub: 'Replace overwhelm with next steps' },
-                  ].map(item => (
-                    <div key={item.label}>
-                      <p className="text-sm font-semibold text-lime">{item.label}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-white/65">{item.sub}</p>
-                    </div>
-                  ))}
-                </div>
-              </Reveal>
-            </div>
-
-            <div className="lg:col-span-6">
-              <Reveal delay={0.1}>
-                <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5">
-                  <img
-                    src="/home-how-02.jpg"
-                    alt="An experienced mentor speaking thoughtfully with a younger professional at a sunlit cafe table"
-                    loading="lazy"
-                    decoding="async"
-                    className="aspect-[4/3] w-full object-cover"
-                  />
-                  <div className="p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-ink/95 border-t border-white/10">
-                    <p className="font-serif-accent italic text-xl text-white/90">
-                      &ldquo;The right perspective turns hesitation into momentum.&rdquo;
-                    </p>
-                    <Link
-                      to="/find-mentor"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-lime hover:underline shrink-0"
-                    >
-                      Find your mentor <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </div>
-                </div>
-              </Reveal>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PowerOfGuidanceSection />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           3. FIND A MENTOR — DISCOVERY PREVIEW
