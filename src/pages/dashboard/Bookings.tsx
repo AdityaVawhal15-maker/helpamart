@@ -1,3 +1,4 @@
+import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -19,6 +20,7 @@ export default function Bookings() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [resuming, setResuming] = useState(false)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming')
 
@@ -50,6 +52,8 @@ export default function Bookings() {
           endAt: row.end_at,
           timezone: row.timezone || 'UTC',
           status: row.status || 'confirmed',
+          cashfreeOrderId: row.cashfree_order_id,
+          sessionLanguage: row.session_language,
           paymentStatus: row.payment_status || 'not_required',
           priceCents: row.price_cents ?? 0,
           currency: row.currency || 'INR',
@@ -81,18 +85,35 @@ export default function Bookings() {
 
   if (!user) return null
 
+  async function resumeFree(id: string) {
+    if (resuming) return
+    setResuming(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw Error()
+      const result = await fetch('/api/book-finalize', {
+        method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+session.access_token },
+        body: JSON.stringify({bookingId:id}),
+      })
+      if (!result.ok) throw Error()
+      window.location.reload()
+    } catch {
+      toast('Could not finish. Reload your bookings and contact support if still pending.', 'error')
+    } finally { setResuming(false) }
+  }
+
   async function cancel(id: string) {
     try {
       const { error } = await supabase
         .from('bookings')
         .update({ status: 'cancelled', updated_at: new Date().toISOString() })
         .eq('id', id)
-        .eq('mentee_id', user!.id)
+        .eq('mentee_id', user!.id).select('id').single()
       if (error) throw new Error(error.message)
       setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'cancelled' } : b))
       toast('Booking cancelled.', 'success')
     } catch (e: unknown) {
-      toast((e as Error).message || 'Could not cancel.', 'error')
+      toast('Could not cancel. Reload to check the current status.', 'error')
     }
   }
 
@@ -155,7 +176,7 @@ export default function Bookings() {
                         <div className="flex items-start justify-between gap-2 flex-wrap">
                           <div>
                             <p className="font-semibold text-navy">{b.serviceTitle || 'Session'}</p>
-                            <p className="text-sm text-grey mt-0.5">with {b.mentorName}</p>
+                            <p className="text-sm text-grey mt-0.5">with {b.mentorName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}</p>
                           </div>
                           <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
                             {b.status}
@@ -171,7 +192,15 @@ export default function Bookings() {
                       </div>
                     </div>
                     <div className="flex gap-2 mt-4 pt-4 border-t border-grey-soft">
-                      {b.meetLink && (
+                      {b.status === 'pending' && b.priceCents === 0 && new Date(b.startAt) > now && (
+                        <button className="btn-outline" disabled={resuming} onClick={() => resumeFree(b.id)}>Finish booking</button>
+                      )}
+                      {b.cashfreeOrderId && !b.meetLink && ['pending','confirmed'].includes(b.status) && (
+                        <button className="btn-outline" onClick={() => navigate('/booking-payment-result?order_id=' + encodeURIComponent(b.cashfreeOrderId!))}>
+                          {b.paymentStatus === 'completed' ? 'Finish booking' : 'Check payment'}
+                        </button>
+                      )}
+                      {b.status === 'confirmed' && b.meetLink && (
                         <a
                           href={b.meetLink}
                           target="_blank"

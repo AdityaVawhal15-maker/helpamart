@@ -640,7 +640,7 @@ export default function FindMentor() {
 function DiscoveryMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !isDemo && mentor.status === 'published'
-  const configuredPrice = formatConfiguredPrice(
+  const configuredPrice = !isDemo ? 'Complimentary or ₹99' : formatConfiguredPrice(
     mentor.startingPriceCents,
     mentor.services?.[0]?.currency || 'INR',
   )

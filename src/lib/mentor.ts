@@ -52,7 +52,7 @@ export async function getMentorStats(mentorId: string): Promise<{
       const { data: m } = await supabase
         .from('mentors')
         .select('id')
-        .or(mentorId && mentorId !== 'undefined' ? `id.eq.${mentorId},user_id.eq.${session.user.id}` : `user_id.eq.${session.user.id}`)
+        .eq('user_id', session.user.id)
         .maybeSingle()
       if (m?.id) realId = m.id
     }
@@ -61,7 +61,7 @@ export async function getMentorStats(mentorId: string): Promise<{
     // Upcoming sessions (confirmed only, not pending - future sessions)
     const { count: upcomingCount, error: upcomingError } = await supabase
       .from('bookings')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .eq('mentor_id', realId)
       .eq('status', 'confirmed')
       .gt('start_at', now)
@@ -71,7 +71,7 @@ export async function getMentorStats(mentorId: string): Promise<{
     // Completed sessions (only those with completed status and completed_at set)
     const { count: completedCount, error: completedError } = await supabase
       .from('bookings')
-      .select('id', { count: 'exact' })
+      .select('id', { count: 'exact', head: true })
       .eq('mentor_id', realId)
       .eq('status', 'completed')
       .not('completed_at', 'is', null)
@@ -112,6 +112,7 @@ export interface MentorBooking {
   endAt: string | null
   status: 'pending' | 'confirmed' | 'cancelled' | 'completed'
   meetLink: string | null
+  sessionLanguage: string | null
 }
 
 export async function getMentorBookings(mentorId: string): Promise<MentorBooking[]> {
@@ -122,7 +123,7 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
       const { data: m } = await supabase
         .from('mentors')
         .select('id')
-        .or(mentorId && mentorId !== 'undefined' ? `id.eq.${mentorId},user_id.eq.${session.user.id}` : `user_id.eq.${session.user.id}`)
+        .eq('user_id', session.user.id)
         .maybeSingle()
       if (m?.id) realId = m.id
     }
@@ -134,7 +135,7 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
         id,
         mentor_id,
         mentee_id,
-        service_id,
+        service_id, service_title, session_language,
         start_at,
         end_at,
         status,
@@ -150,8 +151,9 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
       id: b.id,
       mentorId: b.mentor_id,
       menteeId: b.mentee_id,
-      serviceTitle: b.service_id || 'Session',
-      menteeName: (b.mentee && b.mentee[0]?.full_name) || 'Member',
+      sessionLanguage: b.session_language,
+      serviceTitle: b.service_title || b.service_id || 'Session',
+      menteeName: b.mentee?.full_name || b.mentee?.[0]?.full_name || 'Member',
       startAt: b.start_at,
       endAt: b.end_at,
       status: b.status,
@@ -195,7 +197,7 @@ export async function getMentorProfile(mentorId: string): Promise<MentorProfile 
     const { data: { session } } = await supabase.auth.getSession()
     let query = supabase.from('mentors').select('*')
     if (mentorId && session?.user?.id) {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId) {
       query = query.eq('id', mentorId)
     } else if (session?.user?.id) {
@@ -309,7 +311,7 @@ export async function getMentorProfileVisitors(
       const { data: m } = await supabase
         .from('mentors')
         .select('id')
-        .or(mentorId && mentorId !== 'undefined' ? `id.eq.${mentorId},user_id.eq.${session.user.id}` : `user_id.eq.${session.user.id}`)
+        .eq('user_id', session.user.id)
         .maybeSingle()
       if (m?.id) realId = m.id
     }
@@ -412,7 +414,7 @@ export async function updateMentorProfile(
     // Verify ownership: mentor.user_id must match authenticated user
     let query = supabase.from('mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
       query = query.eq('user_id', session.user.id)
     }
@@ -498,7 +500,7 @@ export async function getMentorServices(mentorId: string): Promise<MentorService
     const { data: { session } } = await supabase.auth.getSession()
     let query = supabase.from('mentors').select('services')
     if (mentorId && mentorId !== 'undefined' && session?.user?.id) {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId && mentorId !== 'undefined') {
       query = query.eq('id', mentorId)
     } else if (session?.user?.id) {
@@ -532,7 +534,7 @@ export async function updateMentorServices(
     // Verify ownership and resolve canonical mentor
     let query = supabase.from('mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
       query = query.eq('user_id', session.user.id)
     }
@@ -583,7 +585,7 @@ export async function getMentorAvailability(mentorId: string): Promise<{
     const { data: { session } } = await supabase.auth.getSession()
     let query = supabase.from('mentors').select('availability, timezone')
     if (mentorId && mentorId !== 'undefined' && session?.user?.id) {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId && mentorId !== 'undefined') {
       query = query.eq('id', mentorId)
     } else if (session?.user?.id) {
@@ -621,7 +623,7 @@ export async function updateMentorAvailability(
     // Verify ownership and resolve canonical mentor
     let query = supabase.from('mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
-      query = query.or(`id.eq.${mentorId},user_id.eq.${session.user.id}`)
+      query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
       query = query.eq('user_id', session.user.id)
     }

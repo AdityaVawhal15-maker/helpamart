@@ -1,3 +1,4 @@
+import { supabase } from '@/lib/supabase'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -103,9 +104,10 @@ export default function UdaanPaymentResult() {
     if (isManualRefresh) setIsRefreshing(true)
 
     try {
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('/api/udaan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(session && { Authorization: 'Bearer ' + session.access_token }) },
         body: JSON.stringify({
           action: 'verify-payment',
           orderId,
@@ -245,7 +247,7 @@ export default function UdaanPaymentResult() {
               </div>
               <p className="text-xs text-secondary leading-relaxed">
                 We have sent your confirmation receipt. An assigned Helpamart mentor coordinator will reach out to{' '}
-                <strong className="text-ink">{enrollment?.email}</strong> with your personalized onboarding roadmap and first check-in schedule.
+                <strong className="text-ink">{enrollment?.email || 'your enrollment email'}</strong> with your personalized onboarding roadmap and first check-in schedule.
               </p>
             </div>
 

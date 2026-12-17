@@ -1,0 +1,74 @@
+import type { DatabaseRows } from '../src/database.generated.js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { availableSlots } from '../src/lib/slots.js'
+import { LANGUAGE_CATALOGUE } from '../src/i18n/catalogue.js'
+import type { MentorService } from '../src/types.js'
+
+export const paidPrice = 9900
+
+export async function offer(db: SupabaseClient, slug: string, serviceId?: string) {
+  if (!slug || typeof slug !== 'string' || slug.length > 250) return null
+  const { data: mentor, error } = await db.from('mentors')
+    .select('id,user_id,slug,name,services,availability,timezone,buffer_minutes,advance_days,min_notice_hours,max_bookings_per_day,languages,updated_at')
+    .eq('slug', slug).eq('status', 'published').maybeSingle()
+  if (error) throw error
+  if (!mentor) return null
+  const { count, error: priceError } = await db.from('bookings').select('id', { count: 'exact', head: true })
+    .eq('mentor_id', mentor.id).in('status', ['confirmed','completed'])
+  if (priceError || count === null) throw Error('Price unavailable')
+  const service = (mentor.services as MentorService[]).find(s =>
+    s.active !== false && !!serviceId && (s.id || s.title) === serviceId)
+  return { mentor, service, price: count === 0 ? 0 : paidPrice }
+}
+
+export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaited<ReturnType<typeof offer>>>) {
+  const { mentor, service } = offering
+  if (!service) return []
+  const now = Date.now()
+  const { data, error } = await db.from('bookings').select('start_at,end_at')
+    .eq('mentor_id', mentor.id).in('status', ['pending','confirmed','completed'])
+    .gt('end_at', new Date(now - 86400000).toISOString())
+    .lt('start_at', new Date(now + (mentor.advance_days + 1) * 86400000).toISOString()).limit(1000)
+  if (error || data.length === 1000) throw Error('Availability unavailable')
+  return availableSlots({ timezone: mentor.timezone, availability: mentor.availability, bufferMinutes: mentor.buffer_minutes,
+    advanceDays: mentor.advance_days, minNoticeHours: mentor.min_notice_hours, maxBookingsPerDay: mentor.max_bookings_per_day,
+  }, service.durationMinutes, data, now)
+}
+
+export type RequestData = { mentorSlug: string; serviceId: string; timezone: string; startAt: string; sessionLanguage?: string }
+
+export async function reserve(db: SupabaseClient, userId: string, body: RequestData, paid: boolean, key?: string) {
+  const offering = await offer(db, body.mentorSlug, body.serviceId)
+  if (!offering?.service) return { error: 'This session is unavailable. Please choose another service.' }
+  const { mentor, service, price } = offering
+  if (!!price !== paid) return { error: 'The price changed. Please review the new price.',
+    code: paid ? 'FIRST_SESSION_FREE' : 'FREE_SESSION_ALREADY_CLAIMED' }
+  if (body.timezone !== mentor.timezone || typeof body.startAt !== 'string') return { error: 'Please select a new slot.' }
+  const slot = (await openSlots(db, offering)).find(s => s.start === body.startAt)
+  if (!slot) return { error: 'This time is no longer available. Choose another slot.' }
+  const languages: string[] = mentor.languages?.length ? mentor.languages : ['English']
+  const selected = body.sessionLanguage || languages[0]
+  if (typeof selected !== 'string' || !languages.includes(selected)) return { error: 'Choose a supported session language.' }
+  const language = LANGUAGE_CATALOGUE.find(l => [l.code,l.english,l.native].includes(selected))
+  const { data, error } = await db.from('profiles').select('id,email,full_name').in('id', [mentor.user_id, userId])
+  if (error) throw error
+  const student = data.find(row => row.id === userId)
+  const organizer = data.find(row => row.id === mentor.user_id)
+  if (!student?.email || !organizer?.email) return { error: 'Participant contact information unavailable. Contact support.' }
+  const id = crypto.randomUUID()
+  const orderId = paid ? 'BOOK-' + id : null
+  const payload = {
+    id, mentor_id: mentor.id, mentee_id: userId, mentor_email: organizer.email, student_email: student.email,
+    service_title: service.title, service_id: service.id || service.title, start_at: slot.start, end_at: slot.end,
+    timezone: mentor.timezone, price_cents: price,
+    session_language: language?.code ?? selected, idempotency_key: key, cashfree_order_id: orderId,
+  } satisfies Partial<DatabaseRows['bookings']>
+  const { error: writeError } = await db.rpc('reserve_helpamart_session', {
+    payload, mentor_revision: mentor.updated_at,
+  })
+  if (writeError) {
+    if (['23505','23P01','23514'].includes(writeError.code)) return { error: 'Slot or price changed. Refresh availability.' }
+    throw writeError
+  }
+  return { id, student, orderId }
+}

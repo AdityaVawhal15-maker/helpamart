@@ -429,7 +429,6 @@ export async function sendUdaanEnrollmentNotification(
 ): Promise<{ success: boolean; skipped?: boolean; error?: string }> {
   // 1. In-memory check to prevent race conditions in same serverless instance
   if (inFlightNotificationIds.has(enrollment.id)) {
-    console.log(`[UDAAN-EMAIL] Notification already in-flight for enrollment: ${enrollment.id}`)
     return { success: true, skipped: true }
   }
 
@@ -442,14 +441,13 @@ export async function sendUdaanEnrollmentNotification(
       .maybeSingle()
 
     if (fetchErr) {
-      console.warn(`[UDAAN-EMAIL] Warning: Could not fetch fresh enrollment: ${fetchErr.message}`)
+      console.warn(`[UDAAN-EMAIL] Warning: Could not fetch fresh enrollment: delivery service unavailable`)
     }
 
     const targetRecord: UdaanEnrollmentRecord = freshRecord || enrollment
 
     // Check if email has already been dispatched
     if (targetRecord.notes && targetRecord.notes.includes('ADMIN_EMAIL_SENT')) {
-      console.log(`[UDAAN-EMAIL] Email already sent previously for enrollment: ${targetRecord.id}`)
       return { success: true, skipped: true }
     }
 
@@ -466,12 +464,14 @@ export async function sendUdaanEnrollmentNotification(
 
     // 3. Send detailed enrollment email to hello@helpamart.com
     const adminSubject = `New Udaan 30 Enrollment — ${targetRecord.full_name}`
-    const adminHtml = buildAdminEmailHtml(targetRecord)
+    const safeRecord = Object.fromEntries(Object.entries(targetRecord).map(([key, value]) =>
+      [key, typeof value === 'string' ? value.replaceAll('&','&amp;').replaceAll('<','&lt;')
+        .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;') : value])) as UdaanEnrollmentRecord
+    const adminHtml = buildAdminEmailHtml(safeRecord)
     const adminText = buildAdminEmailPlainText(targetRecord)
 
-    console.log(`[UDAAN-EMAIL] Dispatching enrollment notification to ${adminRecipient} for ${targetRecord.full_name}`)
 
-    const info = await transporter.sendMail({
+    await transporter.sendMail({
       from: fromAddress.includes('<') ? fromAddress : `"HELPAMART" <${fromAddress}>`,
       to: adminRecipient,
       subject: adminSubject,
@@ -479,7 +479,6 @@ export async function sendUdaanEnrollmentNotification(
       html: adminHtml,
     })
 
-    console.log(`[UDAAN-EMAIL] Successfully sent notification to ${adminRecipient}. MessageId: ${info.messageId}`)
 
     // 4. Update database notes to record successful dispatch (Idempotency token)
     const sentTimestamp = new Date().toISOString()
@@ -502,17 +501,16 @@ export async function sendUdaanEnrollmentNotification(
           from: fromAddress.includes('<') ? fromAddress : `"HELPAMART" <${fromAddress}>`,
           to: targetRecord.email,
           subject: `Your Udaan 30 Mentorship is Confirmed! — ${targetRecord.journey}`,
-          html: buildStudentConfirmationHtml(targetRecord),
+          html: buildStudentConfirmationHtml(safeRecord),
         })
-        console.log(`[UDAAN-EMAIL] Confirmation email sent to student: ${targetRecord.email}`)
       }
     } catch (studentMailErr: any) {
-      console.warn(`[UDAAN-EMAIL] Student email notice failed (non-blocking): ${studentMailErr.message}`)
+      console.warn(`[UDAAN-EMAIL] Student email notice failed (non-blocking): delivery service unavailable`)
     }
 
     return { success: true }
   } catch (err: any) {
-    console.error(`[UDAAN-EMAIL] Error dispatching enrollment email: ${err.message}`)
+    console.error(`[UDAAN-EMAIL] Error dispatching enrollment email: delivery service unavailable`)
     return { success: false, error: err.message }
   } finally {
     inFlightNotificationIds.delete(enrollment.id)
