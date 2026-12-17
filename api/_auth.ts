@@ -1,0 +1,33 @@
+import { createClient, type User } from '@supabase/supabase-js'
+import type { VercelRequest, VercelResponse } from '@vercel/node'
+
+export function serverDb() {
+  const url = process.env.SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) throw Error('Database unavailable')
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+}
+
+export function isAdmin(user: Pick<User, 'id' | 'app_metadata'>, ids = process.env.ADMIN_USER_IDS) {
+  return !!user.id && (user.app_metadata?.role === 'admin' || !!ids?.split(',').some(id => id.trim() === user.id))
+}
+
+export async function authorize(req: VercelRequest, res: VercelResponse, admin = false) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  const token = req.headers.authorization?.match(/^Bearer ([^\s]+)$/i)?.[1]
+  try {
+    if (token) {
+      const db = serverDb()
+      const { data, error } = await db.auth.getUser(token)
+      if (!error && data.user?.id) {
+        if (!admin || isAdmin(data.user)) return { db, user: data.user }
+        res.status(403).json({ error: 'Administrator access required.' })
+        return null
+      }
+    }
+    res.status(401).json({ error: 'Please sign in again.' })
+  } catch {
+    res.status(503).json({ error: 'Unable to verify your session. Please retry.' })
+  }
+  return null
+}

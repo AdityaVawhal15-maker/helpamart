@@ -29,6 +29,7 @@ export interface CentralMeetCredentials {
   clientId: string
   clientSecret: string
   refreshToken: string
+  updatedAt?: string
   cachedAccessToken: string | null
   connectionKey: string
   accountEmail: string | null
@@ -79,6 +80,7 @@ export class GoogleMeetError extends Error {
   readonly userMessage: string
   readonly hint: string
   readonly retryable: boolean
+  readonly uncertainCreation: boolean
   readonly details: string | undefined
 
   constructor(opts: {
@@ -88,6 +90,7 @@ export class GoogleMeetError extends Error {
     userMessage: string
     hint: string
     retryable?: boolean
+    uncertainCreation?: boolean
     details?: string
   }) {
     super(opts.message)
@@ -97,6 +100,7 @@ export class GoogleMeetError extends Error {
     this.userMessage = opts.userMessage
     this.hint = opts.hint
     this.retryable = Boolean(opts.retryable)
+    this.uncertainCreation = !!opts.uncertainCreation
     this.details = opts.details
   }
 }
@@ -123,7 +127,7 @@ export function maskEmailForLog(email: string | null | undefined): string {
 }
 
 export function isValidMeetUrl(url: unknown): url is string {
-  return typeof url === 'string' && /^https:\/\/meet\.google\.com\/[a-z0-9-]+/i.test(url.trim())
+  return typeof url === 'string' && /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/i.test(url.trim())
 }
 
 export function applyCorsHeaders(
@@ -189,7 +193,7 @@ async function fetchWithTimeout(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal })
+    return await fetchImpl(url, { ...init, redirect: 'error', signal: controller.signal })
   } finally {
     clearTimeout(timer)
   }
@@ -219,6 +223,7 @@ export async function resolveCentralMeetCredentials(
     }
   }
 
+  let disconnected = false
   let disconnectedEmail: string | null = null
   let dbLookupError: string | null = null
 
@@ -232,13 +237,22 @@ export async function resolveCentralMeetCredentials(
 
     if (dbErr) {
       dbLookupError = dbErr.message
-      console.warn(`${prefix}${reqTag} google_service_connections query error: ${dbErr.message}`)
+      console.warn(`${prefix}${reqTag} google_service_connections query error`)
     } else if (Array.isArray(rows) && rows.length > 0) {
-      const connectedRow = rows.find(
+      // A revoked canonical grant must not resurrect a stale legacy row.
+      const candidates = rows.some((r: any) => r.key === 'helpamart_meet')
+        ? rows.filter((r: any) => r.key === 'helpamart_meet') : rows
+      const connectedRow = candidates.find(
         (r: any) => r?.status === 'connected' && typeof r?.refresh_token === 'string' && r.refresh_token.trim().length > 0,
       )
 
       if (connectedRow) {
+        const expected = env.GOOGLE_MEET_ORGANIZER_EMAIL?.trim().toLowerCase()
+        if (expected && expected !== connectedRow.account_email?.toLowerCase()) {
+          return { ok: false, code: 'CONNECTION_DISCONNECTED', reason: 'disconnected',
+            detail: 'Reconnect the designated organizer.', accountEmail: null,
+            userMessage: 'Google Meet is unavailable. Please contact support.' }
+        }
         let cachedAccessToken: string | null = null
         if (connectedRow.access_token && connectedRow.expiry) {
           const expiryMs = new Date(connectedRow.expiry).getTime()
@@ -248,7 +262,7 @@ export async function resolveCentralMeetCredentials(
         }
 
         console.log(
-          `${prefix}${reqTag} Resolved Meet credentials from DB (key=${connectedRow.key}, account=${maskEmailForLog(connectedRow.account_email)}, cachedToken=${Boolean(cachedAccessToken)})`,
+          `${prefix}${reqTag} Resolved Meet credentials from DB (key=${connectedRow.key}, cachedToken=${Boolean(cachedAccessToken)})`,
         )
 
         return {
@@ -258,6 +272,7 @@ export async function resolveCentralMeetCredentials(
             clientSecret,
             refreshToken: connectedRow.refresh_token.trim(),
             cachedAccessToken,
+            updatedAt: connectedRow.updated_at,
             connectionKey: connectedRow.key || 'helpamart_meet',
             accountEmail: connectedRow.account_email ?? null,
             source: 'db',
@@ -265,19 +280,20 @@ export async function resolveCentralMeetCredentials(
         }
       }
 
-      const disconnectedRow = rows.find((r: any) => r?.status === 'disconnected' || r?.account_email)
+      const disconnectedRow = candidates.find((r: any) => r?.status === 'disconnected' || r?.account_email)
       if (disconnectedRow) {
+        disconnected = true
         disconnectedEmail = disconnectedRow.account_email ?? null
       }
     }
   } catch (err: any) {
     dbLookupError = err?.message || 'Unexpected DB lookup failure'
-    console.error(`${prefix}${reqTag} google_service_connections lookup failed: ${dbLookupError}`)
+    console.error(`${prefix}${reqTag} google_service_connections lookup failed`)
   }
 
-  // 2. Environment variable fallback
+  // Legacy deployments only. An unverified fallback cannot identify a pinned organizer.
   const envRefreshToken = getEnvRefreshToken(env)
-  if (envRefreshToken) {
+  if (envRefreshToken && !env.GOOGLE_MEET_ORGANIZER_EMAIL?.trim()) {
     console.log(`${prefix}${reqTag} Resolved Meet credentials from server environment variable fallback`)
     return {
       ok: true,
@@ -293,9 +309,9 @@ export async function resolveCentralMeetCredentials(
     }
   }
 
-  if (disconnectedEmail || dbLookupError === null) {
-    if (disconnectedEmail) {
-      console.error(`${prefix}${reqTag} Central Google Meet connection is marked disconnected (${maskEmailForLog(disconnectedEmail)})`)
+  if (disconnected || dbLookupError === null) {
+    if (disconnected) {
+      console.error(`${prefix}${reqTag} Central Google Meet connection is marked disconnected`)
       return {
         ok: false,
         code: 'CONNECTION_DISCONNECTED',
@@ -327,37 +343,40 @@ export async function resolveCentralMeetCredentials(
   }
 }
 
-async function markConnectionDisconnected(db: MeetDbClient | undefined, prefix: string, reqTag: string) {
+async function updateGrant(db: MeetDbClient, creds: CentralMeetCredentials, patch: Record<string, string | null>) {
+  // Protect a newer reconnect from an in-flight refresh of the old connection.
+  let query = db.from('google_service_connections').update(patch).eq('key', creds.connectionKey)
+  if (creds.updatedAt) query = query.eq('updated_at', creds.updatedAt)
+  const { data, error } = await query.select('updated_at').maybeSingle()
+  if (error || !data) throw Error('Connection changed or unavailable')
+  creds.updatedAt = data.updated_at
+}
+
+async function markConnectionDisconnected(db: MeetDbClient | undefined, creds: CentralMeetCredentials, prefix: string, reqTag: string) {
   if (!db) return
   try {
-    await db
-      .from('google_service_connections')
-      .update({
+    await updateGrant(db, creds, {
         status: 'disconnected',
         access_token: null,
         expiry: null,
         updated_at: new Date().toISOString(),
       })
-      .in('key', [...MEET_CONNECTION_KEYS])
     console.warn(`${prefix}${reqTag} Marked central google_service_connections row as disconnected`)
   } catch (err: any) {
-    console.error(`${prefix}${reqTag} Failed to mark connection disconnected: ${err?.message || 'unknown error'}`)
+    console.error(`${prefix}${reqTag} Failed to mark connection disconnected`)
   }
 }
 
-async function clearCachedAccessToken(db: MeetDbClient | undefined, prefix: string, reqTag: string) {
+async function clearCachedAccessToken(db: MeetDbClient | undefined, creds: CentralMeetCredentials, prefix: string, reqTag: string) {
   if (!db) return
   try {
-    await db
-      .from('google_service_connections')
-      .update({
+    await updateGrant(db, creds, {
         access_token: null,
         expiry: null,
         updated_at: new Date().toISOString(),
       })
-      .in('key', [...MEET_CONNECTION_KEYS])
   } catch (err: any) {
-    console.warn(`${prefix}${reqTag} Non-fatal failure clearing cached access_token: ${err?.message || 'unknown'}`)
+    console.warn(`${prefix}${reqTag} Non-fatal failure clearing cached access_token`)
   }
 }
 
@@ -398,7 +417,7 @@ export async function getGoogleAccessToken(
         timeoutMs,
       )
     } catch (netErr: any) {
-      lastNetworkError = netErr?.message || 'Network request failed'
+      lastNetworkError = 'Network request failed'
       console.warn(`${prefix}${reqTag} OAuth token refresh attempt ${attempt + 1} failed: ${lastNetworkError}`)
       if (attempt < retryDelays.length) {
         await sleep(retryDelays[attempt])
@@ -472,15 +491,12 @@ export async function getGoogleAccessToken(
             status: 'connected',
             updated_at: new Date(now()).toISOString(),
           }
-          if (tokenData.refresh_token) {
+          if (tokenData.refresh_token?.trim()) {
             updatePayload.refresh_token = tokenData.refresh_token
           }
-          await db
-            .from('google_service_connections')
-            .update(updatePayload)
-            .in('key', [...MEET_CONNECTION_KEYS])
+          await updateGrant(db, creds, updatePayload)
         } catch (saveErr: any) {
-          console.warn(`${prefix}${reqTag} Non-fatal error caching refreshed token: ${saveErr?.message || 'unknown'}`)
+          console.warn(`${prefix}${reqTag} Non-fatal error caching refreshed token`)
         }
       }
 
@@ -523,9 +539,9 @@ export async function getGoogleAccessToken(
       oauthDesc.toLowerCase().includes('expired')
 
     if (isInvalidGrant) {
-      console.error(`${prefix}${reqTag} OAuth refresh token invalid_grant (${oauthDesc})`)
+      console.error(`${prefix}${reqTag} OAuth refresh token invalid_grant`)
       if (creds.source === 'db') {
-        await markConnectionDisconnected(db, prefix, reqTag)
+        await markConnectionDisconnected(db, creds, prefix, reqTag)
       }
       throw new GoogleMeetError({
         code: 'TOKEN_REVOKED_OR_EXPIRED',
@@ -538,7 +554,7 @@ export async function getGoogleAccessToken(
       })
     }
 
-    console.error(`${prefix}${reqTag} OAuth token refresh failed HTTP ${tokenRes.status}: ${oauthErr || oauthDesc}`)
+    console.error(`${prefix}${reqTag} OAuth token refresh failed HTTP ${tokenRes.status}`)
     throw new GoogleMeetError({
       code: tokenRes.status >= 500 || tokenRes.status === 429 ? 'MEET_TRANSIENT_FAILURE' : 'TOKEN_REVOKED_OR_EXPIRED',
       httpStatus: 503,
@@ -587,15 +603,13 @@ async function callMeetSpacesApi(
         timeoutMs,
       )
     } catch (netErr: any) {
-      const msg = netErr?.message || 'Network timeout'
+      const msg = 'Network timeout'
       console.warn(`${prefix}${reqTag} Meet spaces.create attempt ${attempt + 1} network error: ${msg}`)
-      if (attempt < retryDelays.length) {
-        await sleep(retryDelays[attempt])
-        continue
-      }
+      // A lost response can mean the space was created. Never blindly replay this POST.
       throw new GoogleMeetError({
         code: 'MEET_TRANSIENT_FAILURE',
         httpStatus: 503,
+        uncertainCreation: true,
         message: `Google Meet API unreachable: ${msg}`,
         userMessage: 'We could not reach Google Meet right now. Please try again in a few moments.',
         hint: 'Temporary network failure calling meet.googleapis.com/v2/spaces.',
@@ -604,7 +618,7 @@ async function callMeetSpacesApi(
     }
 
     if (meetRes.ok) {
-      const meetData = (await meetRes.json()) as {
+      const meetData = (await meetRes.json().catch(() => null)) as {
         name?: string
         meetingUri?: string
         meetingCode?: string
@@ -615,6 +629,7 @@ async function callMeetSpacesApi(
         throw new GoogleMeetError({
           code: 'MEET_INVALID_RESPONSE',
           httpStatus: 503,
+          uncertainCreation: true,
           message: 'Google Meet API returned an unexpected payload without a meeting URL.',
           userMessage: 'We could not generate the Google Meet room for this session. Please try again.',
           hint: 'Invalid meetingUri returned by Google Meet REST API v2.',
@@ -622,7 +637,7 @@ async function callMeetSpacesApi(
         })
       }
 
-      console.log(`${prefix}${reqTag} Google Meet space created successfully (space=${meetData.name || 'created'})`)
+      console.log(`${prefix}${reqTag} Google Meet space created successfully`)
       return {
         meetingUri: meetData.meetingUri.trim(),
         spaceName: meetData.name || '',
@@ -636,13 +651,13 @@ async function callMeetSpacesApi(
     const googleErrStatus = String(parsedErr?.error?.status || parsedErr?.status || 'UNKNOWN')
     const lowerMsg = googleErrMsg.toLowerCase()
 
-    if ((meetRes.status === 429 || meetRes.status >= 500) && attempt < retryDelays.length) {
+    if (meetRes.status === 429 && attempt < retryDelays.length) {
       console.warn(`${prefix}${reqTag} Meet API HTTP ${meetRes.status} (${googleErrStatus}); retrying`)
       await sleep(retryDelays[attempt])
       continue
     }
 
-    console.error(`${prefix}${reqTag} Google Meet spaces.create FAILED HTTP ${meetRes.status} status=${googleErrStatus} message=${googleErrMsg}`)
+    console.error(`${prefix}${reqTag} Google Meet spaces.create FAILED HTTP ${meetRes.status} status=${googleErrStatus}`)
 
     if (meetRes.status === 401) {
       throw new GoogleMeetError({
@@ -706,6 +721,7 @@ async function callMeetSpacesApi(
       message: `Google Meet API error (HTTP ${meetRes.status} ${googleErrStatus}): ${googleErrMsg}`,
       userMessage: 'We could not generate the Google Meet room for this session. Please try again in a few moments.',
       hint: 'Temporary Google Meet API error.',
+      uncertainCreation: meetRes.status >= 500,
       retryable: meetRes.status === 429 || meetRes.status >= 500,
       details: googleErrMsg,
     })
@@ -746,7 +762,7 @@ export async function createGoogleMeetRoomWithRecovery(
       console.warn(`${prefix}${reqTag} Cached access token rejected with 401; clearing cache and force-refreshing`)
       creds.cachedAccessToken = null
       if (creds.source === 'db') {
-        await clearCachedAccessToken(db, prefix, reqTag)
+        await clearCachedAccessToken(db, creds, prefix, reqTag)
       }
       const freshToken = await getGoogleAccessToken(creds, db, { ...opts, forceRefresh: true })
       return await callMeetSpacesApi(freshToken.accessToken, opts)

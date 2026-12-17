@@ -44,17 +44,17 @@ function createMockDb(initialRows = []) {
           return chain
         },
         update(payload) {
-          return {
-            in(col, vals) {
-              updates.push({ col, vals, payload: { ...payload } })
-              for (const row of rows) {
-                if (!vals || vals.includes(row[col])) {
-                  Object.assign(row, payload)
-                }
-              }
-              return Promise.resolve({ data: null, error: null })
+          let matched = rows
+          const chain = {
+            eq(col, val) { matched = matched.filter(r => r[col] === val); return chain },
+            select() { return chain },
+            async maybeSingle() {
+              updates.push({ payload: { ...payload } })
+              for (const row of matched) Object.assign(row, payload)
+              return { data: matched[0], error: null }
             },
           }
+          return chain
         },
       }
     },
@@ -459,7 +459,7 @@ test('8. Meet API disabled, permission denied, malformed meetingUri, and URL val
   )
 })
 
-test('9a. Bounded retry recovers from transient 429 / 503 / network errors without leaking secrets to logs', async () => {
+test('9a. Bounded retry recovers from transient 429 responses without leaking secrets to logs', async () => {
   const secretClient = 'SUPER_SECRET_CLIENT_VALUE'
   const secretRefresh = 'SUPER_SECRET_REFRESH_TOKEN_VALUE'
   const secretAccess = 'SUPER_SECRET_ACCESS_TOKEN_VALUE'
@@ -501,8 +501,8 @@ test('9a. Bounded retry recovers from transient 429 / 503 / network errors witho
           })
         }
         meetCalls++
-        if (meetCalls === 1) throw new Error('ECONNRESET')
-        if (meetCalls === 2) return jsonResponse(503, { error: { status: 'UNAVAILABLE', message: 'Backend down' } })
+        if (meetCalls === 1) return jsonResponse(429, {})
+        if (meetCalls === 2) return jsonResponse(429, {})
         return jsonResponse(200, {
           name: 'spaces/retry-ok',
           meetingUri: 'https://meet.google.com/mno-pqrs-tuv',
@@ -591,4 +591,38 @@ test('10b. Timezone consistency: Asia/Calcutta and Asia/Kolkata produce identica
 
   assert.equal(calcutta, kolkata)
   assert.ok(calcutta.toLowerCase().includes('5:30 pm'))
+})
+
+import { issueState, validState } from '../api/_meetState.ts'
+import { isAdmin } from '../api/_auth.ts'
+
+test('admin authority excludes profile fields and user metadata', () => {
+  const user = { id: 'student', user_metadata: { role: 'admin' }, app_metadata: {} }
+  assert.equal(isAdmin(user, 'other'), false)
+  assert.equal(isAdmin(user, 'student'), true)
+  assert.equal(isAdmin({ ...user, app_metadata: { role: 'admin' } }, ''), true)
+})
+
+test('Meet callback requires signed unexpired state bound to the initiating browser', () => {
+  const now = Date.now()
+  const { state, cookie } = issueState('fixture', now)
+  assert.ok(validState(state, cookie, 'fixture', now))
+  for (const args of [[state, 'other', 'fixture'], [state, cookie, 'rotated'], [state, cookie, undefined],
+    [state + 'a', cookie, 'fixture'], [state, cookie, 'fixture', now - 1], [state, cookie, 'fixture', now + 600000]]) {
+    assert.equal(validState(...args), false)
+  }
+})
+
+test('ambiguous Meet creation failures never replay the POST', async () => {
+  for (const status of [0, 503]) {
+    let calls = 0
+    await assert.rejects(createGoogleMeetRoomWithRecovery({ cachedAccessToken: 'fixture' }, undefined, {
+      retryDelaysMs: [0, 0], fetchImpl: async () => {
+        calls++
+        if (!status) throw Error('connection lost')
+        return jsonResponse(status, {})
+      },
+    }))
+    assert.equal(calls, 1)
+  }
 })

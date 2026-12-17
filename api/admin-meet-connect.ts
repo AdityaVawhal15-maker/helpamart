@@ -1,52 +1,25 @@
-/**
- * HELPAMART — GET /api/admin-meet-connect
- *
- * ONE-TIME admin endpoint to authorize the CENTRAL HELPAMART Google account
- * specifically for the Google Meet REST API (v2 spaces.create).
- *
- * Scope requested:
- *   - https://www.googleapis.com/auth/meetings.space.created
- *   - https://www.googleapis.com/auth/userinfo.email
- */
-
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { google } from 'googleapis'
-import { createHmac, randomBytes } from 'crypto'
+import { authorize } from './_auth.js'
+import { cookieName, cookieFlags, issueState } from './_meetState.js'
 import { MEET_REQUIRED_SCOPE, resolveMeetRedirectUri } from './_googleMeet.js'
 
-// ─── HMAC-sign the OAuth state ────────────────────────────────────────────────
-function buildState(): string {
-  const secret = process.env.ADMIN_SECRET || process.env.GOOGLE_CLIENT_SECRET || 'helpamart-meet-admin-state'
-  const nonce = randomBytes(16).toString('hex')
-  const issued = Date.now()
-  const data = JSON.stringify({ nonce, issued, type: 'meet_auth' })
-  const sig = createHmac('sha256', secret).update(data).digest('hex')
-  return Buffer.from(JSON.stringify({ data, sig })).toString('base64url')
-}
-
-export default async function handler(_req: VercelRequest, res: VercelResponse) {
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
-
-  if (!clientId || !clientSecret) {
-    return res
-      .status(501)
-      .send('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured in Vercel environment variables.')
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') return res.status(405).end()
+  if (!await authorize(req, res, true)) return
+  const client = process.env.GOOGLE_CLIENT_ID?.trim()
+  const secret = process.env.ADMIN_SECRET?.trim()
+  const redirect = resolveMeetRedirectUri()
+  const organizer = process.env.GOOGLE_MEET_ORGANIZER_EMAIL?.trim()
+  if (!client || !process.env.GOOGLE_CLIENT_SECRET?.trim() || !secret || !organizer ||
+      redirect !== 'https://' + req.headers.host + '/api/admin-meet-callback') {
+    return res.status(503).json({ error: 'Check the organizer, OAuth credentials, state secret and callback domain.' })
   }
-
-  const redirectUri = resolveMeetRedirectUri()
-
-  const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri)
-
-  const authUrl = oauth2Client.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent', // always request refresh_token
-    scope: [
-      MEET_REQUIRED_SCOPE,
-      'https://www.googleapis.com/auth/userinfo.email',
-    ],
-    state: buildState(),
+  const { cookie, state } = issueState(secret)
+  const params = new URLSearchParams({
+    client_id: client, redirect_uri: redirect, response_type: 'code', state,
+    access_type: 'offline', prompt: 'consent', login_hint: organizer,
+    scope: MEET_REQUIRED_SCOPE + ' https://www.googleapis.com/auth/userinfo.email',
   })
-
-  return res.redirect(302, authUrl)
+  res.setHeader('Set-Cookie', cookieName + '=' + cookie + cookieFlags + '; Max-Age=600')
+  return res.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + params })
 }
