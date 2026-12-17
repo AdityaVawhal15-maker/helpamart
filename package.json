@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/check-release.mjs && tsc -b && vite build",
+    "test:db": "bash scripts/test-db.sh && bash scripts/test-db.sh --repair",
+    "check:release": "node scripts/check-release.mjs --production",
+    "check:secrets": "python3 scripts/scan-secrets.py",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs"
   },
@@ -13,7 +16,6 @@
     "@supabase/supabase-js": "^2.117.2",
     "clsx": "^2.1.1",
     "framer-motion": "^12.23.12",
-    "googleapis": "^159.0.0",
     "lucide-react": "^0.544.0",
     "nodemailer": "^10.0.14",
     "react": "^19.1.1",
