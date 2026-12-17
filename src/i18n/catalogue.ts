@@ -9,7 +9,7 @@
  *      Stored in profiles.ui_language (or localStorage for guests).
  *
  *   2. MENTORSHIP SESSION LANGUAGE — in which language a mentor can
- *      conduct a session. Stored in mentors.mentor_languages (JSONB).
+ *      conduct a session. Stored in mentors.language_details (JSONB).
  *
  * This catalogue is shared by both systems.
  */

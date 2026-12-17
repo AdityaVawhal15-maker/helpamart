@@ -12,13 +12,14 @@
  * Usage:
  *   const { t, language, setLanguage } = useI18n()
  *   t('nav.findMentor')           → 'Find a Mentor' or translated string
- *   t('booking.mentorCount', { count: 3 }) → '3 mentors'
  */
 
 import {
-  createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useState, type ReactNode,
 } from 'react'
 import type { TranslationSchema } from './translations/en'
+import { useAuth } from '@/context/AuthContext'
+import { translate } from './resolve'
 import en from './translations/en'
 import { LANGUAGE_BY_CODE, UI_SUPPORTED_LANGUAGES } from './catalogue'
 
@@ -82,32 +83,12 @@ async function loadTranslations(code: string): Promise<TranslationMap> {
     return mod.default
   } catch {
     // If loading fails, return empty (will fall back to English)
-    translationCache.set(code, {})
     return {}
   }
 }
 
 // ─────────────────────────────────────────────────────────────────
 // Key resolver — dot-notation deep access
-// ─────────────────────────────────────────────────────────────────
-
-function resolvePath(obj: unknown, path: string): string | undefined {
-  const parts = path.split('.')
-  let cur: unknown = obj
-  for (const part of parts) {
-    if (cur == null || typeof cur !== 'object') return undefined
-    cur = (cur as Record<string, unknown>)[part]
-  }
-  return typeof cur === 'string' ? cur : undefined
-}
-
-function interpolate(str: string, vars?: Record<string, string | number>): string {
-  if (!vars) return str
-  return str.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? `{{${k}}}`))
-}
-
-// ─────────────────────────────────────────────────────────────────
-// Detect browser language
 // ─────────────────────────────────────────────────────────────────
 
 function detectBrowserLanguage(): string {
@@ -132,7 +113,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   function getInitialLang(): string {
     try {
       const stored = localStorage.getItem(LS_KEY)
-      if (stored && LANGUAGE_BY_CODE[stored]) return stored
+      if (stored && LANGUAGE_BY_CODE[stored]?.uiSupported) return stored
     } catch { /* SSR or private browsing */ }
     return detectBrowserLanguage()
   }
@@ -142,27 +123,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     translationCache.get(language) ?? {}
   )
   const [loading, setLoading] = useState(language !== 'en')
-  const isMountedRef = useRef(true)
+  const { user } = useAuth()
+  useEffect(() => {
+    const code = user?.uiLanguage
+    if (code && LANGUAGE_BY_CODE[code]?.uiSupported) setLanguageState(code)
+  }, [user?.id, user?.uiLanguage])
 
   useEffect(() => {
-    isMountedRef.current = true
-    return () => { isMountedRef.current = false }
-  }, [])
-
-  // Load translations whenever language changes
-  useEffect(() => {
-    if (language === 'en') {
-      setTranslations(en as TranslationMap)
+    let current = true
+    setTranslations(translationCache.get(language) ?? en)
+    setLoading(!translationCache.has(language))
+    loadTranslations(language).then(dictionary => {
+      if (!current) return
+      setTranslations(dictionary)
       setLoading(false)
-      return
-    }
-    setLoading(true)
-    loadTranslations(language).then(t => {
-      if (isMountedRef.current) {
-        setTranslations(t)
-        setLoading(false)
-      }
     })
+    return () => { current = false }
   }, [language])
 
   // Apply RTL direction for Urdu, Kashmiri
@@ -173,20 +149,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [language])
 
   const setLanguage = useCallback((code: string) => {
-    if (!LANGUAGE_BY_CODE[code]) return // ignore unknown codes
+    if (!LANGUAGE_BY_CODE[code]?.uiSupported) return // ignore unknown codes
     setLanguageState(code)
     try { localStorage.setItem(LS_KEY, code) } catch { /* ignore */ }
   }, [])
 
   const t = useCallback((key: string, vars?: Record<string, string | number>): string => {
-    // Try current language first
-    const translated = resolvePath(translations, key)
-    if (translated !== undefined) return interpolate(translated, vars)
-    // Fall back to English
-    const fallback = resolvePath(en, key)
-    if (fallback !== undefined) return interpolate(fallback, vars)
-    // Last resort: return the key (should never reach users)
-    return key
+    return translate(translations, en, key, vars)
   }, [translations])
 
   return (

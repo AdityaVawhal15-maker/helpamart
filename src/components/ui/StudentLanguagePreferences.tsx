@@ -31,7 +31,7 @@ interface PrefsState {
 }
 
 export function StudentLanguagePreferences() {
-  const { user } = useAuth()
+  const { user, refresh } = useAuth()
   const { toast } = useToast()
   const [prefs, setPrefs] = useState<PrefsState>({ primaryCode: '', additionalCodes: [] })
   const [loaded, setLoaded] = useState(false)
@@ -45,13 +45,11 @@ export function StudentLanguagePreferences() {
   useEffect(() => {
     if (!user?.id) return
     supabase
-      .from('profiles')
-      .select('student_lang_primary, student_lang_additional')
-      .eq('id', user.id)
+      .rpc('my_helpamart_profile')
       .maybeSingle()
       .then(({ data, error }) => {
         if (error) {
-          console.error('[StudentLangPrefs] load error', error)
+          toast('Unable to load language preferences. Please reload.', 'error')
           return
         }
         if (data) {
@@ -78,13 +76,14 @@ export function StudentLanguagePreferences() {
           student_lang_additional: prefs.additionalCodes,
           updated_at: new Date().toISOString(),
         } as any)
-        .eq('id', user.id)
+        .eq('id', user.id).select('id').single()
 
       if (error) throw error
+      await refresh()
       toast('Language preferences saved.', 'success')
     } catch (err: any) {
       console.error('[StudentLangPrefs] save error', err)
-      toast(err?.message || 'Could not save language preferences.', 'error')
+      toast('Could not save language preferences.', 'error')
     } finally {
       setSaving(false)
     }

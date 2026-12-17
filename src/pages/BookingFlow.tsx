@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
@@ -51,7 +52,7 @@ export default function BookingFlow() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { t } = useI18n()
+  const { t, language } = useI18n()
 
   const [step, setStep] = useState<Step>('confirm')
   const [booking, setBooking] = useState<BookingResult | null>(null)
@@ -73,33 +74,15 @@ export default function BookingFlow() {
         if (data?.languages && Array.isArray(data.languages) && data.languages.length > 0) {
           setMentorLanguages(data.languages)
           const studentPref = user?.preferredMentorshipLanguages?.[0]
-          if (studentPref && data.languages.some((l: string) => l.toLowerCase() === studentPref.toLowerCase())) {
-            setSessionLanguage(studentPref)
+          const preferredName = studentPref && (LANGUAGE_BY_CODE[studentPref]?.english ?? studentPref)
+          if (preferredName && data.languages.includes(preferredName)) {
+            setSessionLanguage(preferredName!)
           } else {
             setSessionLanguage(data.languages[0])
           }
         }
       })
   }, [slug, user])
-
-  if (!state?.service || !state?.startAt) {
-    navigate(`/mentor/${slug}`, { replace: true })
-    return null
-  }
-
-  const { service, startAt, timezone } = state
-  const start = new Date(startAt)
-  const end = new Date(start.getTime() + service.durationMinutes * 60 * 1000)
-
-  function formatDate(d: Date) {
-    return d.toLocaleDateString('en-IN', {
-      weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
-      timeZone: timezone,
-    })
-  }
-  function formatTime(d: Date) {
-    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
-  }
 
   // Determine first-session-free status from server (authoritative per-mentor tracking)
   useEffect(() => {
@@ -117,14 +100,12 @@ export default function BookingFlow() {
           if (!cancelled) {
             const isFirst = Boolean(data.isFirstSession)
             setIsFirstSession(isFirst)
-            console.log('[BOOKING] Mentor authoritative first session check: isFirst=', isFirst)
           }
           return
         }
-        if (!cancelled) setIsFirstSession(false)
+        if (!cancelled) setIsFirstSession(null)
       } catch (err) {
-        console.error('[BOOKING] Session count error:', err)
-        if (!cancelled) setIsFirstSession(false)
+        if (!cancelled) setIsFirstSession(null)
       } finally {
         if (!cancelled) setCheckingPrice(false)
       }
@@ -134,8 +115,26 @@ export default function BookingFlow() {
     return () => { cancelled = true }
   }, [slug])
 
-  const displayPriceCents = isFirstSession === true ? 0 : (service.priceCents ?? 9900)
-  const displayCurrency = service.currency || 'INR'
+  if (!state?.service || !state?.startAt) {
+    return <Navigate to={`/mentor/${slug}`} replace />
+  }
+
+  const { service, startAt, timezone } = state
+  const start = new Date(startAt)
+  const end = new Date(start.getTime() + service.durationMinutes * 60 * 1000)
+
+  function formatDate(d: Date) {
+    return d.toLocaleDateString(language + '-IN', {
+      weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+      timeZone: timezone,
+    })
+  }
+  function formatTime(d: Date) {
+    return d.toLocaleTimeString(language + '-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+  }
+
+  const displayPriceCents = isFirstSession === true ? 0 : 9900
+  const displayCurrency = 'INR'
 
   async function confirmBooking() {
     if (submitting) return
@@ -151,8 +150,7 @@ export default function BookingFlow() {
 
       // FLOW A: FREE FIRST SESSION
       if (displayPriceCents === 0) {
-        console.log('[BOOKING] Free session flow - calling /api/book directly')
-        
+
         const res = await fetch(`${API_BASE}/api/book`, {
           method: 'POST',
           headers: {
@@ -162,7 +160,7 @@ export default function BookingFlow() {
           },
           body: JSON.stringify({
             mentorSlug: slug,
-            serviceId: service.id,
+            serviceId: service.id || service.title,
             startAt,
             timezone,
             sessionLanguage,
@@ -189,26 +187,13 @@ export default function BookingFlow() {
           throw new Error('Google Meet room could not be created. Please try again.')
         }
 
-        if (result?.booking?.id && sessionLanguage) {
-          try {
-            await supabase
-              .from('bookings')
-              .update({ session_language: sessionLanguage })
-              .eq('id', result.booking.id)
-          } catch (e) {
-            console.warn('[BOOKING] session_language update note:', e)
-          }
-        }
-
-        console.log('[BOOKING] Free booking created successfully:', result.booking.id)
         setBooking({ ...result.booking, meetLink: meetUrl, meetUrl, sessionLanguage })
         setStep('done')
         return
       }
 
       // FLOW B: PAID SESSION (CASHFREE)
-      console.log('[BOOKING] Paid session flow - calling /api/cashfree to init order')
-      
+
       const res = await fetch(`${API_BASE}/api/cashfree`, {
         method: 'POST',
         headers: {
@@ -218,7 +203,7 @@ export default function BookingFlow() {
         body: JSON.stringify({
           action: 'init-paid-booking',
           mentorSlug: slug,
-          serviceId: service.id,
+          serviceId: service.id || service.title,
           startAt,
           timezone,
           sessionLanguage,
@@ -246,8 +231,11 @@ export default function BookingFlow() {
         cashfree_environment?: string
       }
 
-      console.log('[BOOKING] Cashfree order initialized:', order_id)
 
+      if (json.resume) {
+        navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
+        return
+      }
       // Store for Cashfree component
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
@@ -325,43 +313,12 @@ export default function BookingFlow() {
               amount={displayPriceCents}
               currency={displayCurrency}
               environment={(sessionStorage.getItem('cashfreeEnvironment') as 'sandbox' | 'production') || 'sandbox'}
-              onSuccess={async () => {
-                const paidOrderId = sessionStorage.getItem('cashfreeOrderId') || ''
-                // Clear transient session storage markers once payment verified
+              onSuccess={({ orderId }) => {
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
                 sessionStorage.removeItem('cashfreePaymentSessionId')
                 sessionStorage.removeItem('cashfreeEnvironment')
-                
-                // Finalize paid booking (generates Google Meet room idempotently)
-                try {
-                  const { data: sessionData } = await supabase.auth.getSession()
-                  const token = sessionData?.session?.access_token
-                  if (!token) throw new Error('Session expired')
-
-                  const res = await fetch(`${API_BASE}/api/book-finalize`, {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      'Authorization': `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({ bookingId }),
-                  })
-
-                  const json = await res.json().catch(() => ({}))
-                  if (!res.ok) throw new Error(json.error || 'Failed to finalize booking')
-
-                  const result = json as { booking: BookingResult }
-                  setBooking(result.booking)
-                  setStep('done')
-                } catch (err) {
-                  toast((err as Error).message || 'Failed to finalize booking', 'error')
-                  if (paidOrderId) {
-                    navigate(`/booking-payment-result?order_id=${encodeURIComponent(paidOrderId)}`)
-                    return
-                  }
-                  setStep('confirm')
-                }
+                navigate('/booking-payment-result?order_id=' + encodeURIComponent(orderId))
               }}
               onError={(error: string) => {
                 toast(error, 'error')
@@ -442,8 +399,8 @@ export default function BookingFlow() {
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
           className="bg-white rounded-3xl shadow-soft p-8"
         >
-          <h1 className="text-display-md font-display text-navy mb-1">{t('booking.title')}</h1>
-          <p className="text-grey text-sm mb-8">{t('booking.subtitle')}</p>
+          <h1 className="text-display-md font-display text-navy mb-1">{t('booking.confirmTitle')}</h1>
+          <p className="text-grey text-sm mb-8">{t('booking.confirmSub')}</p>
 
           <div className="bg-ivory-light rounded-2xl p-5 space-y-4 mb-8">
             <div>
@@ -497,6 +454,8 @@ export default function BookingFlow() {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   {t('booking.calculating')}
                 </div>
+              ) : isFirstSession === null ? (
+                <button onClick={() => window.location.reload()}>{t('common.retry')}</button>
               ) : (
                 <p className="text-lg font-bold text-ink">
                   {formatPrice(displayPriceCents, displayCurrency)}
@@ -513,7 +472,7 @@ export default function BookingFlow() {
 
           <button
             onClick={confirmBooking}
-            disabled={step === 'processing' || submitting || checkingPrice}
+            disabled={step === 'processing' || submitting || checkingPrice || isFirstSession === null}
             className="btn-ink w-full disabled:opacity-60"
           >
             {step === 'processing' ? (
