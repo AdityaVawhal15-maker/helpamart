@@ -1,5 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 type Props = {
@@ -11,82 +10,77 @@ type Props = {
 }
 
 export function Modal({ open, onClose, title, children, maxWidth = 'md' }: Props) {
-  const focusRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
 
   useEffect(() => {
-    if (!open) return
-    const prev = document.activeElement as HTMLElement
-    focusRef.current?.focus()
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', handler)
-    return () => {
-      window.removeEventListener('keydown', handler)
-      prev?.focus()
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open) {
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
+      dialog.close()
     }
-  }, [open, onClose])
+  }, [open])
 
   const widths = {
-    sm: 'max-w-sm',
-    md: 'max-w-md',
-    lg: 'max-w-lg',
-    xl: 'max-w-xl',
+    sm: 'w-[min(92vw,24rem)]',
+    md: 'w-[min(92vw,28rem)]',
+    lg: 'w-[min(92vw,34rem)]',
+    xl: 'w-[min(92vw,40rem)]',
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDialogElement>) {
+    const r = e.currentTarget.getBoundingClientRect()
+    const outside =
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    if (outside) onClose()
   }
 
   return (
-    <AnimatePresence>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? 'Dialog' : undefined}
+      onCancel={e => {
+        e.preventDefault()
+        onClose()
+      }}
+      onPointerDown={handlePointerDown}
+      className={`m-auto ${widths[maxWidth]} rounded-3xl border border-warm-grey bg-white p-0 shadow-[0_24px_70px_rgba(21,21,21,0.2)] outline-none`}
+    >
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-        >
-          {/* Overlay */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
-            onClick={onClose}
-          />
-
-          {/* Modal panel */}
-          <motion.div
-            ref={focusRef}
-            tabIndex={-1}
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative w-full ${widths[maxWidth]} bg-white rounded-2xl shadow-2xl outline-none overflow-hidden`}
-          >
-            {/* Header */}
-            {title && (
-              <div className="flex items-center justify-between px-6 py-4 border-b border-grey-soft">
-                <h2 className="text-navy font-semibold text-base">{title}</h2>
-                <button
-                  onClick={onClose}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg text-grey hover:text-navy hover:bg-ivory-dark transition-colors"
-                  aria-label="Close"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-            {!title && (
+        <div className="relative">
+          {title ? (
+            <div className="flex items-center justify-between border-b border-warm-grey px-6 py-4">
+              <h2 id={titleId} className="font-display text-base font-semibold text-ink">
+                {title}
+              </h2>
               <button
+                type="button"
                 onClick={onClose}
-                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-lg text-grey hover:text-navy hover:bg-ivory-dark transition-colors z-10"
                 aria-label="Close"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-secondary hover:bg-ivory hover:text-ink transition-colors cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
-            )}
-            <div className="p-6">{children}</div>
-          </motion.div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="absolute right-4 top-4 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full text-secondary hover:bg-ivory hover:text-ink transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <div className="p-6">{children}</div>
         </div>
       )}
-    </AnimatePresence>
+    </dialog>
   )
 }

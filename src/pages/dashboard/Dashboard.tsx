@@ -162,13 +162,13 @@ export default function Dashboard() {
             </div>
 
             {/* CTA to become a mentor */}
-            <div className="mt-6 bg-navy rounded-2xl p-6 flex items-center justify-between">
+            <div className="mt-6 bg-ink rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <p className="text-white font-semibold">Share your experience.</p>
-                <p className="text-white/60 text-sm mt-0.5">Become a mentor and help others grow.</p>
+                <p className="text-white font-display font-semibold text-lg">Share your experience.</p>
+                <p className="text-white/70 text-sm mt-0.5">Become a mentor and help others grow.</p>
               </div>
-              <Link to="/become-a-mentor" className="bg-gold text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-gold-mid transition-all shrink-0">
-                Get Started
+              <Link to="/become-a-mentor" className="btn-lime shrink-0">
+                Become a Mentor
               </Link>
             </div>
           </motion.div>

@@ -1,123 +1,139 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { motion, useInView, AnimatePresence } from 'framer-motion'
-import { Compass, MessageCircle, Users, ArrowRight, Star, Briefcase, GraduationCap, Zap, Heart, Building2, Globe, ChevronRight, Loader2 } from 'lucide-react'
-import { HERO_PILLS, CATEGORIES } from '@/data/taxonomy'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { motion, useInView, useReducedMotion } from 'framer-motion'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Clock,
+  Globe,
+  Search,
+} from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import type { Mentor } from '@/types'
-import StoriesSection from '@/components/StoriesSection'
-import CommunityHomePreview from '@/components/CommunityHomePreview'
+import { DISCOVERY_AREAS } from '@/data/taxonomy'
+import { DEMO_MENTORS } from '@/data/demoMentors'
+import { ease } from '@/lib/motion'
+import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
+import { HeroExperience } from '@/components/home/hero/HeroExperience'
+import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
 import Udaan30Section from '@/components/Udaan30Section'
-
-const ease = [0.16, 1, 0.3, 1] as const
-
-// Animation variants
-const fadeUpVariant = {
-  hidden: { opacity: 0, y: 20 },
-  visible: (delay = 0) => ({
-    opacity: 1, y: 0,
-    transition: { duration: 0.7, ease, delay }
-  })
-}
-
-const PILL_ICONS: Record<string, React.ReactNode> = {
-  'Career': <Briefcase className="h-3.5 w-3.5" />,
-  'College': <GraduationCap className="h-3.5 w-3.5" />,
-  'Skills': <Zap className="h-3.5 w-3.5" />,
-  'Life': <Heart className="h-3.5 w-3.5" />,
-  'Business': <Building2 className="h-3.5 w-3.5" />,
-  'Community': <Globe className="h-3.5 w-3.5" />,
-}
-
-// Position each pill around the image
-const PILL_POSITIONS = [
-  { top: '10%', left: '-8%', delay: 1.2, duration: 5.5 },
-  { top: '28%', left: '-14%', delay: 1.4, duration: 6 },
-  { top: '48%', left: '-16%', delay: 1.6, duration: 5 },
-  { top: '12%', right: '-8%', delay: 1.3, duration: 5.8 },
-  { top: '32%', right: '-14%', delay: 1.5, duration: 6.2 },
-  { top: '55%', right: '-6%', delay: 1.7, duration: 5.3 },
-  { top: '70%', left: '-8%', delay: 1.8, duration: 5.7 },
-  { top: '20%', left: '-12%', delay: 1.9, duration: 5.9 },  // JEE
-  { top: '65%', right: '-10%', delay: 2.0, duration: 6.1 }, // NEET
-]
-
-const BENEFITS = [
-  {
-    icon: <Compass className="h-5 w-5" />,
-    title: 'A New Beginning',
-    body: 'Start your journey with the right guidance.',
-  },
-  {
-    icon: <MessageCircle className="h-5 w-5" />,
-    title: 'Real Conversations',
-    body: 'Ask. Learn. Grow.',
-  },
-  {
-    icon: <Users className="h-5 w-5" />,
-    title: 'A Supportive Community',
-    body: 'People who genuinely want to help.',
-  },
-]
+import StoriesSection from '@/components/StoriesSection'
+import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
+import type { Mentor } from '@/types'
 
 const HOW_STEPS = [
   {
     n: '01',
-    title: 'Tell us what you need.',
-    body: 'Describe where you are and where you want to go.',
-    image: '/how-01.jpg',
-    alt: 'A student reflecting and writing goals in a journal by a sunlit stone window',
+    title: 'Discover what you need.',
+    body: 'Start with the decision, skill, or crossroad right in front of you — no rigid syllabus required.',
   },
   {
     n: '02',
-    title: 'Discover the right person.',
-    body: 'Browse real mentors with real experience in your area.',
-    image: '/how-02.jpg',
-    alt: 'A mentor and student reviewing a map of pathways and opportunities together',
+    title: 'Find the right person.',
+    body: 'Browse real backgrounds, languages, and areas of experience to choose someone whose path speaks to yours.',
   },
   {
     n: '03',
-    title: 'Have a real conversation.',
-    body: 'Book a session, show up, and ask what matters most.',
-    image: '/how-03.jpg',
-    alt: 'A mentor and mentee having a genuine, engaging guidance conversation over coffee',
+    title: 'Connect and learn.',
+    body: 'Choose an available slot and have a candid, focused 1:1 conversation built around your actual questions.',
+  },
+  {
+    n: '04',
+    title: 'Turn guidance into action.',
+    body: 'Walk away with grounded perspective and practical next steps you can act on immediately.',
   },
 ]
 
-const CATEGORY_ICONS: Record<string, React.ReactNode> = {
-  'Career': <Briefcase className="h-3.5 w-3.5" />,
-  'Technology': <Zap className="h-3.5 w-3.5" />,
-  'Design': <Star className="h-3.5 w-3.5" />,
-  'Business': <Building2 className="h-3.5 w-3.5" />,
-  'Startups': <Star className="h-3.5 w-3.5" />,
-  'Education': <GraduationCap className="h-3.5 w-3.5" />,
-  'Study Abroad': <Globe className="h-3.5 w-3.5" />,
-  'Leadership': <Users className="h-3.5 w-3.5" />,
-  'Personal Growth': <Heart className="h-3.5 w-3.5" />,
-  'AI & Machine Learning': <Zap className="h-3.5 w-3.5" />,
-  'Finance': <Building2 className="h-3.5 w-3.5" />,
-  'Interview Preparation': <MessageCircle className="h-3.5 w-3.5" />,
+const MENTOR_BENEFITS = [
+  'Share your expertise',
+  'Set up your own services',
+  'Choose your availability',
+  'Connect with people who need your knowledge',
+  'Build your professional presence',
+  'Earn through your expertise',
+]
+
+const HOME_FAQS: FaqItem[] = [
+  {
+    question: 'How do I find a suitable mentor on Helpamart?',
+    answer:
+      'Use the search bar or explore by domain on Find a Mentor. You can filter by topic, skills, and mentorship language to review each mentor’s background, introduction, and session offerings before choosing a time.',
+  },
+  {
+    question: 'How does booking a session work?',
+    answer:
+      'Open a mentor’s profile, choose a session type and an available date and time in your timezone, select your preferred conversation language, and confirm your booking. Meeting details are generated once your booking is confirmed.',
+  },
+  {
+    question: 'How can I register to become a mentor?',
+    answer:
+      'Select Become a Mentor to walk through a simple guided setup: basic details, your areas of expertise and languages, your session services and availability, a live profile review, and final submission.',
+  },
+  {
+    question: 'How does mentor profile publishing work?',
+    answer:
+      'Your profile goes through the Helpamart publishing process once you complete the required steps and submit. We do not offer instant automatic verification; verified indicators appear only where genuinely applicable.',
+  },
+  {
+    question: 'How is session availability shown?',
+    answer:
+      'Mentors configure their own weekly availability windows and timezone. Discovery cards and profile calendars reflect only the slots and windows a mentor has actually configured.',
+  },
+  {
+    question: 'How are payments and cancellations handled?',
+    answer:
+      'Where a session has a configured fee, payment is processed transparently during checkout before booking confirmation. You can view and manage upcoming bookings from your dashboard, with cancellations supported up to 24 hours before a scheduled session.',
+  },
+  {
+    question: 'What is Udaan 30?',
+    answer:
+      'Udaan 30 is Helpamart’s structured 30-day mentorship experience designed around one clear goal direction, weekly progress milestones, and scheduled conversations over Google Meet where applicable—open to learners across career, academic, creative, business, and personal paths.',
+  },
+  {
+    question: 'How can I get help or support?',
+    answer:
+      'Visit our Help and Support or Contact page at any time. If you have questions about a session, mentor profile, or Udaan 30 enrollment, our support team is ready to assist.',
+  },
+]
+
+function parseArr(val: unknown): any[] {
+  if (Array.isArray(val)) return val
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
+  if (typeof priceCents !== 'number' || Number.isNaN(priceCents)) return null
+  if (priceCents === 0) return 'Complimentary'
+  const amount = Math.round(priceCents / 100)
+  if (currency === 'INR') return `₹${amount}`
+  if (currency === 'USD') return `$${amount}`
+  if (currency === 'EUR') return `€${amount}`
+  if (currency === 'GBP') return `£${amount}`
+  return `${currency} ${amount}`
 }
 
 export default function Home() {
-  const [mentors, setMentors] = useState<Mentor[]>([])
+  const navigate = useNavigate()
+  const reduce = useReducedMotion()
+  const heroSectionRef = useRef<HTMLElement>(null)
+  const heroMotion = useHeroMotion(heroSectionRef)
+
+  const [liveMentors, setLiveMentors] = useState<Mentor[]>([])
   const [mentorsLoading, setMentorsLoading] = useState(true)
-  const [mentorsError, setMentorsError] = useState<string | null>(null)
-  const [activeCategory, setActiveCategory] = useState<string | null>(null)
-  const [heroLoaded, setHeroLoaded] = useState(false)
-
-  const heroRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    // Trigger hero animation
-    const timer = setTimeout(() => setHeroLoaded(true), 100)
-    return () => clearTimeout(timer)
-  }, [])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedAreaId, setSelectedAreaId] = useState<string>('all')
 
   useEffect(() => {
     let cancelled = false
     setMentorsLoading(true)
-    setMentorsError(null)
 
     async function fetchMentors() {
       try {
@@ -126,29 +142,18 @@ export default function Home() {
           .select('*')
           .eq('status', 'published')
           .order('published_at', { ascending: false })
-          .limit(8)
+          .limit(12)
 
         if (cancelled) return
-
-        if (error) {
-          console.error('[Home] Supabase mentors error:', error)
-          setMentorsError(error.message)
-          setMentors([])
+        if (error || !Array.isArray(data)) {
+          setLiveMentors([])
           return
         }
 
-        if (!Array.isArray(data)) { setMentors([]); return }
-
-        // Reuse the same mapping logic as FindMentor
-        const results: Mentor[] = data.map((row: any) => {
-          function parseArr(val: any): any[] {
-            if (Array.isArray(val)) return val
-            if (typeof val === 'string') { try { return JSON.parse(val) } catch { return [] } }
-            return []
-          }
+        const mapped: Mentor[] = data.map((row: any) => {
           const services = parseArr(row.services)
           const prices = services
-            .map((s: any) => (typeof s.priceCents === 'number' ? s.priceCents : null))
+            .map((s: any) => (typeof s?.priceCents === 'number' ? s.priceCents : null))
             .filter((p: any): p is number => p !== null)
           return {
             id: row.id,
@@ -177,713 +182,959 @@ export default function Home() {
             skills: parseArr(row.skills),
             services,
             availability: parseArr(row.availability),
-            // Derive startingPriceCents live from services if DB column is null
-            startingPriceCents: row.starting_price_cents ?? (prices.length > 0 ? Math.min(...prices) : null),
+            startingPriceCents:
+              row.starting_price_cents ?? (prices.length > 0 ? Math.min(...prices) : null),
             availabilityPreview: row.availability_preview ?? null,
           }
         })
 
-        setMentors(results)
-      } catch (err: any) {
-        if (cancelled) return
-        console.error('[Home] Unexpected mentors fetch error:', err)
-        setMentorsError(err?.message || 'Failed to load mentors')
-        setMentors([])
+        setLiveMentors(mapped)
+      } catch {
+        if (!cancelled) setLiveMentors([])
       } finally {
         if (!cancelled) setMentorsLoading(false)
       }
     }
 
     fetchMentors()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-  const safeMentors = Array.isArray(mentors) ? mentors : []
-  const filteredMentors = activeCategory
-    ? safeMentors.filter(m => Array.isArray(m?.categories) && m.categories.includes(activeCategory))
-    : safeMentors
+  const isPreviewMode = !mentorsLoading && liveMentors.length === 0
+  const baseMentors = liveMentors.length > 0 ? liveMentors : DEMO_MENTORS
+
+  const filteredPreviewMentors = useMemo(() => {
+    let list = baseMentors
+    if (selectedAreaId !== 'all') {
+      const area = DISCOVERY_AREAS.find(a => a.id === selectedAreaId)
+      if (area) {
+        const areaTerms = new Set([
+          area.title.toLowerCase(),
+          ...area.matchCategories.map(c => c.toLowerCase()),
+        ])
+        list = list.filter(m =>
+          [...(m.categories || []), ...(m.skills || [])].some(item =>
+            areaTerms.has(item.toLowerCase()),
+          ),
+        )
+      }
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase()
+      list = list.filter(
+        m =>
+          m.name.toLowerCase().includes(q) ||
+          m.role.toLowerCase().includes(q) ||
+          m.intro.toLowerCase().includes(q) ||
+          m.categories.some(c => c.toLowerCase().includes(q)) ||
+          m.skills.some(s => s.toLowerCase().includes(q)),
+      )
+    }
+    return list.slice(0, 4)
+  }, [baseMentors, selectedAreaId, searchQuery])
+
+  const heroMentors = baseMentors.slice(0, 3)
+
+  function handleHeroSearchSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const next = new URLSearchParams()
+    if (searchQuery.trim()) next.set('q', searchQuery.trim())
+    if (selectedAreaId !== 'all') {
+      const area = DISCOVERY_AREAS.find(a => a.id === selectedAreaId)
+      if (area) next.set('category', area.matchCategories[0])
+    }
+    const qs = next.toString()
+    navigate(qs ? `/find-mentor?${qs}` : '/find-mentor')
+  }
 
   return (
-    <div className="bg-ivory min-h-screen">
+    <main id="main-content" className="bg-ivory text-ink overflow-x-clip">
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          HERO
+          1. HERO — EXPRESSIVE EDITORIAL COMPOSITION
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <section
-        ref={heroRef}
-        className="relative min-h-screen flex items-center overflow-hidden bg-ivory-light pt-16"
+        ref={heroSectionRef}
+        onPointerMove={e => heroMotion.handlePointerMove(e.clientX, e.clientY)}
+        onPointerLeave={heroMotion.handlePointerLeave}
+        className="relative pt-28 pb-20 lg:pt-36 lg:pb-28 border-b border-warm-grey overflow-hidden"
       >
-        {/* Ambient background */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'radial-gradient(ellipse 80% 60% at 70% 40%, rgba(183,122,34,0.07) 0%, transparent 70%)',
-          }}
-        />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'radial-gradient(ellipse 60% 50% at 10% 80%, rgba(7,26,53,0.04) 0%, transparent 70%)',
-          }}
-        />
+        <HeroBackgroundLayer motionState={heroMotion} />
 
-        {/* Gold journey line SVG */}
-        <motion.svg
-          className="absolute inset-0 w-full h-full pointer-events-none"
-          viewBox="0 0 1440 800"
-          preserveAspectRatio="xMidYMid slice"
-          aria-hidden="true"
-        >
-          <motion.path
-            d="M-40 600 Q200 500 400 520 Q600 540 700 400 Q800 260 900 280 Q1000 300 1100 200 Q1200 100 1480 150"
-            fill="none"
-            stroke="url(#goldGrad)"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            initial={{ pathLength: 0, opacity: 0 }}
-            animate={heroLoaded ? { pathLength: 1, opacity: 1 } : {}}
-            transition={{ duration: 2.5, ease, delay: 1.8 }}
-          />
-          <defs>
-            <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#B77A22" stopOpacity="0" />
-              <stop offset="30%" stopColor="#C88A2D" stopOpacity="0.7" />
-              <stop offset="70%" stopColor="#D8A24A" stopOpacity="0.5" />
-              <stop offset="100%" stopColor="#B77A22" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-        </motion.svg>
+        <div className="relative z-10 mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-14 lg:grid-cols-12 lg:items-center lg:gap-10">
+            {/* Left Editorial Typography & CTAs */}
+            <div className="lg:col-span-7">
+              <motion.p
+                initial={reduce ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, ease }}
+                className="inline-flex items-center gap-2.5 rounded-full border border-ink/12 bg-white px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-ink mb-7"
+              >
+                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+                Human-First Mentorship
+              </motion.p>
 
-        <div className="max-w-7xl mx-auto px-6 w-full py-24 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-          {/* ── Left: Content ── */}
-          <div className="flex flex-col items-start">
-            {/* Eyebrow */}
-            <motion.p
-              custom={0.3}
-              variants={fadeUpVariant}
-              initial="hidden"
-              animate={heroLoaded ? 'visible' : 'hidden'}
-              className="text-[0.6875rem] font-bold tracking-[0.2em] uppercase text-gold/80 flex items-center gap-3 mb-6"
-            >
-              <span className="w-6 h-px bg-gold/60" />
-              Real People. Real Guidance. A Brighter You.
-            </motion.p>
-
-            {/* Headline */}
-            <div className="overflow-hidden mb-2">
               <motion.h1
-                custom={0.5}
-                variants={fadeUpVariant}
-                initial="hidden"
-                animate={heroLoaded ? 'visible' : 'hidden'}
-                className="text-display-hero text-navy font-display"
+                initial={reduce ? false : { opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.75, ease, delay: 0.06 }}
+                className="text-editorial-hero text-ink max-w-4xl"
               >
-                The right person
+                YOU DON&apos;T HAVE TO FIGURE IT{' '}
+                <span className="italic-serif font-normal inline-block text-ink relative">
+                  ALL OUT ALONE.
+                  <span
+                    className="hidden sm:block absolute -bottom-1 left-0 right-0 h-3 bg-lime/80 -z-10 rounded-full"
+                    aria-hidden="true"
+                  />
+                </span>
               </motion.h1>
-            </div>
-            <div className="overflow-hidden mb-2">
+
+              <motion.p
+                initial={reduce ? false : { opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.75, ease, delay: 0.14 }}
+                className="mt-7 text-editorial-body text-secondary max-w-[54ch]"
+              >
+                Every big decision, new beginning and ambitious goal deserves the right
+                guidance. Find people who&apos;ve been there and take your next step with
+                confidence.
+              </motion.p>
+
               <motion.div
-                custom={0.65}
-                variants={fadeUpVariant}
-                initial="hidden"
-                animate={heroLoaded ? 'visible' : 'hidden'}
-                className="text-display-hero text-navy font-display"
+                initial={reduce ? false : { opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.75, ease, delay: 0.22 }}
+                className="mt-9 flex flex-col sm:flex-row sm:items-center gap-3.5"
               >
-                changes{' '}
-                <em className="italic-serif not-italic" style={{ fontStyle: 'italic' }}>everything.</em>
+                <Link to="/find-mentor" className="btn-ink w-full sm:w-auto">
+                  Find a Mentor
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link to="/become-a-mentor" className="btn-outline w-full sm:w-auto">
+                  Become a Mentor
+                </Link>
               </motion.div>
-            </div>
 
-            {/* Brand Statement */}
-            <motion.p
-              custom={0.85}
-              variants={fadeUpVariant}
-              initial="hidden"
-              animate={heroLoaded ? 'visible' : 'hidden'}
-              className="text-xl sm:text-2xl font-display text-navy/85 mt-5 mb-8"
-            >
-              Your Ambition. Their Experience.
-            </motion.p>
-
-            {/* CTAs */}
-            <motion.div
-              custom={1.0}
-              variants={fadeUpVariant}
-              initial="hidden"
-              animate={heroLoaded ? 'visible' : 'hidden'}
-              className="flex flex-col sm:flex-row gap-3 mb-12"
-            >
-              <Link
-                to="/find-mentor"
-                className="group inline-flex items-center gap-2 bg-navy text-white px-7 py-3.5 rounded-xl text-base font-semibold hover:bg-navy-mid transition-all hover:shadow-[0_8px_28px_rgba(7,26,53,0.22)]"
-              >
-                Find Someone to Help
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-              <Link
-                to="/become-a-mentor"
-                className="inline-flex items-center gap-2 border border-navy/20 bg-white text-navy px-7 py-3.5 rounded-xl text-base font-semibold hover:border-gold/50 hover:bg-ivory-dark/60 transition-all"
-              >
-                I Can Help Someone
-              </Link>
-            </motion.div>
-
-            {/* Benefits */}
-            <motion.div
-              custom={1.15}
-              variants={fadeUpVariant}
-              initial="hidden"
-              animate={heroLoaded ? 'visible' : 'hidden'}
-              className="flex flex-col sm:flex-row gap-6"
-            >
-              {BENEFITS.map(b => (
-                <div key={b.title} className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-gold/10 flex items-center justify-center shrink-0 text-gold mt-0.5">
-                    {b.icon}
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-navy">{b.title}</p>
-                    <p className="text-xs text-grey mt-0.5">{b.body}</p>
-                  </div>
-                </div>
-              ))}
-            </motion.div>
-
-            {/* Community proof — abstract avatars only */}
-            <motion.div
-              custom={1.3}
-              variants={fadeUpVariant}
-              initial="hidden"
-              animate={heroLoaded ? 'visible' : 'hidden'}
-              className="flex items-center gap-4 mt-8 pt-8 border-t border-grey-soft"
-            >
-              <AbstractAvatarCluster />
-              <p className="text-sm text-grey leading-snug max-w-[200px]">
-                A community that helps, grows, and moves forward —{' '}
-                <em className="font-display text-gold not-italic italic">together.</em>
-              </p>
-            </motion.div>
-          </div>
-
-          {/* ── Right: Hero Visual ── */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={heroLoaded ? { opacity: 1, scale: 1 } : {}}
-            transition={{ duration: 1, ease, delay: 0.8 }}
-            className="relative hidden lg:flex justify-center items-center"
-          >
-            {/* Main image */}
-            <div className="relative w-full max-w-lg aspect-[4/3] rounded-3xl overflow-hidden shadow-[0_24px_80px_rgba(7,26,53,0.15)]">
-              <img
-                src="/hero.jpg"
-                alt="A mentor helping someone climb steps toward their goals"
-                className="w-full h-full object-cover"
-                loading="eager"
-              />
-              {/* Subtle overlay for pill readability */}
-              <div className="absolute inset-0 bg-gradient-to-t from-navy/10 via-transparent to-transparent" />
-
-              {/* "Guidance today" badge */}
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={heroLoaded ? { opacity: 1, y: 0 } : {}}
-                transition={{ duration: 0.6, delay: 1.6 }}
-                className="absolute top-4 right-4 glass-ivory rounded-xl px-4 py-3 shadow-soft"
+                initial={reduce ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.7, delay: 0.3 }}
+                className="mt-8 pt-6 border-t border-warm-grey flex flex-wrap items-center justify-between gap-4 max-w-xl"
               >
-                <p className="font-display italic text-navy text-sm leading-tight">
-                  Guidance today.
+                <p className="text-sm text-secondary">
+                  Your next breakthrough could begin with one conversation.
                 </p>
-                <p className="font-display text-gold font-normal text-base leading-tight">
-                  Greater tomorrows.
-                </p>
-              </motion.div>
-            </div>
-
-            {/* Floating category pills */}
-            {HERO_PILLS.map((pill, i) => {
-              const pos = PILL_POSITIONS[i]
-              const Icon = PILL_ICONS[pill] ?? <Star className="h-3.5 w-3.5" />
-              return (
-                <motion.div
-                  key={pill}
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={heroLoaded ? { opacity: 1, scale: 1 } : {}}
-                  transition={{ duration: 0.5, ease, delay: pos.delay }}
-                  className="hero-pill absolute glass-ivory text-navy"
-                  style={{
-                    top: pos.top,
-                    left: 'left' in pos ? pos.left : undefined,
-                    right: 'right' in pos ? pos.right : undefined,
-                    animationName: 'float-pill',
-                    animationDuration: `${pos.duration}s`,
-                    animationTimingFunction: 'ease-in-out',
-                    animationIterationCount: 'infinite',
-                    animationDelay: `${i * 0.3}s`,
-                  }}
+                <Link
+                  to="/udaan-30"
+                  className="inline-flex items-center gap-2 rounded-full bg-lavender/70 hover:bg-lavender px-4 py-1.5 text-xs font-semibold text-ink transition-colors"
                 >
-                  <span className="text-gold">{Icon}</span>
-                  <span className="text-xs font-semibold">{pill}</span>
-                </motion.div>
-              )
-            })}
-          </motion.div>
-        </div>
+                  <span className="h-2 w-2 rounded-full bg-lime border border-ink/25" aria-hidden="true" />
+                  <span>Explore Udaan 30</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </motion.div>
+            </div>
 
-        {/* Scroll indicator */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={heroLoaded ? { opacity: 1 } : {}}
-          transition={{ delay: 2 }}
-          className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2"
-        >
-          <p className="text-[0.625rem] tracking-widest text-grey uppercase">Scroll to explore</p>
-          <div
-            className="w-px h-8 bg-gradient-to-b from-gold to-transparent"
-            style={{ animation: 'scroll-bounce 2s ease-in-out infinite' }}
-          />
-        </motion.div>
+            {/* Right Live Floating Mentorship Labels + Mentor Card */}
+            <div className="lg:col-span-5">
+              <HeroExperience mentors={heroMentors} motionState={heroMotion} />
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          FIND YOUR DIRECTION
+          2. STORYTELLING — THE POWER OF THE RIGHT GUIDANCE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-white py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          {/* Editorial statement */}
-          <FadeIn className="max-w-2xl mb-16">
-            <p className="text-xs font-bold tracking-[0.15em] text-gold uppercase mb-4 flex items-center gap-2">
-              <span className="w-5 h-px bg-gold" />
-              Find Your Direction
-            </p>
-            <h2 className="text-display-xl font-display text-navy mb-4">
-              Sometimes you don't need more information.
-              <br />
-              <em className="italic-serif" style={{ fontStyle: 'italic' }}>You need the right person.</em>
-            </h2>
-          </FadeIn>
+      <section className="bg-ink text-white py-20 lg:py-28">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
+            <div className="lg:col-span-6">
+              <Reveal>
+                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-coral mb-5">
+                  <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+                  The Power of Guidance
+                </p>
 
-          {/* Category pills */}
-          <FadeIn delay={0.15}>
-            <div className="flex flex-wrap gap-2 mb-12">
-              <button
-                onClick={() => setActiveCategory(null)}
-                className={`pill ${!activeCategory ? 'pill-active' : ''}`}
-              >
-                All
-              </button>
-              {CATEGORIES.map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setActiveCategory(cat === activeCategory ? null : cat)}
-                  className={`pill flex items-center gap-1.5 ${activeCategory === cat ? 'pill-active' : ''}`}
-                >
-                  <span className={activeCategory === cat ? 'opacity-80' : 'text-gold'}>
-                    {CATEGORY_ICONS[cat] ?? <Star className="h-3.5 w-3.5" />}
+                <h2 className="text-editorial-xl font-display text-white">
+                  Sometimes, one conversation{' '}
+                  <span className="italic-serif font-normal text-lavender">
+                    changes everything.
                   </span>
-                  {cat}
+                </h2>
+
+                <p className="mt-6 text-editorial-body text-white/75 max-w-[54ch]">
+                  Whether you are weighing a career shift, choosing an academic direction,
+                  sharpening a new skill, building a business, or navigating personal growth,
+                  articles and tutorials rarely answer your exact situation.
+                </p>
+
+                <p className="mt-4 text-editorial-body text-white/75 max-w-[54ch]">
+                  Helpamart connects you directly with people who hold lived experience—so
+                  you can ask honest questions, see blind spots early, and move forward with
+                  calm conviction.
+                </p>
+
+                <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-5 pt-8 border-t border-white/12">
+                  {[
+                    { label: 'Lived perspective', sub: 'Learn from people who walked the path' },
+                    { label: 'Honest dialogue', sub: 'Ask questions tailored to your context' },
+                    { label: 'Clearer direction', sub: 'Replace overwhelm with next steps' },
+                  ].map(item => (
+                    <div key={item.label}>
+                      <p className="text-sm font-semibold text-lime">{item.label}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-white/65">{item.sub}</p>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            </div>
+
+            <div className="lg:col-span-6">
+              <Reveal delay={0.1}>
+                <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5">
+                  <img
+                    src="/home-how-02.jpg"
+                    alt="An experienced mentor speaking thoughtfully with a younger professional at a sunlit cafe table"
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                  <div className="p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-ink/95 border-t border-white/10">
+                    <p className="font-serif-accent italic text-xl text-white/90">
+                      &ldquo;The right perspective turns hesitation into momentum.&rdquo;
+                    </p>
+                    <Link
+                      to="/find-mentor"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-lime hover:underline shrink-0"
+                    >
+                      Find your mentor <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </Reveal>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          3. FIND A MENTOR — DISCOVERY PREVIEW
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="bg-white py-20 lg:py-28 border-b border-warm-grey">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-10">
+            <div className="max-w-2xl">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
+                <span className="h-2 w-2 rounded-full bg-ink" aria-hidden="true" />
+                Find a Mentor
+              </p>
+              <h2 className="text-editorial-lg font-display text-ink">
+                Find someone who&apos;s already walked the path.
+              </h2>
+              <p className="mt-3 text-editorial-body text-secondary">
+                Whatever you&apos;re working towards, meet someone who can help you move forward.
+              </p>
+            </div>
+
+            <Link
+              to="/find-mentor"
+              className="btn-outline self-start lg:self-auto"
+            >
+              Open mentor marketplace <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          {/* Search Experience */}
+          <search>
+            <form
+              onSubmit={handleHeroSearchSubmit}
+              className="rounded-3xl border border-warm-grey bg-ivory p-3 sm:p-4 mb-6"
+            >
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <div className="relative flex-1 flex items-center bg-white rounded-2xl border border-warm-grey focus-within:border-ink transition-colors">
+                  <Search className="h-5 w-5 text-secondary ml-4 shrink-0" aria-hidden="true" />
+                  <label htmlFor="home-mentor-search" className="visually-hidden">
+                    What would you like guidance with?
+                  </label>
+                  <input
+                    id="home-mentor-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="What would you like guidance with?"
+                    className="w-full bg-transparent px-3.5 py-3.5 text-base text-ink placeholder:text-muted outline-none min-h-[48px]"
+                  />
+                </div>
+                <button type="submit" className="btn-ink shrink-0">
+                  Search mentors
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
+              </div>
+            </form>
+          </search>
+
+          {/* 8-Domain Category Filter Strip */}
+          <div
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-4 mb-8 border-b border-warm-grey"
+            role="group"
+            aria-label="Filter mentors by domain"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedAreaId('all')}
+              aria-pressed={selectedAreaId === 'all'}
+              className={`pill ${selectedAreaId === 'all' ? 'pill-active' : ''}`}
+            >
+              All areas
+            </button>
+            {DISCOVERY_AREAS.map(area => (
+              <button
+                key={area.id}
+                type="button"
+                onClick={() => setSelectedAreaId(area.id === selectedAreaId ? 'all' : area.id)}
+                aria-pressed={selectedAreaId === area.id}
+                className={`pill ${selectedAreaId === area.id ? 'pill-active' : ''}`}
+              >
+                {area.shortLabel}
+              </button>
+            ))}
+          </div>
+
+          {/* Transparent Demo Indicator when previewing */}
+          {isPreviewMode && (
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-ink/12 bg-lavender/45 px-5 py-3.5">
+              <p className="text-xs sm:text-sm text-ink">
+                <strong className="font-semibold">Demonstration preview:</strong> Showing sample
+                mentor profiles to illustrate the discovery layout. Live published mentors will
+                appear here automatically.
+              </p>
+              <Link
+                to="/become-a-mentor"
+                className="text-xs font-bold text-ink underline shrink-0"
+              >
+                Create a mentor profile →
+              </Link>
+            </div>
+          )}
+
+          {/* Mentor Cards Grid */}
+          {mentorsLoading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="rounded-3xl border border-warm-grey overflow-hidden bg-white">
+                  <div className="skeleton aspect-[4/4.3] w-full !rounded-none" />
+                  <div className="p-5 space-y-3">
+                    <div className="skeleton h-5 w-2/3" />
+                    <div className="skeleton h-4 w-4/5" />
+                    <div className="skeleton h-4 w-full" />
+                  </div>
+                </div>
               ))}
             </div>
-          </FadeIn>
-
-          {/* Mentor grid / empty state */}
-          <AnimatePresence mode="wait">
-            {mentorsLoading ? (
-              <motion.div
-                key="loading-direction"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex items-center justify-center py-20"
+          ) : filteredPreviewMentors.length === 0 ? (
+            <div className="rounded-3xl border border-warm-grey bg-ivory p-12 text-center">
+              <p className="text-card-title font-display text-ink">
+                No profiles matched that filter yet.
+              </p>
+              <p className="mt-2 text-sm text-secondary max-w-md mx-auto">
+                Clear the search or explore another mentorship domain to browse available profiles.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('')
+                  setSelectedAreaId('all')
+                }}
+                className="btn-ink mt-6"
               >
-                <Loader2 className="h-6 w-6 animate-spin text-gold" />
-              </motion.div>
-            ) : mentorsError ? (
-              <motion.div
-                key="error-direction"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.4 }}
-                className="text-center py-16 border border-grey-soft rounded-2xl bg-ivory-light"
-              >
-                <p className="text-sm text-grey mb-2">Could not load mentors right now.</p>
-                <p className="text-xs text-grey/50 font-mono">{mentorsError}</p>
-              </motion.div>
-            ) : safeMentors.length === 0 ? (
-              <motion.div
-                key="empty-direction"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.4 }}
-                className="text-center py-16 border border-grey-soft rounded-2xl bg-ivory-light"
-              >
-                <div className="w-16 h-16 rounded-2xl bg-gold/10 flex items-center justify-center mx-auto mb-5 text-gold">
-                  <Users className="h-7 w-7" />
-                </div>
-                <h3 className="text-display-md font-display text-navy mb-2">
-                  Your next guide is coming soon.
-                </h3>
-                <p className="text-grey mb-6 max-w-sm mx-auto">
-                  HELPAMART is preparing the first generation of mentors. Be one of them.
-                </p>
-                <Link
-                  to="/become-a-mentor"
-                  className="inline-flex items-center gap-2 bg-navy text-white px-6 py-3 rounded-xl font-semibold hover:bg-navy-mid transition-all group"
-                >
-                  Become a Mentor
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </Link>
-              </motion.div>
-            ) : filteredMentors.length === 0 ? (
-              <motion.div
-                key="empty-filtered"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.4 }}
-                className="text-center py-12"
-              >
-                <p className="text-grey">No mentors in this category yet.</p>
-                <button
-                  onClick={() => setActiveCategory(null)}
-                  className="mt-4 text-gold text-sm font-medium hover:underline"
-                >
-                  View all mentors →
-                </button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key={activeCategory ?? 'all'}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.4 }}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
-              >
-                {filteredMentors.slice(0, 8).map(m => (
-                  <HomeMentorCard key={m.id} mentor={m} />
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {safeMentors.length > 0 && (
-            <FadeIn delay={0.2} className="mt-10 text-center">
-              <Link
-                to="/find-mentor"
-                className="inline-flex items-center gap-2 text-navy font-semibold hover:text-gold transition-colors group"
-              >
-                View all mentors
-                <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-            </FadeIn>
+                Reset filters
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {filteredPreviewMentors.map(mentor => (
+                <HomeMentorCard key={mentor.id} mentor={mentor} />
+              ))}
+            </div>
           )}
         </div>
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          UDAAN 30
+          4. HOW HELPMART WORKS — HORIZONTAL JOURNEY
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="bg-ivory py-20 lg:py-28 border-b border-warm-grey">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between mb-14">
+            <div className="max-w-xl">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
+                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+                How Helpamart Works
+              </p>
+              <h2 className="text-editorial-lg font-display text-ink">
+                Four quiet steps from uncertainty to action.
+              </h2>
+            </div>
+            <Link
+              to="/how-it-works"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline"
+            >
+              See the full booking journey <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+            {HOW_STEPS.map((step, i) => (
+              <Reveal key={step.n} delay={i * 0.07}>
+                <article className="h-full border-t-2 border-ink pt-6 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-baseline justify-between mb-6">
+                      <span className="font-display text-5xl sm:text-6xl font-bold tracking-tight text-ink">
+                        {step.n}
+                      </span>
+                      <span className="h-2.5 w-2.5 rounded-full bg-lime border border-ink/25" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-card-title font-display text-ink mb-3">
+                      {step.title}
+                    </h3>
+                    <p className="text-sm leading-relaxed text-secondary">{step.body}</p>
+                  </div>
+                </article>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          5. EXPLORE YOUR POSSIBILITIES — ASYMMETRIC GRID
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="bg-warm-grey/55 py-20 lg:py-28 border-b border-warm-grey">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between mb-14">
+            <div className="max-w-2xl">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
+                <span className="h-2 w-2 rounded-full bg-ink" aria-hidden="true" />
+                Explore Your Possibilities
+              </p>
+              <h2 className="text-editorial-lg font-display text-ink">
+                There&apos;s more than one way to grow.
+              </h2>
+            </div>
+            <Link to="/find-mentor" className="btn-outline self-start md:self-auto">
+              Browse all categories
+            </Link>
+          </div>
+
+          {/* Asymmetric Architectural Bento */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+            {/* Tile 1: Wide Visual Lavender Feature */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[0].matchCategories[0])}`}
+              className="group lg:col-span-7 rounded-3xl border border-ink/12 bg-lavender overflow-hidden grid grid-cols-1 sm:grid-cols-12 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="sm:col-span-7 p-7 sm:p-8 flex flex-col justify-between gap-6">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink/70">01</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/20 bg-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                    <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-card-title font-display text-ink">
+                    {DISCOVERY_AREAS[0].title}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-ink/80">
+                    {DISCOVERY_AREAS[0].description}
+                  </p>
+                </div>
+              </div>
+              <div className="sm:col-span-5 min-h-[210px] overflow-hidden">
+                <img
+                  src="/home-hero.jpg"
+                  alt={DISCOVERY_AREAS[0].imageAlt}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+              </div>
+            </Link>
+
+            {/* Tile 2: Deep Ink AI & Data Science */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[2].matchCategories[0])}`}
+              className="group lg:col-span-5 rounded-3xl border border-ink bg-ink text-white p-7 sm:p-8 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-lime">02</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-white" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-white">
+                  {DISCOVERY_AREAS[2].title}
+                </h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-white/75">
+                  {DISCOVERY_AREAS[2].description}
+                </p>
+              </div>
+            </Link>
+
+            {/* Tile 3: Technology & Engineering */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[1].matchCategories[0])}`}
+              className="group lg:col-span-4 rounded-3xl border border-warm-grey bg-white p-7 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-secondary">03</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-ink">
+                  {DISCOVERY_AREAS[1].title}
+                </h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-secondary">
+                  {DISCOVERY_AREAS[1].description}
+                </p>
+              </div>
+            </Link>
+
+            {/* Tile 4: Electric Lime Communication & Personal Dev */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[5].matchCategories[0])}`}
+              className="group lg:col-span-4 rounded-3xl border border-ink/15 bg-lime p-7 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-ink/80">04</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/20 bg-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-ink">
+                  {DISCOVERY_AREAS[5].title}
+                </h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-ink/80">
+                  {DISCOVERY_AREAS[5].description}
+                </p>
+              </div>
+            </Link>
+
+            {/* Tile 5: Business & Entrepreneurship */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[3].matchCategories[0])}`}
+              className="group lg:col-span-4 rounded-3xl border border-warm-grey bg-ivory p-7 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-secondary">05</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 bg-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-ink">
+                  {DISCOVERY_AREAS[3].title}
+                </h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-secondary">
+                  {DISCOVERY_AREAS[3].description}
+                </p>
+              </div>
+            </Link>
+
+            {/* Tile 6: Wide Creative & Design with Photography */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[6].matchCategories[0])}`}
+              className="group lg:col-span-6 rounded-3xl border border-warm-grey bg-white overflow-hidden grid grid-cols-1 sm:grid-cols-12 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="sm:col-span-5 min-h-[200px] overflow-hidden">
+                <img
+                  src="/home-how-03.jpg"
+                  alt={DISCOVERY_AREAS[6].imageAlt}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+              </div>
+              <div className="sm:col-span-7 p-7 flex flex-col justify-between gap-6">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-secondary">06</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                    <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-card-title font-display text-ink">
+                    {DISCOVERY_AREAS[6].title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-secondary">
+                    {DISCOVERY_AREAS[6].description}
+                  </p>
+                </div>
+              </div>
+            </Link>
+
+            {/* Tile 7: Education & Exams */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[4].matchCategories[0])}`}
+              className="group lg:col-span-3 rounded-3xl border border-warm-grey bg-white p-7 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-secondary">07</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-ink">
+                  {DISCOVERY_AREAS[4].title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-secondary">
+                  {DISCOVERY_AREAS[4].description}
+                </p>
+              </div>
+            </Link>
+
+            {/* Tile 8: Finance & Specialist */}
+            <Link
+              to={`/find-mentor?category=${encodeURIComponent(DISCOVERY_AREAS[7].matchCategories[0])}`}
+              className="group lg:col-span-3 rounded-3xl border border-ink/12 bg-lavender/65 p-7 flex flex-col justify-between gap-8 transition-transform duration-300 hover:-translate-y-1"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-ink/70">08</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/20 bg-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                  <ArrowUpRight className="h-4 w-4 text-ink" aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <h3 className="text-card-title font-display text-ink">
+                  {DISCOVERY_AREAS[7].title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-ink/80">
+                  {DISCOVERY_AREAS[7].description}
+                </p>
+              </div>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          6. BECOME A MENTOR — EASY ONBOARDING SHOWCASE
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="bg-ivory py-20 lg:py-28">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
+            {/* Left: Portrait & Product Builder Mockup */}
+            <div className="lg:col-span-6 order-2 lg:order-1">
+              <div className="relative mx-auto max-w-xl">
+                <div className="overflow-hidden rounded-[2rem] border border-warm-grey bg-warm-grey aspect-[4/4.2]">
+                  <img
+                    src="/home-hero-portrait.jpg"
+                    alt="An experienced mentor smiling naturally in soft architectural daylight"
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover object-top"
+                  />
+                </div>
+
+                {/* Overlapping Product Mockup Card */}
+                <div className="relative sm:absolute sm:-right-6 sm:-bottom-6 mt-4 sm:mt-0 w-full sm:w-[22rem] rounded-3xl border border-ink/15 bg-white p-5 shadow-[0_24px_60px_rgba(21,21,21,0.14)]">
+                  <div className="flex items-center justify-between pb-3 border-b border-warm-grey">
+                    <span className="text-xs font-bold uppercase tracking-wider text-secondary">
+                      Mentor Profile Builder
+                    </span>
+                    <span className="rounded-full bg-lime px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                      Step 3 · Services
+                    </span>
+                  </div>
+                  <div className="mt-3.5 space-y-2.5">
+                    <div className="rounded-2xl bg-ivory p-3 border border-warm-grey flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-ink">1:1 Career Strategy</p>
+                        <p className="text-[11px] text-secondary">45 min · Google Meet</p>
+                      </div>
+                      <span className="text-xs font-bold text-ink">Custom rate</span>
+                    </div>
+                    <div className="rounded-2xl bg-ivory p-3 border border-warm-grey flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-ink">Weekly Availability</p>
+                        <p className="text-[11px] text-secondary">Tue, Thu · Evening windows</p>
+                      </div>
+                      <Clock className="h-4 w-4 text-ink" aria-hidden="true" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Copy & Benefits */}
+            <div className="lg:col-span-6 order-1 lg:order-2">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
+                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+                Become a Mentor
+              </p>
+
+              <h2 className="text-editorial-xl font-display text-ink">
+                Your experience could change someone&apos;s future.
+              </h2>
+
+              <p className="mt-5 text-editorial-body text-secondary max-w-xl">
+                You&apos;ve learned, built, achieved and overcome challenges. Share what you
+                know and help someone take their next step.
+              </p>
+
+              <ul className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {MENTOR_BENEFITS.map(benefit => (
+                  <li
+                    key={benefit}
+                    className="flex items-center gap-3 rounded-2xl border border-warm-grey bg-white px-4 py-3 text-sm font-medium text-ink"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
+                    <span>{benefit}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="mt-9 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                <Link to="/become-a-mentor" className="btn-ink">
+                  Become a Mentor
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link to="/how-it-works" className="btn-outline">
+                  See how it works
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          7. UDAAN 30 — SIGNATURE PROGRAM
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <Udaan30Section />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          HOW IT WORKS
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-ivory py-28">
-        <div className="max-w-5xl mx-auto px-6">
-          <FadeIn className="text-center mb-20">
-            <p className="text-xs font-bold tracking-[0.15em] text-gold uppercase mb-4 flex items-center justify-center gap-2">
-              <span className="w-5 h-px bg-gold" />
-              How It Works
-              <span className="w-5 h-px bg-gold" />
-            </p>
-            <h2 className="text-display-xl font-display text-navy">
-              Good guidance<br />
-              <em style={{ fontStyle: 'italic' }} className="text-gold font-display">starts with one step.</em>
-            </h2>
-          </FadeIn>
-
-          <div className="relative">
-            {/* Vertical gold journey line */}
-            <div className="absolute left-[2.25rem] top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-gold/30 to-transparent lg:left-1/2 lg:-translate-x-px hidden sm:block" />
-
-            <div className="space-y-16">
-              {HOW_STEPS.map((step, i) => (
-                <HowStep key={step.n} step={step} index={i} />
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          BECOME A MENTOR CTA
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-navy py-28 overflow-hidden relative">
-        {/* Background texture */}
-        <div
-          className="absolute inset-0 pointer-events-none opacity-5"
-          style={{
-            backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.5) 1px, transparent 0)',
-            backgroundSize: '28px 28px',
-          }}
-        />
-        <div className="absolute top-0 right-0 w-96 h-96 rounded-full opacity-[0.07] pointer-events-none"
-          style={{ background: 'radial-gradient(circle, #B77A22 0%, transparent 70%)' }} />
-
-        <div className="max-w-4xl mx-auto px-6 text-center relative z-10">
-          <FadeIn>
-            <p className="text-xs font-bold tracking-[0.15em] text-gold/70 uppercase mb-6 flex items-center justify-center gap-2">
-              <span className="w-5 h-px bg-gold/50" />
-              Become a Mentor
-              <span className="w-5 h-px bg-gold/50" />
-            </p>
-            <h2 className="text-display-xl font-display text-white mb-5">
-              Your experience could<br />
-              <em className="italic" style={{ color: '#D8A24A', fontFamily: 'var(--font-display)' }}>
-                change someone's direction.
-              </em>
-            </h2>
-            <p className="text-white/60 text-lg leading-relaxed max-w-xl mx-auto mb-10">
-              You've already learned the hard lessons. Now help someone skip a few.
-            </p>
-            <Link
-              to="/become-a-mentor"
-              className="group inline-flex items-center gap-2 bg-gold hover:bg-gold-mid text-white px-8 py-4 rounded-xl text-base font-semibold transition-all hover:shadow-[0_8px_30px_rgba(183,122,34,0.4)]"
-            >
-              Offer Your Help
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-          </FadeIn>
-        </div>
-      </section>
-
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          STORIES (preview — 3 cards)
+          8. REAL PEOPLE. REAL PROGRESS.
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <StoriesSection preview={true} />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          COMMUNITY (preview — 3 live posts)
+          9. QUESTIONS BEFORE YOU BEGIN — ACCESSIBLE FAQ
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <CommunityHomePreview />
+      <section className="bg-white py-20 lg:py-28 border-t border-warm-grey">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
+            <div className="lg:col-span-4">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
+                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+                Questions Before You Begin
+              </p>
+              <h2 id="home-faq-heading" className="text-editorial-lg font-display text-ink">
+                Clear answers, before you commit.
+              </h2>
+              <p className="mt-4 text-sm leading-relaxed text-secondary max-w-sm">
+                Everything you need to know about finding a mentor, booking sessions, mentor
+                publishing, Udaan 30, and support.
+              </p>
+              <Link
+                to="/help"
+                className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:underline"
+              >
+                Visit Help and Support <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
 
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          WHY HELPAMART
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-ivory-light py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          <FadeIn className="text-center mb-16">
-            <p className="text-xs font-bold tracking-[0.15em] text-gold uppercase mb-4 flex items-center justify-center gap-2">
-              <span className="w-5 h-px bg-gold" />
-              Why HELPAMART
-              <span className="w-5 h-px bg-gold" />
-            </p>
-            <h2 className="text-display-lg font-display text-navy mb-3">
-              Built on real human experience.
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              {
-                num: '01',
-                title: 'Experience',
-                body: 'Every mentor on HELPAMART has walked a real path. They bring lived experience, not just credentials.',
-                color: 'bg-gold/8 border-gold/20',
-                textColor: 'text-gold',
-              },
-              {
-                num: '02',
-                title: 'Connection',
-                body: 'Real conversations create breakthroughs. We connect people, not just profiles.',
-                color: 'bg-navy/5 border-navy/10',
-                textColor: 'text-navy',
-              },
-              {
-                num: '03',
-                title: 'Progress',
-                body: 'Every session is designed around your next step — not vague advice, but clear direction.',
-                color: 'bg-maroon/5 border-maroon/15',
-                textColor: 'text-maroon',
-              },
-            ].map(card => (
-              <FadeIn key={card.num} delay={Number(card.num) * 0.1}>
-                <div className={`rounded-2xl border p-8 h-full ${card.color}`}>
-                  <span className={`text-4xl font-display opacity-30 ${card.textColor}`}>{card.num}</span>
-                  <h3 className={`text-xl font-display mt-4 mb-3 ${card.textColor}`}>{card.title}</h3>
-                  <p className="text-grey leading-relaxed">{card.body}</p>
-                </div>
-              </FadeIn>
-            ))}
+            <div className="lg:col-span-8">
+              <FaqAccordion headingId="home-faq-heading" items={HOME_FAQS} />
+            </div>
           </div>
         </div>
       </section>
-    </div>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          10. FINAL CONVERSION SECTION
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="bg-lavender py-24 lg:py-32 border-t border-ink/10">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
+          <div className="rounded-[2.25rem] bg-ink text-white p-8 sm:p-14 lg:p-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-8">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-lime mb-5">
+                <span className="h-2 w-2 rounded-full bg-lime" aria-hidden="true" />
+                Take the Next Step
+              </p>
+              <h2 className="text-editorial-xl font-display text-white max-w-3xl">
+                Your next chapter starts with{' '}
+                <span className="italic-serif font-normal text-lime">
+                  a conversation.
+                </span>
+              </h2>
+              <p className="mt-5 text-editorial-body text-white/75 max-w-xl">
+                Find someone who can guide you. Or become the person someone else needs.
+              </p>
+            </div>
+
+            <div className="lg:col-span-4 flex flex-col gap-3.5 sm:flex-row lg:flex-col">
+              <Link to="/find-mentor" className="btn-lime w-full justify-between">
+                <span>Find a Mentor</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/become-a-mentor"
+                className="inline-flex items-center justify-between rounded-full border border-white/25 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white hover:bg-white/12 transition-colors min-h-[50px]"
+              >
+                <span>Become a Mentor</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
   )
 }
 
-/* ──────────────────────────────────────────────
-   SUB-COMPONENTS
-────────────────────────────────────────────── */
+function HomeMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
+  const isDemo = Boolean(mentor.isDemo)
+  const isVerified = !isDemo && mentor.status === 'published'
+  const configuredPrice = formatConfiguredPrice(
+    mentor.startingPriceCents,
+    mentor.services?.[0]?.currency || 'INR',
+  )
+  const hasAvailability = Boolean(
+    mentor.availabilityPreview ||
+      (Array.isArray(mentor.availability) && mentor.availability.some(r => r.enabled)),
+  )
+  const hasRealRating =
+    !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
 
-function FadeIn({
+  return (
+    <article className="card-mentor flex flex-col justify-between">
+      <div>
+        <Link to={`/mentor/${mentor.slug}`} className="block relative aspect-[4/4.3] overflow-hidden bg-ivory">
+          {mentor.photoUrl ? (
+            <img
+              src={mentor.photoUrl}
+              alt={`${mentor.name}, ${mentor.role}`}
+              loading="lazy"
+              decoding="async"
+              className="mentor-photo h-full w-full object-cover object-top transition-transform duration-500"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-lavender/45 font-display text-5xl font-semibold text-ink">
+              {mentor.name.slice(0, 1)}
+            </div>
+          )}
+
+          {isDemo ? (
+            <span className="absolute top-3 left-3 rounded-full border border-ink/15 bg-white/92 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold text-ink">
+              Demo Preview
+            </span>
+          ) : isVerified ? (
+            <span className="absolute top-3 left-3 rounded-full bg-lime px-3 py-1 text-[11px] font-bold text-ink border border-ink/15">
+              Verified
+            </span>
+          ) : null}
+
+          {hasAvailability && (
+            <span className="absolute bottom-3 left-3 rounded-full bg-ink/85 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-white">
+              {mentor.availabilityPreview || 'Availability configured'}
+            </span>
+          )}
+        </Link>
+
+        <div className="p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-lg font-display font-bold text-ink truncate">{mentor.name}</h3>
+            {hasRealRating && (
+              <span className="text-xs font-semibold text-ink shrink-0">
+                ★ {mentor.rating?.toFixed(1)} ({mentor.reviewCount})
+              </span>
+            )}
+          </div>
+
+          <p className="mt-0.5 text-sm text-secondary truncate">
+            {mentor.role}
+            {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
+          </p>
+
+          {mentor.intro && (
+            <p className="mt-3 text-sm leading-relaxed text-secondary line-clamp-2">
+              {mentor.intro}
+            </p>
+          )}
+
+          {mentor.skills?.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {mentor.skills.slice(0, 2).map(skill => (
+                <span
+                  key={skill}
+                  className="rounded-full bg-ivory px-2.5 py-1 text-[11px] font-medium text-ink border border-warm-grey"
+                >
+                  {skill}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+            {mentor.languages?.length > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                {mentor.languages.slice(0, 2).join(', ')}
+              </span>
+            )}
+            {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
+              <span>{mentor.yearsExperience} yrs exp</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="px-5 sm:px-6 pb-5 pt-4 border-t border-warm-grey flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-ink">
+          {configuredPrice || (isDemo ? 'Preview profile' : 'View session details')}
+        </span>
+        <Link
+          to={`/mentor/${mentor.slug}`}
+          className="inline-flex items-center gap-1 text-xs font-bold text-ink hover:underline"
+        >
+          View Profile <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+function Reveal({
   children,
   delay = 0,
   className,
 }: {
-  children: React.ReactNode
+  children: ReactNode
   delay?: number
   className?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const inView = useInView(ref, { once: true, margin: '-60px' })
+  const inView = useInView(ref, { once: true, margin: '-70px' })
+  const reduce = useReducedMotion()
+
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, y: 20 }}
-      animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1], delay }}
+      initial={reduce ? false : { opacity: 0, y: 18 }}
+      animate={inView ? { opacity: 1, y: 0 } : undefined}
+      transition={{ duration: 0.65, ease, delay }}
       className={className}
     >
       {children}
-    </motion.div>
-  )
-}
-
-function AbstractAvatarCluster() {
-  const colors = ['#B77A22', '#071A35', '#641F2B', '#C96A2B', '#102C4C']
-  const shapes = ['◆', '●', '▲', '◉', '■']
-  return (
-    <div className="flex -space-x-2.5">
-      {colors.map((c, i) => (
-        <div
-          key={i}
-          className="w-9 h-9 rounded-full border-2 border-ivory-light flex items-center justify-center text-white text-xs font-bold"
-          style={{ backgroundColor: c, zIndex: colors.length - i }}
-          aria-hidden="true"
-        >
-          {shapes[i]}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function HomeMentorCard({ mentor }: { mentor: Mentor }) {
-  // Cards always show "First session free" per HELPAMART pricing model.
-
-  return (
-    <Link to={`/mentor/${mentor.slug}`} className="card-mentor block group">
-      {/* Photo */}
-      <div className="aspect-[4/3] bg-ivory-dark overflow-hidden">
-        {mentor.photoUrl ? (
-          <img
-            src={mentor.photoUrl}
-            alt={mentor.name}
-            className="mentor-photo w-full h-full object-cover transition-transform duration-500"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <div className="w-20 h-20 rounded-full bg-grey-mid flex items-center justify-center text-3xl font-display text-grey">
-              {mentor.name.slice(0, 1)}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Content */}
-      <div className="p-5">
-        <h3 className="font-semibold text-navy text-base truncate">{mentor.name}</h3>
-        <p className="text-grey text-sm truncate mt-0.5">{mentor.role}{mentor.company ? ` · ${mentor.company}` : ''}</p>
-
-        {mentor.intro && (
-          <p className="text-sm text-navy/70 mt-3 leading-snug line-clamp-2">{mentor.intro}</p>
-        )}
-
-        {/* Tags */}
-        {Array.isArray(mentor?.categories) && mentor.categories.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {mentor.categories.slice(0, 2).map(c => (
-              <span key={c} className="text-[0.6875rem] font-medium px-2.5 py-1 bg-ivory-dark rounded-full text-navy/70">
-                {c}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Footer row */}
-        <div className="flex items-center justify-between mt-4 pt-4 border-t border-grey-soft">
-          <span className="text-sm font-semibold text-gold">First session free</span>
-          <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-navy group-hover:text-gold transition-colors">
-            View Profile
-            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-          </span>
-        </div>
-      </div>
-    </Link>
-  )
-}
-
-function HowStep({
-  step,
-  index,
-}: {
-  step: { n: string; title: string; body: string; image: string; alt: string }
-  index: number
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const inView = useInView(ref, { once: true, margin: '-80px' })
-  const isEven = index % 2 === 0
-
-  return (
-    <motion.div
-      ref={ref}
-      initial={{ opacity: 0, x: isEven ? -24 : 24 }}
-      animate={inView ? { opacity: 1, x: 0 } : {}}
-      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-      className={`flex gap-6 sm:gap-8 items-start lg:items-center ${isEven ? 'lg:flex-row' : 'lg:flex-row-reverse'}`}
-    >
-      {/* Step number */}
-      <div className="flex-shrink-0 relative pt-1 lg:pt-0">
-        <div className="w-[4.5rem] h-[4.5rem] rounded-2xl bg-white border-2 border-grey-soft flex flex-col items-center justify-center shadow-soft group-hover:border-gold transition-colors">
-          <span className="text-[0.625rem] font-bold tracking-widest text-gold uppercase">{step.n}</span>
-        </div>
-        {/* Progress dot */}
-        <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-gold/40" />
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 max-w-sm">
-        <h3 className="text-xl font-display text-navy mb-2">{step.title}</h3>
-        <p className="text-grey leading-relaxed">{step.body}</p>
-
-        {/* Visual for mobile and tablet screens */}
-        <div className="mt-5 lg:hidden relative w-full aspect-[4/3] max-w-sm rounded-2xl overflow-hidden shadow-soft border border-gold/15 bg-ivory-light">
-          <img
-            src={step.image}
-            alt={step.alt}
-            className="w-full h-full object-cover"
-            loading="lazy"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-navy/15 via-transparent to-transparent pointer-events-none" />
-        </div>
-      </div>
-
-      {/* Visual for desktop screens */}
-      <div className="hidden lg:block flex-1 max-w-xs">
-        <div className="group/img relative w-full aspect-[4/3] rounded-2xl overflow-hidden shadow-soft hover:shadow-card border border-gold/20 hover:border-gold/40 bg-ivory-light transition-all duration-500">
-          <img
-            src={step.image}
-            alt={step.alt}
-            className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover/img:scale-105"
-            loading="lazy"
-          />
-          {/* Subtle warm overlay */}
-          <div className="absolute inset-0 bg-gradient-to-t from-navy/15 via-transparent to-transparent pointer-events-none" />
-        </div>
-      </div>
     </motion.div>
   )
 }

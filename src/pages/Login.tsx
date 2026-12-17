@@ -5,6 +5,7 @@ import { Mail, ArrowRight, Loader2, AlertCircle, ArrowLeft, CheckCircle2 } from 
 import { useAuth } from '@/context/AuthContext'
 import { sendEmailOtp, verifyEmailOtp, signInWithGoogle } from '@/lib/supabase'
 import OtpInput from '@/components/ui/OtpInput'
+import { HelpamartLogo } from '@/components/HelpamartLogo'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -129,48 +130,48 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-ivory flex">
-      {/* Left visual branding banner */}
-      <div className="hidden lg:flex lg:flex-1 relative bg-navy overflow-hidden">
+    <main id="main-content" className="min-h-screen bg-ivory flex">
+      {/* Left visual editorial banner */}
+      <div className="hidden lg:flex lg:flex-1 relative bg-ink text-white overflow-hidden">
         <div
-          className="absolute inset-0 opacity-5"
+          className="absolute inset-0 opacity-[0.06]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.5) 1px, transparent 0)',
-            backgroundSize: '24px 24px',
+              'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.6) 1px, transparent 0)',
+            backgroundSize: '28px 28px',
           }}
         />
-        <div className="absolute top-12 left-12 right-12 bottom-12 flex flex-col justify-between z-10">
-          <Link to="/" className="inline-block" aria-label="HELPAMART home">
-            <img
-              src="/helpamart-logo.png"
-              alt="HELPAMART"
-              className="h-16 sm:h-20 w-auto object-contain drop-shadow-[0_0_1.5px_rgba(255,255,255,0.7)]"
-            />
+        <div className="absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-lavender/10 blur-3xl pointer-events-none" />
+        <div className="absolute top-20 right-10 w-64 h-64 rounded-full bg-lime/10 blur-3xl pointer-events-none" />
+
+        <div className="relative flex flex-col justify-between w-full p-12 xl:p-16 z-10">
+          <Link to="/" className="inline-block w-fit" aria-label="Helpamart home">
+            <HelpamartLogo tone="light" size="lg" showDescriptor />
           </Link>
 
-          <div>
-            <blockquote className="text-display-lg font-display text-white leading-tight mb-6">
-              "The right person
-              <br />
-              <em style={{ color: 'var(--color-gold-light)', fontStyle: 'italic' }}>
+          <div className="max-w-lg space-y-6">
+            <span className="inline-flex items-center rounded-full bg-lime px-3.5 py-1 text-xs font-bold uppercase tracking-[0.14em] text-ink">
+              Welcome back
+            </span>
+            <blockquote className="text-display-lg font-display text-white leading-[1.08]">
+              &ldquo;The right person{' '}
+              <span className="italic-serif font-normal text-lime">
                 changes everything.
-              </em>
-              "
+              </span>
+              &rdquo;
             </blockquote>
-            <p className="text-white/60 text-sm max-w-md leading-relaxed">
-              Join thousands of ambitious individuals and experienced mentors finding guidance through
-              real human connection.
+            <p className="text-white/70 text-base leading-relaxed">
+              Sign in to manage upcoming mentorship sessions, track your Udaan 30 roadmap, or host
+              conversations as a Helpamart mentor.
             </p>
           </div>
 
-          {/* Decorative gold line */}
-          <motion.div
-            initial={{ scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ duration: 2, ease: [0.16, 1, 0.3, 1], delay: 0.5 }}
-            className="h-px bg-gradient-to-r from-transparent via-gold to-transparent origin-left"
-          />
+          <div className="flex items-center justify-between pt-6 border-t border-white/12 text-xs text-white/55">
+            <span>Human-first mentorship</span>
+            <Link to="/find-mentor" className="text-lime font-semibold hover:underline">
+              Browse mentors &rarr;
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -179,16 +180,12 @@ export default function Login() {
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-sm"
+          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-md bg-white border border-warm-grey rounded-3xl p-7 sm:p-9 shadow-[var(--shadow-soft)]"
         >
           {/* Mobile logo */}
-          <Link to="/" className="lg:hidden inline-block mb-8" aria-label="HELPAMART home">
-            <img
-              src="/helpamart-logo.png"
-              alt="HELPAMART"
-              className="h-12 w-auto object-contain"
-            />
+          <Link to="/" className="lg:hidden inline-block mb-7" aria-label="Helpamart home">
+            <HelpamartLogo tone="dark" size="md" />
           </Link>
 
           <AnimatePresence mode="wait">
@@ -200,19 +197,19 @@ export default function Login() {
                 exit={{ opacity: 0, x: -10 }}
                 transition={{ duration: 0.2 }}
               >
-                <h1 className="text-display-md font-display text-navy mb-1.5">Welcome back.</h1>
-                <p className="text-grey text-sm mb-7">Sign in to your HELPAMART account.</p>
+                <h1 className="text-display-md font-display text-ink mb-1.5">Welcome back.</h1>
+                <p className="text-secondary text-sm mb-7">Sign in to your Helpamart account.</p>
 
                 {/* Google Sign In Button */}
                 <button
                   type="button"
                   onClick={handleGoogleLogin}
                   disabled={googleLoading || loading}
-                  className="w-full flex items-center justify-center gap-3 bg-white border border-grey-soft rounded-xl py-3 px-4 text-sm font-semibold text-navy hover:border-navy/30 hover:bg-ivory-dark/50 active:scale-[0.99] transition-all shadow-soft disabled:opacity-50 cursor-pointer"
+                  className="w-full min-h-12 flex items-center justify-center gap-3 bg-ivory border border-warm-grey rounded-full py-3 px-4 text-sm font-semibold text-ink hover:border-ink/35 hover:bg-warm-grey/40 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
                   aria-label="Continue with Google"
                 >
                   {googleLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-navy" />
+                    <Loader2 className="h-4 w-4 animate-spin text-ink" />
                   ) : (
                     <svg className="h-4 w-4" viewBox="0 0 24 24">
                       <path
@@ -238,11 +235,11 @@ export default function Login() {
 
                 {/* Divider */}
                 <div className="flex items-center gap-3 my-6">
-                  <div className="flex-1 h-px bg-grey-soft" />
-                  <span className="text-xs uppercase tracking-wider text-grey font-medium">
+                  <div className="flex-1 h-px bg-warm-grey" />
+                  <span className="text-xs uppercase tracking-wider text-secondary font-medium">
                     or continue with email
                   </span>
-                  <div className="flex-1 h-px bg-grey-soft" />
+                  <div className="flex-1 h-px bg-warm-grey" />
                 </div>
 
                 {/* Error Banner */}
@@ -250,16 +247,16 @@ export default function Login() {
                   <motion.div
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-start gap-2.5 bg-maroon/[0.08] border border-maroon/20 rounded-xl p-3 mb-4 text-xs text-maroon font-medium leading-relaxed"
+                    className="flex items-start gap-2.5 bg-coral/15 border border-coral rounded-2xl p-3.5 mb-4 text-xs text-ink font-medium leading-relaxed"
                   >
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <AlertCircle className="h-4 w-4 text-coral-deep shrink-0 mt-0.5" />
                     <div className="flex-1">
                       {error}
                       {error.includes('sign up') && (
                         <div className="mt-1">
                           <Link
                             to={`/signup${next !== '/dashboard' ? `?next=${next}` : ''}`}
-                            className="font-bold underline text-maroon hover:opacity-80"
+                            className="font-bold underline text-ink hover:opacity-80"
                           >
                             Go to Sign Up &rarr;
                           </Link>
@@ -291,7 +288,7 @@ export default function Login() {
                         autoComplete="email"
                         disabled={loading}
                       />
-                      <Mail className="h-4 w-4 text-grey absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Mail className="h-4 w-4 text-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
                   </div>
 
@@ -299,14 +296,14 @@ export default function Login() {
                     type="button"
                     onClick={handleSendOtp}
                     disabled={loading || !email.trim()}
-                    className="w-full py-3.5 bg-navy text-white rounded-xl font-semibold hover:bg-navy-mid active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2 group cursor-pointer shadow-soft"
+                    className="btn-ink w-full disabled:opacity-50"
                   >
                     {loading ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <>
                         <span>Send verification code</span>
-                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                        <ArrowRight className="h-4 w-4" />
                       </>
                     )}
                   </button>
@@ -329,15 +326,15 @@ export default function Login() {
                       setError('')
                       setSuccessMsg('')
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-grey hover:text-navy transition-colors mb-4 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink transition-colors mb-4 cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Change email</span>
                   </button>
-                  <h1 className="text-display-md font-display text-navy mb-1.5">Check your email.</h1>
-                  <p className="text-grey text-sm">
+                  <h1 className="text-display-md font-display text-ink mb-1.5">Check your email.</h1>
+                  <p className="text-secondary text-sm">
                     We sent a 6-digit verification code to{' '}
-                    <span className="font-semibold text-navy break-all">{email}</span>
+                    <span className="font-semibold text-ink break-all">{email}</span>
                   </p>
                 </div>
 
@@ -346,9 +343,9 @@ export default function Login() {
                   <motion.div
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3 mb-4 text-xs text-emerald-800 font-medium"
+                    className="flex items-center gap-2 bg-lime/40 border border-ink/15 rounded-2xl p-3 mb-4 text-xs text-ink font-medium"
                   >
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 text-ink shrink-0" />
                     <span>{successMsg}</span>
                   </motion.div>
                 )}
@@ -358,16 +355,16 @@ export default function Login() {
                   <motion.div
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-start gap-2.5 bg-maroon/[0.08] border border-maroon/20 rounded-xl p-3 mb-4 text-xs text-maroon font-medium leading-relaxed"
+                    className="flex items-start gap-2.5 bg-coral/15 border border-coral rounded-2xl p-3 mb-4 text-xs text-ink font-medium leading-relaxed"
                   >
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <AlertCircle className="h-4 w-4 text-coral-deep shrink-0 mt-0.5" />
                     <div className="flex-1">{error}</div>
                   </motion.div>
                 )}
 
                 {/* 6-box OTP component */}
                 <div className="mb-5">
-                  <label className="field-label block mb-2">Enter 6-digit verification code</label>
+                  <span className="field-label block mb-2">Enter 6-digit verification code</span>
                   <OtpInput
                     length={6}
                     value={otpCode}
@@ -388,7 +385,7 @@ export default function Login() {
                     type="button"
                     onClick={() => handleVerifyOtp()}
                     disabled={loading || otpCode.length < 6}
-                    className="w-full py-3.5 bg-navy text-white rounded-xl font-semibold hover:bg-navy-mid active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shadow-soft"
+                    className="btn-ink w-full disabled:opacity-50"
                   >
                     {loading ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -402,7 +399,7 @@ export default function Login() {
                       type="button"
                       onClick={handleResendCode}
                       disabled={resendCooldown > 0 || loading}
-                      className="text-xs font-semibold text-gold hover:text-gold-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="text-xs font-semibold text-lavender-deep hover:underline transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend code'}
                     </button>
@@ -415,7 +412,7 @@ export default function Login() {
                         setError('')
                         setSuccessMsg('')
                       }}
-                      className="text-xs text-grey hover:text-navy transition-colors cursor-pointer"
+                      className="text-xs text-secondary hover:text-ink transition-colors cursor-pointer"
                     >
                       Different email?
                     </button>
@@ -425,17 +422,17 @@ export default function Login() {
             )}
           </AnimatePresence>
 
-          <p className="text-center text-sm text-grey mt-8">
-            Don't have an account?{' '}
+          <p className="text-center text-sm text-secondary mt-8">
+            Don&apos;t have an account?{' '}
             <Link
               to={`/signup${next !== '/dashboard' ? `?next=${next}` : ''}`}
-              className="text-navy font-semibold hover:text-gold transition-colors"
+              className="text-ink font-semibold underline underline-offset-4 hover:text-lavender-deep transition-colors"
             >
               Sign up
             </Link>
           </p>
         </motion.div>
       </div>
-    </div>
+    </main>
   )
 }

@@ -139,7 +139,7 @@ export function MentorshipLanguageSelector({
                       <span className="text-xs text-grey ml-2">— {langEntry.english}</span>
                     )}
                     {idx === 0 && (
-                      <span className="ml-2 text-[0.625rem] font-semibold uppercase tracking-widest text-gold border border-gold/30 rounded px-1.5 py-0.5">
+                      <span className="ml-2 text-[0.625rem] font-bold uppercase tracking-widest text-ink bg-lime rounded-full px-2 py-0.5">
                         Primary
                       </span>
                     )}
@@ -148,7 +148,7 @@ export function MentorshipLanguageSelector({
                     type="button"
                     onClick={() => removeLanguage(entry.code)}
                     disabled={disabled}
-                    className="text-grey hover:text-maroon transition-colors shrink-0 cursor-pointer disabled:opacity-40"
+                    className="text-secondary hover:text-coral-deep transition-colors shrink-0 cursor-pointer disabled:opacity-40"
                     aria-label={`Remove ${langEntry.english}`}
                   >
                     <X className="h-4 w-4" />
@@ -206,14 +206,14 @@ export function MentorshipLanguageSelector({
           aria-expanded={open}
           aria-haspopup="listbox"
           className={clsx(
-            'flex items-center gap-2 w-full px-4 py-3 rounded-xl border text-sm font-medium font-nav transition-all duration-200 cursor-pointer',
+            'flex items-center gap-2 w-full px-4 py-3 rounded-2xl border text-sm font-medium font-nav transition-all duration-200 cursor-pointer',
             open
-              ? 'border-navy bg-white text-navy shadow-[0_0_0_3px_rgba(7,26,53,0.06)]'
-              : 'border-dashed border-navy/20 text-navy/60 hover:border-navy/40 hover:text-navy bg-white/50',
+              ? 'border-ink bg-white text-ink shadow-[0_0_0_3px_rgba(21,21,21,0.06)]'
+              : 'border-dashed border-ink/25 text-ink/70 hover:border-ink/45 hover:text-ink bg-white/70',
             disabled && 'opacity-50 cursor-not-allowed'
           )}
         >
-          <span className="text-gold">+</span>
+          <span className="text-lavender-deep font-bold">+</span>
           <span>Add a language…</span>
           <ChevronDown
             className={clsx('h-4 w-4 ml-auto transition-transform duration-200', open && 'rotate-180')}

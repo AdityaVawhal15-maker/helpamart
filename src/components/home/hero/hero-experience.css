@@ -1,0 +1,269 @@
+/* Scoped styles for Helpamart live photographic hero background & floating labels.
+ * Refined to preserve the complete 16:9 study scene without excessive cropping,
+ * soft balanced opacity across left/mid/right, and refined lightweight pills.
+ */
+
+.hm-hero-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Mobile & Tablet: centered 16:9 aspect-ratio-preserving photo frame over lower hero window */
+.hm-hero-photo-track {
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  bottom: 290px;
+  aspect-ratio: 16 / 9;
+  max-height: 235px;
+  opacity: 0.31;
+  -webkit-mask-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 22%, rgba(0, 0, 0, 0.96) 76%, rgba(0, 0, 0, 0) 100%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 12%, rgba(0, 0, 0, 0.92) 88%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 22%, rgba(0, 0, 0, 0.96) 76%, rgba(0, 0, 0, 0) 100%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 12%, rgba(0, 0, 0, 0.92) 88%, rgba(0, 0, 0, 0) 100%);
+  mask-composite: intersect;
+}
+
+@media (min-width: 640px) {
+  .hm-hero-photo-track {
+    left: 6%;
+    right: 6%;
+    bottom: 275px;
+    max-height: 300px;
+    opacity: 0.32;
+  }
+}
+
+/* Desktop: preserve complete 16:9 photograph via aspect-preserving contain fit */
+@media (min-width: 1024px) {
+  .hm-hero-photo-track {
+    top: 50%;
+    bottom: auto;
+    left: auto;
+    right: max(12px, calc((100% - 90rem) / 2 + 12px));
+    width: min(88%, 1260px);
+    max-height: 94%;
+    aspect-ratio: 16 / 9;
+    transform: translateY(-48%);
+    opacity: 0.34;
+    /* Balanced fade across full 16:9 width: 8-15% left, 18-28% mid learner, 25-34% right mentor */
+    -webkit-mask-image:
+      linear-gradient(
+        90deg,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.36) 12%,
+        rgba(0, 0, 0, 0.68) 32%,
+        rgba(0, 0, 0, 0.96) 56%,
+        rgba(0, 0, 0, 1) 84%,
+        rgba(0, 0, 0, 0) 100%
+      ),
+      linear-gradient(
+        180deg,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.9) 14%,
+        rgba(0, 0, 0, 0.96) 80%,
+        rgba(0, 0, 0, 0) 100%
+      );
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(
+        90deg,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.36) 12%,
+        rgba(0, 0, 0, 0.68) 32%,
+        rgba(0, 0, 0, 0.96) 56%,
+        rgba(0, 0, 0, 1) 84%,
+        rgba(0, 0, 0, 0) 100%
+      ),
+      linear-gradient(
+        180deg,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.9) 14%,
+        rgba(0, 0, 0, 0.96) 80%,
+        rgba(0, 0, 0, 0) 100%
+      );
+    mask-composite: intersect;
+  }
+}
+
+/* Soft localized warm Ivory wash strictly behind the leftmost editorial headline copy */
+.hm-hero-headline-wash {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .hm-hero-headline-wash {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse 44% 72% at 18% 48%,
+      rgba(250, 247, 240, 0.65) 0%,
+      rgba(250, 247, 240, 0.28) 55%,
+      rgba(250, 247, 240, 0) 82%
+    );
+  }
+}
+
+.hm-hero-photo-breathe {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hm-hero-photo-breathe {
+    animation: hmHeroPhotoBreathe 32s ease-in-out infinite alternate;
+  }
+}
+
+/* Minimal 1.008 scale & +-2.5px drift prevents any cropping of learner or mentor */
+@keyframes hmHeroPhotoBreathe {
+  0% {
+    transform: scale(1) translate3d(-2.5px, 0, 0);
+  }
+  100% {
+    transform: scale(1.008) translate3d(2.5px, -1px, 0);
+  }
+}
+
+/* Right-side interactive visual stage holding layers 3, 4, and 5 */
+.hm-hero-right-stage {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+}
+
+@media (min-width: 768px) {
+  .hm-hero-right-stage {
+    min-height: 440px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .hm-hero-right-stage {
+    min-height: 520px;
+  }
+}
+
+/* Individual floating pill animation driven smoothly on GPU compositor */
+.hm-float-pill-anim {
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hm-float-pill-anim {
+    animation: hmPillFloat var(--hm-dur, 8s) ease-in-out var(--hm-delay, 0s) infinite alternate;
+  }
+}
+
+@keyframes hmPillFloat {
+  0% {
+    transform: translate3d(calc(var(--hm-dx, 3px) * -1), calc(var(--hm-dy, 6px) * 1), 0)
+      rotate(calc(var(--hm-rot, 0.8deg) * -1));
+  }
+  100% {
+    transform: translate3d(var(--hm-dx, 3px), calc(var(--hm-dy, 6px) * -1), 0)
+      rotate(var(--hm-rot, 0.8deg));
+  }
+}
+
+[data-motion-paused="true"] .hm-hero-photo-breathe,
+[data-motion-paused="true"] .hm-float-pill-anim,
+[data-motion-paused="true"] .hm-svg-pulse {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hm-svg-pulse {
+    animation: hmSvgPulse 12s ease-in-out infinite;
+  }
+}
+
+@keyframes hmSvgPulse {
+  0%,
+  100% {
+    stroke-dashoffset: 260;
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 0.36;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 0.1;
+  }
+}
+
+/* Refined lightweight foreground pills honoring Helpamart palette */
+.hm-category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: #fffdf9;
+  border: 1px solid #e5d7c8;
+  color: #211d25;
+  box-shadow:
+    0 8px 22px rgba(33, 29, 37, 0.065),
+    0 1.5px 5px rgba(33, 29, 37, 0.035);
+  white-space: nowrap;
+}
+
+.hm-category-pill--lavender {
+  background: #f3effc;
+  border-color: rgba(152, 126, 214, 0.32);
+}
+
+.hm-category-pill--porcelain {
+  background: #faf2e8;
+  border-color: #e5d7c8;
+}
+
+.hm-hero-mentor-card {
+  background: #fffdf9;
+  border: 1px solid #e5d7c8;
+  box-shadow:
+    0 20px 44px rgba(33, 29, 37, 0.09),
+    0 2px 10px rgba(33, 29, 37, 0.045);
+}
+
+.hm-hero-control-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9999px;
+  background: #fffdf9;
+  border: 1px solid #e5d7c8;
+  color: #211d25;
+  box-shadow: 0 5px 14px rgba(33, 29, 37, 0.07);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  cursor: pointer;
+}
+
+.hm-hero-control-btn:hover {
+  background: #f3e6d7;
+  border-color: rgba(33, 29, 37, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-hero-photo-breathe,
+  .hm-float-pill-anim,
+  .hm-svg-pulse {
+    animation: none !important;
+  }
+}

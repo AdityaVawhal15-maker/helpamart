@@ -1,18 +1,3 @@
-/**
- * HELPAMART — Global Language Selector
- * ======================================
- * A compact, searchable dropdown added to the existing navigation bar.
- * Controls the WEBSITE INTERFACE language only.
- *
- * Design constraints:
- *  - Reuses existing CSS classes (pill, text-navy, text-grey, bg-white, etc.)
- *  - No layout shift — fits naturally between existing nav elements
- *  - Keyboard accessible: arrow keys navigate, Enter selects, Escape closes
- *  - Mobile-friendly: auto-closes on outside click / Escape
- *  - Shows native script + English name in dropdown; compact label in trigger
- *  - RTL languages rendered with proper dir attribute
- */
-
 import { useEffect, useRef, useState } from 'react'
 import { Globe, ChevronDown, Check, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -50,7 +35,6 @@ export function LanguageSelector({
     )
   })
 
-  // Focus search input when dropdown opens
   useEffect(() => {
     if (open) {
       setFocused(0)
@@ -60,7 +44,6 @@ export function LanguageSelector({
     }
   }, [open])
 
-  // Close on outside click
   useEffect(() => {
     function handler(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -71,7 +54,6 @@ export function LanguageSelector({
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  // Keyboard navigation
   function handleKeyDown(e: React.KeyboardEvent) {
     if (!open) return
     switch (e.key) {
@@ -95,7 +77,6 @@ export function LanguageSelector({
     }
   }
 
-  // Scroll focused item into view
   useEffect(() => {
     if (!listRef.current) return
     const item = listRef.current.children[focused] as HTMLElement | undefined
@@ -108,29 +89,23 @@ export function LanguageSelector({
     setSearch('')
   }
 
-  // Compact trigger label — show flag code or short native name
-  const triggerLabel = current.code === 'en'
-    ? 'EN'
-    : current.code.toUpperCase().slice(0, 2)
+  const triggerLabel = current.code === 'en' ? 'EN' : current.code.toUpperCase().slice(0, 2)
 
   return (
     <div ref={containerRef} className={clsx('relative', className)} onKeyDown={handleKeyDown}>
-      {/* Trigger button */}
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-label={t('nav.language')}
+        aria-label={t('nav.language') || 'Language'}
         className={clsx(
-          'flex items-center gap-1.5 h-9 px-2.5 rounded-xl border transition-all duration-200 cursor-pointer',
-          'text-xs font-medium font-nav',
+          'flex items-center gap-1.5 h-10 px-3 rounded-full border transition-all duration-200 cursor-pointer text-xs font-medium',
           open
-            ? 'border-gold/50 bg-white text-navy shadow-[0_2px_8px_rgba(7,26,53,0.08)]'
-            : 'border-navy/[0.08] bg-white/40 text-navy/70 hover:bg-white/90 hover:border-gold/40 hover:text-navy'
+            ? 'border-ink bg-white text-ink shadow-sm'
+            : 'border-ink/12 bg-white/80 text-ink/75 hover:bg-white hover:border-ink/30 hover:text-ink',
         )}
       >
-        <Globe className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+        <Globe className="h-3.5 w-3.5 text-ink/70" aria-hidden="true" />
         <span className={showLabelOnMobile ? 'inline' : 'hidden sm:inline'}>{triggerLabel}</span>
         <ChevronDown
           className={clsx('h-3 w-3 transition-transform duration-200', open && 'rotate-180')}
@@ -138,7 +113,6 @@ export function LanguageSelector({
         />
       </button>
 
-      {/* Dropdown */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -147,36 +121,37 @@ export function LanguageSelector({
             exit={{ opacity: 0, y: 6, scale: 0.97 }}
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className={clsx(
-              'absolute top-full mt-2 w-64 bg-white rounded-2xl shadow-lg border border-grey-soft overflow-hidden z-50',
-              align === 'left' ? 'left-0' : 'right-0'
+              'absolute top-full mt-2 w-64 bg-white rounded-2xl shadow-[0_20px_50px_rgba(21,21,21,0.14)] border border-warm-grey overflow-hidden z-50',
+              align === 'left' ? 'left-0' : 'right-0',
             )}
             role="dialog"
-            aria-label={t('nav.language')}
+            aria-label={t('nav.language') || 'Select language'}
           >
-            {/* Search box */}
-            <div className="px-3 pt-3 pb-2 border-b border-grey-soft">
-              <div className="flex items-center gap-2 bg-ivory-dark rounded-xl px-3 py-2">
-                <Search className="h-3.5 w-3.5 text-grey shrink-0" aria-hidden="true" />
+            <div className="px-3 pt-3 pb-2 border-b border-warm-grey">
+              <div className="flex items-center gap-2 bg-ivory rounded-xl px-3 py-2">
+                <Search className="h-3.5 w-3.5 text-secondary shrink-0" aria-hidden="true" />
                 <input
                   ref={searchRef}
                   value={search}
-                  onChange={e => { setSearch(e.target.value); setFocused(0) }}
+                  onChange={e => {
+                    setSearch(e.target.value)
+                    setFocused(0)
+                  }}
                   placeholder={t('profile.searchLanguages') || 'Search languages…'}
-                  className="flex-1 bg-transparent text-sm text-navy placeholder-grey outline-none font-nav"
+                  className="flex-1 bg-transparent text-sm text-ink placeholder-muted outline-none"
                   aria-label="Search languages"
                 />
               </div>
             </div>
 
-            {/* Language list */}
             <ul
               ref={listRef}
               role="listbox"
-              aria-label={t('nav.language')}
+              aria-label={t('nav.language') || 'Languages'}
               className="py-1 max-h-56 overflow-y-auto"
             >
               {filtered.length === 0 ? (
-                <li className="px-4 py-3 text-sm text-grey text-center">
+                <li className="px-4 py-3 text-sm text-secondary text-center">
                   No languages found
                 </li>
               ) : (
@@ -195,29 +170,25 @@ export function LanguageSelector({
                         onClick={() => selectLanguage(lang.code)}
                         onMouseEnter={() => setFocused(idx)}
                         className={clsx(
-                          'w-full text-left px-4 py-2.5 flex items-center justify-between gap-2 transition-colors duration-100',
-                          isActive ? 'bg-gold/8' : isFocused ? 'bg-ivory-dark' : 'hover:bg-ivory-dark'
+                          'w-full text-left px-4 py-2.5 flex items-center justify-between gap-2 transition-colors duration-100 cursor-pointer',
+                          isActive ? 'bg-lime/40' : isFocused ? 'bg-ivory' : 'hover:bg-ivory',
                         )}
                       >
                         <span className="flex flex-col min-w-0">
                           <span
                             className={clsx(
-                              'text-sm font-medium font-nav truncate',
-                              isActive ? 'text-navy' : 'text-navy/80'
+                              'text-sm font-medium truncate',
+                              isActive ? 'text-ink font-semibold' : 'text-ink/85',
                             )}
                             lang={lang.code}
                           >
                             {lang.native}
                           </span>
                           {lang.code !== 'en' && (
-                            <span className="text-xs text-grey font-nav truncate">
-                              {lang.english}
-                            </span>
+                            <span className="text-xs text-secondary truncate">{lang.english}</span>
                           )}
                         </span>
-                        {isActive && (
-                          <Check className="h-3.5 w-3.5 text-gold shrink-0" aria-hidden="true" />
-                        )}
+                        {isActive && <Check className="h-3.5 w-3.5 text-ink shrink-0" aria-hidden="true" />}
                       </button>
                     </li>
                   )
@@ -225,11 +196,8 @@ export function LanguageSelector({
               )}
             </ul>
 
-            {/* Footer note */}
-            <div className="px-4 py-2 border-t border-grey-soft">
-              <p className="text-[0.6875rem] text-grey/70 font-nav">
-                {languageDisplayLabel(current)}
-              </p>
+            <div className="px-4 py-2 border-t border-warm-grey">
+              <p className="text-[0.6875rem] text-secondary">{languageDisplayLabel(current)}</p>
             </div>
           </motion.div>
         )}

@@ -198,16 +198,16 @@ export default function BookingPaymentResult() {
       >
         {state === 'loading' || state === 'verifying' ? (
           <div className="text-center">
-            <div className="w-12 h-12 rounded-full border-3 border-gold border-t-transparent animate-spin mx-auto mb-4" />
-            <h1 className="text-display-md font-display text-navy mb-2">
+            <div className="w-12 h-12 rounded-full border-3 border-ink border-t-transparent animate-spin mx-auto mb-4" />
+            <h1 className="text-display-md font-display text-ink mb-2">
               {state === 'loading' ? 'Loading' : 'Verifying Payment'}
             </h1>
-            <p className="text-grey text-sm">
+            <p className="text-secondary text-sm">
               {state === 'loading' ? 'Please wait...' : 'Checking with Cashfree...'}
             </p>
           </div>
         ) : state === 'success' && booking ? (
-          <div className="bg-white rounded-3xl shadow-[0_20px_60px_rgba(7,26,53,0.12)] p-8 text-center relative overflow-hidden">
+          <div className="bg-white border border-warm-grey rounded-3xl shadow-[var(--shadow-card)] p-8 text-center relative overflow-hidden">
             <BookingSuccessDisplay
               mentorName={booking.mentorName}
               startAt={booking.startAt}
@@ -221,12 +221,12 @@ export default function BookingPaymentResult() {
           </div>
         ) : state === 'failed' ? (
           <div>
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 mb-8 text-center">
-              <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
-                <X className="w-6 h-6 text-red-600" />
+            <div className="bg-coral/15 border border-coral rounded-3xl p-8 mb-8 text-center">
+              <div className="w-12 h-12 rounded-full bg-coral/25 flex items-center justify-center mx-auto mb-4">
+                <X className="w-6 h-6 text-coral-deep" />
               </div>
-              <h1 className="text-display-md font-display text-navy mb-2">Payment Failed</h1>
-              <p className="text-red-700 text-sm">{errorMsg}</p>
+              <h1 className="text-display-md font-display text-ink mb-2">Payment Failed</h1>
+              <p className="text-ink/80 text-sm">{errorMsg}</p>
             </div>
 
             <div className="flex flex-col gap-3">
@@ -239,7 +239,7 @@ export default function BookingPaymentResult() {
               </Button>
               <Button
                 onClick={() => navigate('/')}
-                variant="outline-gold"
+                variant="secondary"
                 className="w-full"
               >
                 Go Home
@@ -248,12 +248,12 @@ export default function BookingPaymentResult() {
           </div>
         ) : state === 'pending' ? (
           <div>
-            <div className="bg-amber-50 border border-amber-200 rounded-3xl p-8 mb-8 text-center">
-              <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
-                <Clock className="w-6 h-6 text-amber-600" />
+            <div className="bg-lavender/45 border border-lavender-deep/25 rounded-3xl p-8 mb-8 text-center">
+              <div className="w-12 h-12 rounded-full bg-lavender flex items-center justify-center mx-auto mb-4">
+                <Clock className="w-6 h-6 text-ink" />
               </div>
-              <h1 className="text-display-md font-display text-navy mb-2">Payment Pending</h1>
-              <p className="text-amber-700 text-sm">{errorMsg}</p>
+              <h1 className="text-display-md font-display text-ink mb-2">Payment Pending</h1>
+              <p className="text-ink/80 text-sm">{errorMsg}</p>
             </div>
 
             <div className="flex flex-col gap-3">
@@ -266,7 +266,7 @@ export default function BookingPaymentResult() {
               </Button>
               <Button
                 onClick={() => navigate('/')}
-                variant="outline-gold"
+                variant="secondary"
                 className="w-full"
               >
                 Go Home
@@ -275,12 +275,12 @@ export default function BookingPaymentResult() {
           </div>
         ) : (
           <div>
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 mb-8 text-center">
-              <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
-                <X className="w-6 h-6 text-red-600" />
+            <div className="bg-coral/15 border border-coral rounded-3xl p-8 mb-8 text-center">
+              <div className="w-12 h-12 rounded-full bg-coral/25 flex items-center justify-center mx-auto mb-4">
+                <X className="w-6 h-6 text-coral-deep" />
               </div>
-              <h1 className="text-display-md font-display text-navy mb-2">Error</h1>
-              <p className="text-red-700 text-sm">{errorMsg || 'Something went wrong'}</p>
+              <h1 className="text-display-md font-display text-ink mb-2">Error</h1>
+              <p className="text-ink/80 text-sm">{errorMsg || 'Something went wrong'}</p>
             </div>
 
             <div className="flex flex-col gap-3">

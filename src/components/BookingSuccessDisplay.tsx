@@ -77,9 +77,9 @@ export default function BookingSuccessDisplay({
         initial={{ scale: 0.5, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ delay: 0.2, duration: 0.5, ease: [0.34, 1.56, 0.64, 1] }}
-        className="w-16 h-16 rounded-full bg-gold/15 flex items-center justify-center mx-auto mb-6"
+        className="w-16 h-16 rounded-2xl bg-lime border border-ink/15 flex items-center justify-center mx-auto mb-6"
       >
-        <CheckCircle className="h-8 w-8 text-gold" />
+        <CheckCircle className="h-8 w-8 text-ink" />
       </motion.div>
 
       {/* Title */}
@@ -87,7 +87,7 @@ export default function BookingSuccessDisplay({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.35, duration: 0.5 }}
-        className="text-display-md font-display text-navy mb-2"
+        className="text-display-md font-display text-ink mb-2"
       >
         You&apos;re booked.
       </motion.h1>
@@ -97,9 +97,9 @@ export default function BookingSuccessDisplay({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.45, duration: 0.5 }}
-        className="text-grey mb-2 leading-relaxed"
+        className="text-secondary mb-2 leading-relaxed"
       >
-        Your session with <strong className="text-navy">{mentorName}</strong> has been confirmed.
+        Your session with <strong className="text-ink">{mentorName}</strong> has been confirmed.
       </motion.p>
 
       {/* First session badge (FREE only) */}
@@ -108,9 +108,9 @@ export default function BookingSuccessDisplay({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.55, duration: 0.4 }}
-          className="text-sm text-gold font-semibold mb-6"
+          className="inline-flex items-center rounded-full bg-lavender px-3 py-1 text-xs text-ink font-semibold mb-6"
         >
-          First session with this mentor — complimentary ✦
+          First session with this mentor — complimentary
         </motion.p>
       )}
 
@@ -119,23 +119,23 @@ export default function BookingSuccessDisplay({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5, duration: 0.5 }}
-        className="bg-ivory-light rounded-2xl p-5 text-left space-y-3 mb-8"
+        className="bg-ivory border border-warm-grey rounded-2xl p-5 text-left space-y-3 mb-8"
       >
         {/* Date */}
         <div className="flex items-start gap-3">
-          <Calendar className="h-4 w-4 text-gold mt-0.5 shrink-0" />
+          <Calendar className="h-4 w-4 text-lavender-deep mt-0.5 shrink-0" />
           <div>
-            <p className="text-xs text-grey">Date</p>
-            <p className="text-sm font-medium text-navy">{formatDate(startAt)}</p>
+            <p className="text-xs text-secondary">Date</p>
+            <p className="text-sm font-medium text-ink">{formatDate(startAt)}</p>
           </div>
         </div>
 
         {/* Time */}
         <div className="flex items-start gap-3">
-          <Clock className="h-4 w-4 text-gold mt-0.5 shrink-0" />
+          <Clock className="h-4 w-4 text-lavender-deep mt-0.5 shrink-0" />
           <div>
-            <p className="text-xs text-grey">Time</p>
-            <p className="text-sm font-medium text-navy">
+            <p className="text-xs text-secondary">Time</p>
+            <p className="text-sm font-medium text-ink">
               {formatTime(startAt)} – {formatTime(endAt)}
             </p>
           </div>
@@ -143,19 +143,19 @@ export default function BookingSuccessDisplay({
 
         {/* Timezone */}
         <div className="flex items-start gap-3">
-          <Globe className="h-4 w-4 text-gold mt-0.5 shrink-0" />
+          <Globe className="h-4 w-4 text-lavender-deep mt-0.5 shrink-0" />
           <div>
-            <p className="text-xs text-grey">Timezone</p>
-            <p className="text-sm font-medium text-navy">{timezone}</p>
+            <p className="text-xs text-secondary">Timezone</p>
+            <p className="text-sm font-medium text-ink">{timezone}</p>
           </div>
         </div>
 
         {/* Amount */}
         <div className="flex items-start gap-3">
-          <IndianRupee className="h-4 w-4 text-gold mt-0.5 shrink-0" />
+          <IndianRupee className="h-4 w-4 text-lavender-deep mt-0.5 shrink-0" />
           <div>
-            <p className="text-xs text-grey">Amount</p>
-            <p className="text-sm font-medium text-navy">
+            <p className="text-xs text-secondary">Amount</p>
+            <p className="text-sm font-medium text-ink">
               {displayPrice}
               {isPaid && ' — Paid'}
             </p>
@@ -175,7 +175,7 @@ export default function BookingSuccessDisplay({
           href={meetUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-center gap-2 w-full py-4 bg-navy text-white rounded-xl font-semibold hover:bg-navy-mid hover:shadow-[0_6px_20px_rgba(7,26,53,0.2)] transition-all cursor-pointer text-sm"
+          className="btn-ink w-full text-sm"
         >
           <VideoIcon className="h-4 w-4" />
           JOIN GOOGLE MEET
@@ -184,7 +184,7 @@ export default function BookingSuccessDisplay({
         {/* VIEW MY BOOKINGS */}
         <button
           onClick={() => navigate('/dashboard/bookings')}
-          className="w-full py-3.5 border border-grey-soft text-navy rounded-xl font-semibold text-sm hover:border-gold/40 hover:bg-ivory-light transition-colors"
+          className="btn-outline w-full text-sm"
         >
           VIEW MY BOOKINGS
         </button>
@@ -192,7 +192,7 @@ export default function BookingSuccessDisplay({
         {/* VIEW SESSION DETAILS */}
         <button
           onClick={() => navigate('/dashboard/bookings')}
-          className="w-full py-2.5 text-grey hover:text-navy text-xs font-semibold tracking-wider uppercase transition-colors"
+          className="w-full py-2.5 text-secondary hover:text-ink text-xs font-semibold tracking-wider uppercase transition-colors cursor-pointer"
         >
           VIEW SESSION DETAILS
         </button>

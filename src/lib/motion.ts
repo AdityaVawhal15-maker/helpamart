@@ -7,5 +7,7 @@ export const fadeUp = {
 
 export const stagger = {
   hidden: {},
-  visible: { transition: { staggerChildren: 0.12, delayChildren: 0.08 } },
+  visible: { transition: { staggerChildren: 0.1, delayChildren: 0.06 } },
 }
+
+export const revealViewport = { once: true, margin: '-70px' } as const

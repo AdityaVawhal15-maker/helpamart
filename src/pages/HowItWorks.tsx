@@ -1,162 +1,276 @@
-import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Search, Calendar, Star, ArrowUpRight } from 'lucide-react'
+import { motion } from 'framer-motion'
+import {
+  ArrowRight,
+  CalendarCheck,
+  Compass,
+  FileCheck2,
+  MessageSquareText,
+  Search,
+  Sparkles,
+  UserCheck,
+} from 'lucide-react'
+import { ease, fadeUp, revealViewport } from '@/lib/motion'
+import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 
-const STEPS = [
+const MENTEE_STEPS = [
   {
-    n: '01',
-    icon: <Search className="h-6 w-6" />,
-    title: 'Discover',
-    headline: 'Find the right person.',
-    body: 'Browse mentors by expertise, industry, or what you\'re working through. Read their background. Feel who resonates.',
-    color: 'bg-gold/8 border-gold/20',
-    iconColor: 'bg-gold/15 text-gold',
+    step: '01',
+    icon: Compass,
+    title: 'Tell us what you need',
+    description:
+      'Start with your question or milestone — career switch, engineering systems, AI & data, business launch, exams, design, or communication.',
   },
   {
-    n: '02',
-    icon: <Calendar className="h-6 w-6" />,
-    title: 'Book',
-    headline: 'Choose a time that works.',
-    body: 'Pick from their available slots. Confirm instantly. Get a real Google Meet link immediately — everything taken care of.',
-    color: 'bg-navy/5 border-navy/10',
-    iconColor: 'bg-navy/10 text-navy',
+    step: '02',
+    icon: Search,
+    title: 'Explore relevant mentors',
+    description:
+      'Filter by domain, spoken language, and availability without endless clutter or noisy rankings.',
   },
   {
-    n: '03',
-    icon: <Star className="h-6 w-6" />,
-    title: 'Connect',
-    headline: 'Have a real conversation.',
-    body: 'Show up. Ask the real questions. Your mentor has walked this path before — their experience is your shortcut.',
-    color: 'bg-maroon/5 border-maroon/10',
-    iconColor: 'bg-maroon/10 text-maroon',
+    step: '03',
+    icon: UserCheck,
+    title: 'Review profiles and expertise',
+    description:
+      'Read transparent backgrounds, credentials, configured service formats, and session durations before you commit.',
   },
   {
-    n: '04',
-    icon: <ArrowUpRight className="h-6 w-6" />,
-    title: 'Move Forward',
-    headline: 'Leave with clarity.',
-    body: 'Every session is designed around your next step. Not generic advice — but real direction for your real situation.',
-    color: 'bg-orange/5 border-orange/10',
-    iconColor: 'bg-orange/10 text-orange',
+    step: '04',
+    icon: CalendarCheck,
+    title: 'Select an available session',
+    description:
+      'Choose a day and slot that fits your calendar and share a concise note so your mentor comes prepared.',
+  },
+  {
+    step: '05',
+    icon: FileCheck2,
+    title: 'Complete booking and payment',
+    description:
+      'Your first introductory session with a mentor is ₹0. If a session fee applies, transparent pricing is shown upfront.',
+  },
+  {
+    step: '06',
+    icon: MessageSquareText,
+    title: 'Join and act with clarity',
+    description:
+      'Receive booking confirmation and meeting details automatically — step into the call focused on real decisions.',
   },
 ]
 
-const FAQS = [
+const PHOTO_CHAPTERS = [
   {
-    q: 'Is HELPAMART free to use?',
-    a: 'Browsing and discovering mentors is completely free. Your first session with a mentor is free. Every subsequent session with that mentor is ₹99.',
+    image: '/home-how-01.jpg',
+    alt: 'Focused mentor preparing guidance notes at a warm wooden desk',
+    tag: 'Preparation',
+    title: 'Focused questions, grounded answers.',
+    text: 'Before the call begins, your context note ensures you spend zero minutes explaining basics and all session time solving what matters.',
   },
   {
-    q: 'How are mentors vetted?',
-    a: 'Mentors apply and build profiles sharing their real background, experience, and credentials. We review profiles before they go live.',
+    image: '/home-how-02.jpg',
+    alt: 'Two people engaged in an attentive one-on-one conversation',
+    tag: '1:1 Conversation',
+    title: 'Someone who has already walked the road.',
+    text: 'Candid feedback on portfolios, product roadmaps, technical architecture, or crucial choices — direct from experience.',
   },
   {
-    q: 'What happens after I book?',
-    a: 'You receive an instant confirmation and a real Google Meet link. The mentor also gets notified immediately.',
+    image: '/home-how-03.jpg',
+    alt: 'Peer and mentor discussion with notebooks open',
+    tag: 'Momentum',
+    title: 'Walk away knowing your next step.',
+    text: 'Replace weeks of overthinking with concrete actions you can start the very same evening.',
+  },
+]
+
+const HOW_FAQ: FaqItem[] = [
+  {
+    question: 'Do I need to commit to an ongoing subscription?',
+    answer:
+      'No. You book individual 1:1 sessions when you need clarity. If you want a structured 30-day cadence, you can optionally explore Udaan 30.',
   },
   {
-    q: 'Can I cancel a booking?',
-    a: 'Yes — you can cancel from your dashboard up to 24 hours before the session.',
+    question: 'Can I speak with mentors in my preferred language?',
+    answer:
+      'Yes. Mentors list the languages they speak on their profiles, and you can select your preferred session language during booking.',
   },
   {
-    q: 'How do I become a mentor?',
-    a: 'Click "Offer Help" or "Become a Mentor" and complete your profile. Once approved, you appear in search and people can start booking.',
+    question: 'How long does it take to publish a mentor profile?',
+    answer:
+      'The guided Become a Mentor flow walks through basics, expertise, services, availability, and preview in five focused steps.',
   },
 ]
 
 export default function HowItWorks() {
   return (
-    <div className="bg-ivory min-h-screen">
-      {/* Hero */}
-      <div className="bg-ivory-light border-b border-grey-soft py-20">
-        <div className="max-w-4xl mx-auto px-6 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <p className="text-xs font-bold tracking-[0.15em] text-gold uppercase mb-4 flex items-center justify-center gap-2">
-              <span className="w-5 h-px bg-gold" />How It Works<span className="w-5 h-px bg-gold" />
-            </p>
-            <h1 className="text-display-xl font-display text-navy mb-4">
-              Simple. Human. Meaningful.
-            </h1>
-            <p className="text-grey text-lg max-w-xl mx-auto">
-              Four steps between where you are and where the right guidance can take you.
-            </p>
-          </motion.div>
-        </div>
-      </div>
+    <main id="main-content" className="min-h-screen bg-ivory pt-10 sm:pt-14 pb-24">
+      {/* Editorial Hero */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-6 pb-16">
+        <motion.div
+          initial="hidden"
+          animate="visible"
+          variants={fadeUp}
+          transition={{ duration: 0.5, ease }}
+          className="max-w-4xl"
+        >
+          <span className="inline-flex items-center gap-2 rounded-full bg-lavender px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-ink mb-6">
+            How Helpamart Works
+          </span>
+          <h1 className="text-editorial-xl text-ink mb-6">
+            From your first question to{' '}
+            <span className="italic-serif font-normal text-lavender-deep">
+              confident momentum.
+            </span>
+          </h1>
+          <p className="text-editorial-body text-secondary max-w-2xl">
+            No complex intake queues or vague promises. Every part of Helpamart is built to turn an
+            important question into a useful 1:1 conversation.
+          </p>
+        </motion.div>
+      </section>
 
-      {/* Steps */}
-      <div className="max-w-5xl mx-auto px-6 py-24">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {STEPS.map((step, i) => (
-            <motion.div
-              key={step.n}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: i * 0.1 }}
-              className={`rounded-3xl border p-8 ${step.color}`}
+      {/* Six-Step Mentee Journey */}
+      <section className="bg-white border-y border-warm-grey py-20">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-12">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-2">
+                Finding a mentor
+              </p>
+              <h2 className="text-editorial-lg text-ink">Six clear steps from search to call.</h2>
+            </div>
+            <Link to="/find-mentor" className="btn-ink">
+              Find a Mentor
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {MENTEE_STEPS.map((item) => {
+              const Icon = item.icon
+              return (
+                <motion.div
+                  key={item.step}
+                  initial="hidden"
+                  whileInView="visible"
+                  viewport={revealViewport}
+                  variants={fadeUp}
+                  transition={{ duration: 0.4, ease }}
+                  className="rounded-3xl bg-ivory border border-warm-grey p-7 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-6">
+                      <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-ink text-white">
+                        <Icon className="w-5 h-5" />
+                      </span>
+                      <span className="text-xs font-bold tracking-[0.18em] text-secondary">
+                        STEP {item.step}
+                      </span>
+                    </div>
+                    <h3 className="text-card-title text-ink mb-2.5">{item.title}</h3>
+                  </div>
+                  <p className="text-sm sm:text-base text-secondary leading-relaxed">
+                    {item.description}
+                  </p>
+                </motion.div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Human Photography Chapters */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8 py-20">
+        <div className="max-w-2xl mb-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-2">
+            Inside a session
+          </p>
+          <h2 className="text-editorial-lg text-ink">Designed for meaningful human exchange.</h2>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
+          {PHOTO_CHAPTERS.map((chapter) => (
+            <article
+              key={chapter.tag}
+              className="bg-white border border-warm-grey rounded-3xl overflow-hidden flex flex-col shadow-[var(--shadow-soft)]"
             >
-              <div className="flex items-center gap-4 mb-5">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${step.iconColor}`}>
-                  {step.icon}
-                </div>
-                <span className="text-xs font-bold tracking-[0.15em] text-grey uppercase">{step.n} — {step.title}</span>
+              <div className="aspect-[4/3] overflow-hidden bg-warm-grey">
+                <img
+                  src={chapter.image}
+                  alt={chapter.alt}
+                  className="w-full h-full object-cover object-center"
+                />
               </div>
-              <h2 className="text-xl font-display text-navy mb-3">{step.headline}</h2>
-              <p className="text-grey leading-relaxed">{step.body}</p>
-            </motion.div>
+              <div className="p-7 flex-1 flex flex-col justify-between">
+                <div>
+                  <span className="inline-flex items-center rounded-full bg-lime px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-ink mb-4">
+                    {chapter.tag}
+                  </span>
+                  <h3 className="text-card-title text-ink mb-2.5">{chapter.title}</h3>
+                </div>
+                <p className="text-sm sm:text-base text-secondary leading-relaxed">{chapter.text}</p>
+              </div>
+            </article>
           ))}
         </div>
-      </div>
+      </section>
+
+      {/* Dual Role Split: Become a Mentor & Udaan 30 */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8 pb-20">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-ink text-white rounded-3xl p-8 sm:p-11 flex flex-col justify-between">
+            <div className="space-y-4">
+              <span className="inline-flex items-center rounded-full bg-white/12 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white">
+                For Mentors
+              </span>
+              <h2 className="text-display-lg text-white">
+                Share what you&apos;ve learned on your own schedule.
+              </h2>
+              <p className="text-white/75 text-base leading-relaxed">
+                Set up your headline, expertise domains, services, session lengths, pricing, and
+                weekly availability in five straightforward steps.
+              </p>
+            </div>
+            <div className="pt-8">
+              <Link to="/become-a-mentor" className="btn-lime">
+                Become a Mentor
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="bg-lavender border border-lavender-deep/15 rounded-3xl p-8 sm:p-11 flex flex-col justify-between">
+            <div className="space-y-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white">
+                <Sparkles className="w-3.5 h-3.5 text-lime" />
+                Udaan 30
+              </span>
+              <h2 className="text-display-lg text-ink">
+                Need a focused 30-day structure instead?
+              </h2>
+              <p className="text-ink/80 text-base leading-relaxed">
+                Explore weekly milestones across career transitions, software &amp; AI foundations,
+                communication skills, startups, exams, and design.
+              </p>
+            </div>
+            <div className="pt-8">
+              <Link to="/udaan-30" className="btn-ink">
+                Explore Udaan 30
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* FAQ */}
-      <div className="bg-white border-t border-grey-soft py-24">
-        <div className="max-w-3xl mx-auto px-6">
-          <div className="text-center mb-14">
-            <p className="text-xs font-bold tracking-[0.15em] text-gold uppercase mb-4 flex items-center justify-center gap-2">
-              <span className="w-5 h-px bg-gold" />FAQ<span className="w-5 h-px bg-gold" />
-            </p>
-            <h2 className="text-display-lg font-display text-navy">Questions? We've got answers.</h2>
-          </div>
-          <div className="space-y-4">
-            {FAQS.map((faq, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.08, duration: 0.5 }}
-                className="bg-ivory-light rounded-2xl p-6"
-              >
-                <p className="font-semibold text-navy mb-2">{faq.q}</p>
-                <p className="text-grey text-sm leading-relaxed">{faq.a}</p>
-              </motion.div>
-            ))}
-          </div>
+      <section className="max-w-4xl mx-auto px-5 sm:px-8">
+        <h2 id="how-faq-heading" className="text-display-lg text-ink mb-6">
+          Common questions
+        </h2>
+        <div className="bg-white border border-warm-grey rounded-3xl p-6 sm:p-8 shadow-[var(--shadow-soft)]">
+          <FaqAccordion headingId="how-faq-heading" items={HOW_FAQ} />
         </div>
-      </div>
-
-      {/* CTA */}
-      <div className="bg-navy py-20 text-center">
-        <div className="max-w-2xl mx-auto px-6">
-          <h2 className="text-display-lg font-display text-white mb-4">
-            Ready to find your person?
-          </h2>
-          <p className="text-white/60 mb-8">The right conversation could change your entire trajectory.</p>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link to="/find-mentor" className="inline-flex items-center gap-2 bg-gold text-white px-7 py-3.5 rounded-xl font-semibold hover:bg-gold-mid transition-all group">
-              Find a Mentor <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-            <Link to="/become-a-mentor" className="inline-flex items-center gap-2 border border-white/20 text-white px-7 py-3.5 rounded-xl font-semibold hover:border-white/40 transition-all">
-              Become a Mentor
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+      </section>
+    </main>
   )
 }

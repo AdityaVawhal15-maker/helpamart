@@ -120,12 +120,12 @@ export default function OtpInput({
             className={`w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-bold rounded-xl transition-all duration-150 outline-none
               ${
                 hasError
-                  ? 'border-2 border-maroon/80 bg-maroon/[0.04] text-maroon focus:ring-2 focus:ring-maroon/20'
+                  ? 'border-2 border-coral-deep bg-coral/10 text-coral-deep focus:ring-2 focus:ring-coral/25'
                   : isCurrent
-                  ? 'border-2 border-navy bg-white text-navy shadow-sm ring-3 ring-navy/10'
+                  ? 'border-2 border-ink bg-white text-ink shadow-sm ring-3 ring-ink/10'
                   : isFilled
-                  ? 'border border-navy/40 bg-white text-navy'
-                  : 'border border-grey-soft bg-ivory-dark/40 text-navy hover:border-grey'
+                  ? 'border border-ink/40 bg-white text-ink'
+                  : 'border border-warm-grey bg-ivory text-ink hover:border-secondary'
               }
               ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-text'}
             `}

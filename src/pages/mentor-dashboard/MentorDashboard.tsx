@@ -212,32 +212,32 @@ export default function MentorDashboard() {
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-3 gap-4 mb-8">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
               {[
-                { label: 'Upcoming Sessions', value: stats.upcoming, color: 'text-gold' },
-                { label: 'Sessions Completed', value: stats.completed, color: 'text-navy' },
-                { label: 'Profile Views', value: stats.views, color: 'text-maroon' },
+                { label: 'Upcoming Sessions', value: stats.upcoming, bg: 'bg-lime/45 border-ink/15 text-ink' },
+                { label: 'Sessions Completed', value: stats.completed, bg: 'bg-lavender/50 border-lavender-deep/20 text-ink' },
+                { label: 'Profile Views', value: stats.views, bg: 'bg-white border-warm-grey text-ink' },
               ].map(stat => (
-                <div key={stat.label} className="bg-white rounded-2xl border border-grey-soft p-5">
-                  <p className={`text-3xl font-display ${stat.color}`}>{stat.value}</p>
-                  <p className="text-xs text-grey mt-1">{stat.label}</p>
+                <div key={stat.label} className={`rounded-3xl border p-6 ${stat.bg}`}>
+                  <p className="text-3xl font-display font-bold">{stat.value}</p>
+                  <p className="text-xs text-secondary mt-1 font-medium">{stat.label}</p>
                 </div>
               ))}
             </div>
 
             {/* Quick actions */}
-            <div className="bg-white rounded-2xl border border-grey-soft p-6">
-              <h2 className="text-base font-display text-navy mb-5">Quick Actions</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="bg-white rounded-3xl border border-warm-grey p-6 sm:p-7">
+              <h2 className="text-base font-display font-semibold text-ink mb-5">Quick Actions</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
-                  { label: 'Edit Availability', to: '/mentor-dashboard/availability', color: 'bg-gold/10 text-gold' },
-                  { label: 'Manage Services', to: '/mentor-dashboard/services', color: 'bg-navy/8 text-navy' },
-                  { label: 'Edit Profile', to: '/mentor-dashboard/profile', color: 'bg-maroon/8 text-maroon' },
+                  { label: 'Edit Availability', to: '/mentor-dashboard/availability', color: 'bg-lime text-ink' },
+                  { label: 'Manage Services', to: '/mentor-dashboard/services', color: 'bg-lavender text-ink' },
+                  { label: 'Edit Profile', to: '/mentor-dashboard/profile', color: 'bg-ivory border border-warm-grey text-ink' },
                 ].map(a => (
                   <Link
                     key={a.to}
                     to={a.to}
-                    className={`${a.color} rounded-xl p-4 text-sm font-semibold hover:opacity-80 transition-opacity`}
+                    className={`${a.color} rounded-2xl p-4 text-sm font-semibold hover:opacity-85 transition-opacity`}
                   >
                     {a.label}
                   </Link>

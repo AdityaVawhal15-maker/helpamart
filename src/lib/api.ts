@@ -309,7 +309,7 @@ async function handleClientApiFallback<T>(
         return { url } as unknown as T
       }
     }
-    return { url: '/hero.jpg' } as unknown as T
+    return { url: '/home-hero-portrait.jpg' } as unknown as T
   }
 
   // 11. /api/community

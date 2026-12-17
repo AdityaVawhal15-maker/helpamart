@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Link, useLocation } from 'react-router-dom'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import { ToastProvider } from '@/components/ui/Toast'
@@ -31,6 +31,11 @@ const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProf
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
 const Udaan30 = lazy(() => import('@/pages/Udaan30'))
 const UdaanPaymentResult = lazy(() => import('@/pages/UdaanPaymentResult'))
+const About = lazy(() => import('@/pages/About'))
+const Contact = lazy(() => import('@/pages/Contact'))
+const HelpSupport = lazy(() => import('@/pages/HelpSupport'))
+const Terms = lazy(() => import('@/pages/LegalPages').then(m => ({ default: m.Terms })))
+const Privacy = lazy(() => import('@/pages/LegalPages').then(m => ({ default: m.Privacy })))
 
 // Pages that use a transparent navbar initially
 const HERO_PAGES = ['/']
@@ -42,8 +47,8 @@ function PageLoader() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-ivory">
       <div className="flex flex-col items-center gap-4">
-        <div className="w-8 h-8 rounded-full border-2 border-gold border-t-transparent animate-spin" />
-        <span className="text-sm text-grey font-medium tracking-wide">Loading…</span>
+        <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+        <span className="text-sm text-secondary font-medium tracking-wide">Loading…</span>
       </div>
     </div>
   )
@@ -95,6 +100,11 @@ export default function App() {
           <Route path="/admin" element={<AdminMeet />} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/contact" element={<Contact />} />
+          <Route path="/help" element={<HelpSupport />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/privacy" element={<Privacy />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
@@ -105,22 +115,21 @@ export default function App() {
 
 function NotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ivory">
-      <div className="text-center max-w-md mx-auto px-6">
-        <p className="text-sm font-semibold tracking-widest text-gold uppercase mb-4">404</p>
-        <h1 className="text-display-xl text-navy mb-4">
-          This page doesn't exist.
+    <main id="main-content" className="min-h-screen flex items-center justify-center bg-ivory px-6 py-24">
+      <div className="text-center max-w-md mx-auto">
+        <span className="inline-flex items-center rounded-full bg-lavender px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-ink mb-5">
+          404
+        </span>
+        <h1 className="text-display-xl text-ink mb-4">
+          This page doesn&apos;t exist.
         </h1>
-        <p className="text-grey mb-8">
-          The page you're looking for has moved or doesn't exist.
+        <p className="text-secondary mb-8">
+          The page you&apos;re looking for has moved or doesn&apos;t exist.
         </p>
-        <a
-          href="/"
-          className="inline-flex items-center gap-2 bg-navy text-white px-6 py-3 rounded-xl font-semibold hover:bg-navy-mid transition-colors"
-        >
-          Go home
-        </a>
+        <Link to="/" className="btn-ink">
+          Return home
+        </Link>
       </div>
-    </div>
+    </main>
   )
 }

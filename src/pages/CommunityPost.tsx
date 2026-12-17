@@ -218,16 +218,17 @@ export default function CommunityPostPage() {
           {/* ── Main post card ── */}
           <div className="bg-white rounded-3xl border border-grey-soft shadow-soft overflow-hidden">
             {/* Category bar */}
-            <div className="bg-navy px-6 py-2.5 flex items-center justify-between">
+            <div className="bg-ink px-6 py-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-gold" />
-                <span className="text-[0.625rem] font-bold tracking-[0.2em] text-gold/80 uppercase">{post?.category}</span>
+                <span className="w-2 h-2 rounded-full bg-lime" />
+                <span className="text-[0.6875rem] font-bold tracking-[0.18em] text-lime uppercase">{post?.category}</span>
               </div>
               {user?.id === post?.author_id && (
                 <button
                   onClick={() => { setEditingPostId(post.id); setEditPostTitle(post.title); setEditPostBody(post.body) }}
-                  className="text-gold/60 hover:text-gold transition-colors"
+                  className="text-white/70 hover:text-lime transition-colors cursor-pointer"
                   title="Edit post"
+                  aria-label="Edit post"
                 >
                   <MoreVertical className="h-4 w-4" />
                 </button>

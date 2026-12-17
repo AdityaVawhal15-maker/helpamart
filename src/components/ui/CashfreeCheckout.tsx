@@ -218,31 +218,32 @@ export function CashfreeCheckout({
 
   return (
     <div className="cashfree-checkout space-y-4">
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-        <p className="text-sm text-gray-600">
-          Payment Amount: <span className="font-bold text-lg text-blue-600">₹{amountInRupees}</span>
+      <div className="bg-lavender/45 border border-lavender-deep/20 rounded-2xl p-4">
+        <p className="text-sm text-secondary">
+          Payment Amount:{' '}
+          <span className="font-bold text-lg text-ink">₹{amountInRupees}</span>
         </p>
-        <p className="text-xs text-gray-500 mt-2">
+        <p className="text-xs text-secondary mt-1.5">
           Secure payment via Cashfree {environment === 'production' ? '(Live)' : '(Test)'}
         </p>
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <p className="text-sm text-red-600">{error}</p>
+        <div className="bg-coral/15 border border-coral rounded-2xl p-4" role="alert">
+          <p className="text-sm font-medium text-ink">{error}</p>
         </div>
       )}
 
       {isProcessing && (
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-          <p className="text-sm text-yellow-600">Verifying your payment…</p>
+        <div className="bg-lime/40 border border-ink/15 rounded-2xl p-4" role="status">
+          <p className="text-sm font-medium text-ink">Verifying your payment…</p>
         </div>
       )}
 
       {paymentFailed && (
         <Button
           onClick={handleRetry}
-          variant="outline-gold"
+          variant="secondary"
           className="w-full"
         >
           Try Again
