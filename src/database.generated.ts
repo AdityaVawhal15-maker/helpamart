@@ -2,11 +2,11 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
 export interface DatabaseRows {
-  bookings: {
+  hm_bookings: {
     calendar_event_id: string | null
-    calendar_html_link: string | null
     calendar_status: string | null
     cashfree_order_id: string | null
+    cashfree_payment_id: string | null
     completed_at: string | null
     created_at: string
     currency: string
@@ -22,13 +22,9 @@ export interface DatabaseRows {
     mentor_id: string
     notes: string | null
     paid_at: string | null
-    payment_order_id: string | null
     payment_provider: string | null
     payment_status: string
     price_cents: number
-    razorpay_order_id: string | null
-    razorpay_payment_id: string | null
-    razorpay_signature: string | null
     reminder_30_sent_at: string | null
     reminder_60_sent_at: string | null
     service_id: string
@@ -36,31 +32,17 @@ export interface DatabaseRows {
     session_language: string | null
     start_at: string
     status: string
-    stripe_session_id: string | null
     student_email: string | null
     timezone: string
     updated_at: string
   }
-  calendar_connections: {
-    access_token: string | null
-    account_email: string | null
-    calendar_id: string | null
-    created_at: string
-    expiry: string | null
-    id: string
-    provider: string
-    refresh_token: string | null
-    status: string
-    updated_at: string
-    user_id: string
-  }
-  community_likes: {
+  hm_community_likes: {
     created_at: string
     id: string
     post_id: string
     user_id: string
   }
-  community_posts: {
+  hm_community_posts: {
     author_id: string
     body: string
     category: string
@@ -70,7 +52,7 @@ export interface DatabaseRows {
     title: string
     updated_at: string
   }
-  community_replies: {
+  hm_community_replies: {
     author_id: string
     body: string
     created_at: string
@@ -78,7 +60,7 @@ export interface DatabaseRows {
     post_id: string
     updated_at: string
   }
-  google_service_connections: {
+  hm_google_service_connections: {
     access_token: string | null
     account_email: string | null
     created_at: string
@@ -89,12 +71,15 @@ export interface DatabaseRows {
     status: string
     updated_at: string
   }
-  mentors: {
+  hm_languages: {
+    code: string
+    english: string
+    ui: boolean
+  }
+  hm_mentors: {
     about: string
     achievements: string[]
     advance_days: number
-    anon_view_bucket_count: number
-    anon_view_bucket_ts: string | null
     availability: Json
     availability_preview: string | null
     buffer_minutes: number
@@ -105,7 +90,8 @@ export interface DatabaseRows {
     education: string[]
     id: string
     intro: string
-    language_details: Json | null
+    is_verified: boolean
+    language_details: Json
     languages: string[]
     linkedin_url: string | null
     location: string
@@ -125,10 +111,11 @@ export interface DatabaseRows {
     timezone: string
     updated_at: string
     user_id: string
+    verification_state: string
     website_url: string | null
     years_experience: number | null
   }
-  notifications: {
+  hm_notifications: {
     created_at: string
     id: string
     link: string | null
@@ -138,7 +125,7 @@ export interface DatabaseRows {
     updated_at: string
     user_id: string
   }
-  profile_views: {
+  hm_profile_views: {
     created_at: string
     id: string
     mentor_id: string
@@ -147,27 +134,27 @@ export interface DatabaseRows {
     visitor_id: string | null
     visitor_name: string | null
   }
-  profiles: {
+  hm_profiles: {
     avatar_url: string | null
-    bio: string | null
-    company: string | null
-    created_at: string
     email: string | null
     full_name: string
     id: string
-    interests: string[] | null
-    languages: string[] | null
-    location: string | null
-    phone: string | null
-    role: string
-    student_lang_additional: string[] | null
+    student_lang_additional: string[]
     student_lang_primary: string | null
-    timezone: string
-    title: string | null
     ui_language: string | null
     updated_at: string
   }
-  udaan_enrollments: {
+  hm_review_history: {
+    action: string
+    actor_id: string
+    created_at: string
+    id: string
+    mentor_id: string
+    next_state: string
+    note: string | null
+    previous_state: string
+  }
+  hm_udaan_enrollments: {
     amount_cents: number
     availability_preference: string | null
     cashfree_order_id: string | null

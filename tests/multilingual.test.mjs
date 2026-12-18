@@ -172,7 +172,7 @@ test('5. Backward compatibility: Existing JSONB details take precedence over leg
 // ── 4. Migration SQL safety check ───────────────────────────────────
 test('6. Migration script is strictly additive and non-destructive', () => {
   const sql = fs.readFileSync(
-    path.resolve(process.cwd(), 'supabase/migrations/20261116000000_multilingual_support.sql'),
+    path.resolve(process.cwd(), 'supabase/history/20261116000000_multilingual_support.sql'),
     'utf-8'
   )
 
@@ -190,7 +190,7 @@ test('6. Migration script is strictly additive and non-destructive', () => {
 
 test('7. Mentor language_details production repair migration is transactional, idempotent, and nullable', () => {
   const repairSql = fs.readFileSync(
-    path.resolve(process.cwd(), 'supabase/migrations/20261217143000_mentors_language_details.sql'),
+    path.resolve(process.cwd(), 'supabase/history/20261217143000_mentors_language_details.sql'),
     'utf-8'
   )
 

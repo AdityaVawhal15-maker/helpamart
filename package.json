@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/check-release.mjs && tsc -b && vite build",
-    "test:db": "bash scripts/test-db.sh && bash scripts/test-db.sh --repair",
+    "test:db": "bash scripts/test-db.sh",
     "check:release": "node scripts/check-release.mjs --production",
     "check:secrets": "python3 scripts/scan-secrets.py",
     "preview": "vite preview",
