@@ -16,10 +16,7 @@ trap cleanup_cluster EXIT
 export PGOPTIONS="-c client_min_messages=warning"
 run_sql() {
   echo "Testing $1"
-  case "$1" in
-    */20261016000000_*) psql -Xq -v ON_ERROR_STOP=1 -f "$1" ;;
-    *) psql -Xq -1 -v ON_ERROR_STOP=1 -f "$1" ;;
-  esac
+  psql -Xq -1 -v ON_ERROR_STOP=1 -f "$1"
 }
 run_sql tests/db/bootstrap.sql
 for migration in supabase/migrations/*.sql; do run_sql "$migration"; done

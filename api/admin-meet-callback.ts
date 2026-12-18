@@ -37,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).send('Select the designated verified organizer. Existing credentials unchanged.')
     }
     // Store only the canonical connection. Force the first status check to test offline refresh.
-    const { error } = await serverDb().from('google_service_connections').upsert({
+    const { error } = await serverDb().from('hm_google_service_connections').upsert({
       key: 'helpamart_meet', provider: 'google', account_email: organizer,
       refresh_token: tokens.refresh_token, status: 'connected', access_token: null,
       expiry: null, updated_at: new Date().toISOString(),

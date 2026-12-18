@@ -22,9 +22,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const auth = await authorize(req, res)
     if (!auth) return
     const { db, user } = auth
+    if (req.body?.action==='reschedule') {
+      const {bookingId,startAt} = req.body
+      if (typeof bookingId!=='string' || !/^[a-f0-9-]{36}$/.test(bookingId)) return res.status(400).end()
+      const {data:booking,error} = await db.from('hm_bookings')
+        .select('service_id,start_at,end_at,timezone,updated_at,mentor:hm_mentors!inner(slug)')
+        .eq('id',bookingId).eq('mentee_id',user.id).eq('status','confirmed')
+        .gt('start_at',new Date().toISOString()).maybeSingle()
+      if(error) throw error
+      if(!booking) return res.status(404).end()
+      const mentor=Array.isArray(booking.mentor)?booking.mentor[0]:booking.mentor
+      const option=await offer(db,mentor.slug,booking.service_id)
+      if(!option?.service || option.mentor.timezone!==booking.timezone) return res.status(409).end()
+      const duration=Date.parse(booking.end_at)-Date.parse(booking.start_at)
+      const slots=(await openSlots(db,option,bookingId)).filter(slot=>Date.parse(slot.start)!==Date.parse(booking.start_at)
+        && Date.parse(slot.end)-Date.parse(slot.start)===duration)
+      if(startAt===undefined) return res.json({slots})
+      const slot=slots.find(item=>item.start===startAt)
+      if(!slot) return res.status(409).end()
+      const result=await db.rpc('hm_reschedule',{booking:bookingId,student:user.id,revision:booking.updated_at,
+        mentor_revision:option.mentor.updated_at,new_start:slot.start,new_end:slot.end})
+      if(result.error || !result.data) return res.status(409).end()
+      return res.json(slot)
+    }
     const key = req.headers['x-idempotency-key']
     if (typeof key !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key)) return res.status(400).json({ error: 'Reload the booking page.' })
-    const { data, error } = await db.from('bookings').select('id,start_at,service_id')
+    const { data, error } = await db.from('hm_bookings').select('id,start_at,service_id')
       .eq('mentee_id', user.id).eq('idempotency_key', key).eq('price_cents', 0)
       .in('status', ['pending','confirmed']).maybeSingle()
     if (error) throw error

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "node scripts/check-release.mjs && tsc -b && vite build",
     "test:db": "bash scripts/test-db.sh",
+    "check:api": "tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --strict api/*.ts",
     "check:release": "node scripts/check-release.mjs --production",
     "check:secrets": "python3 scripts/scan-secrets.py",
     "preview": "vite preview",

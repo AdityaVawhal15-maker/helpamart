@@ -1,6 +1,6 @@
 import { serverDb } from './_auth.js'
 import { validOrderId, validWebhook } from './_cashfree.js'
-import { settleBooking, settleUdaan } from './_settle.js'
+import { reconcileRefund, settleBooking, settleUdaan } from './_settle.js'
 import { finalize } from './_finalize.js'
 
 // Web Request handler preserves the exact signed bytes, including decimal formatting.
@@ -12,6 +12,11 @@ export async function POST(request: Request) {
   const requestId = crypto.randomUUID()
   try {
     const event = JSON.parse(new TextDecoder().decode(raw))
+    const refund = event.data?.refund
+    if (refund?.refund_status==='SUCCESS' && validOrderId(refund.order_id)) {
+      await reconcileRefund(serverDb(),refund.order_id)
+      return Response.json({received:true})
+    }
     const orderId = event.data?.order?.order_id
     if (!validOrderId(orderId)) return new Response(null, { status: 400 })
     // One failed attempt does not invalidate an order. Recheck success with the provider.

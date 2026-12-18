@@ -23,7 +23,7 @@ function createMockDb(initialRows = []) {
       queryError = message ? { message } : null
     },
     from(table) {
-      assert.equal(table, 'google_service_connections')
+      assert.equal(table, 'hm_google_service_connections')
       return {
         select() {
           let filteredKeys = null

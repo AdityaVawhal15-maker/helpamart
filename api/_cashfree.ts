@@ -29,7 +29,7 @@ export class RejectedOrder extends Error {}
 
 export function paymentConfiguration() {
   const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key, CASHFREE_ENVIRONMENT: env } = process.env
-  if (!id || !key || (env !== 'production' && env !== 'sandbox')) throw Error('Missing payment configuration')
+  if ((process.env.VERCEL_ENV==='preview' && env!=='sandbox') || !id || !key || (env !== 'production' && env !== 'sandbox')) throw Error('Missing payment configuration')
   return { id, key, env }
 }
 

@@ -8,12 +8,12 @@ export const paidPrice = 9900
 
 export async function offer(db: SupabaseClient, slug: string, serviceId?: string) {
   if (!slug || typeof slug !== 'string' || slug.length > 250) return null
-  const { data: mentor, error } = await db.from('mentors')
+  const { data: mentor, error } = await db.from('hm_mentors')
     .select('id,user_id,slug,name,services,availability,timezone,buffer_minutes,advance_days,min_notice_hours,max_bookings_per_day,languages,updated_at')
     .eq('slug', slug).eq('status', 'published').maybeSingle()
   if (error) throw error
   if (!mentor) return null
-  const { count, error: priceError } = await db.from('bookings').select('id', { count: 'exact', head: true })
+  const { count, error: priceError } = await db.from('hm_bookings').select('id', { count: 'exact', head: true })
     .eq('mentor_id', mentor.id).in('status', ['confirmed','completed'])
   if (priceError || count === null) throw Error('Price unavailable')
   const service = (mentor.services as MentorService[]).find(s =>
@@ -21,14 +21,16 @@ export async function offer(db: SupabaseClient, slug: string, serviceId?: string
   return { mentor, service, price: count === 0 ? 0 : paidPrice }
 }
 
-export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaited<ReturnType<typeof offer>>>) {
+export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaited<ReturnType<typeof offer>>>, exclude?:string) {
   const { mentor, service } = offering
   if (!service) return []
   const now = Date.now()
-  const { data, error } = await db.from('bookings').select('start_at,end_at')
+  const query = db.from('hm_bookings').select('start_at,end_at')
     .eq('mentor_id', mentor.id).in('status', ['pending','confirmed','completed'])
     .gt('end_at', new Date(now - 86400000).toISOString())
     .lt('start_at', new Date(now + (mentor.advance_days + 1) * 86400000).toISOString()).limit(1000)
+  if (exclude) query.neq('id',exclude)
+  const {data,error} = await query
   if (error || data.length === 1000) throw Error('Availability unavailable')
   return availableSlots({ timezone: mentor.timezone, availability: mentor.availability, bufferMinutes: mentor.buffer_minutes,
     advanceDays: mentor.advance_days, minNoticeHours: mentor.min_notice_hours, maxBookingsPerDay: mentor.max_bookings_per_day,
@@ -41,6 +43,7 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   const offering = await offer(db, body.mentorSlug, body.serviceId)
   if (!offering?.service) return { error: 'This session is unavailable. Please choose another service.' }
   const { mentor, service, price } = offering
+  if (mentor.user_id===userId) return {error:'Choose a different mentor.'}
   if (!!price !== paid) return { error: 'The price changed. Please review the new price.',
     code: paid ? 'FIRST_SESSION_FREE' : 'FREE_SESSION_ALREADY_CLAIMED' }
   if (body.timezone !== mentor.timezone || typeof body.startAt !== 'string') return { error: 'Please select a new slot.' }
@@ -50,7 +53,7 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   const selected = body.sessionLanguage || languages[0]
   if (typeof selected !== 'string' || !languages.includes(selected)) return { error: 'Choose a supported session language.' }
   const language = LANGUAGE_CATALOGUE.find(l => [l.code,l.english,l.native].includes(selected))
-  const { data, error } = await db.from('profiles').select('id,email,full_name').in('id', [mentor.user_id, userId])
+  const { data, error } = await db.from('hm_profiles').select('id,email,full_name').in('id', [mentor.user_id, userId])
   if (error) throw error
   const student = data.find(row => row.id === userId)
   const organizer = data.find(row => row.id === mentor.user_id)
@@ -62,7 +65,7 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
     service_title: service.title, service_id: service.id || service.title, start_at: slot.start, end_at: slot.end,
     timezone: mentor.timezone, price_cents: price,
     session_language: language?.code ?? selected, idempotency_key: key, cashfree_order_id: orderId,
-  } satisfies Partial<DatabaseRows['bookings']>
+  } satisfies Partial<DatabaseRows['hm_bookings']>
   const { error: writeError } = await db.rpc('reserve_helpamart_session', {
     payload, mentor_revision: mentor.updated_at,
   })

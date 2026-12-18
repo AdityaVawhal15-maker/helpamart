@@ -102,7 +102,7 @@ function bookingDb(row, winner=true) {
       select(){return q},eq(){return q},in(){return q},is(){return q},
       update(data){write=data;writes.push(data);return q},
       maybeSingle(){
-        if (table==='mentors') return {data:{name:'Mentor'}}
+        if (table==='hm_mentors') return {data:{name:'Mentor'}}
         if (write) return {data:winner ? {id:row.id}:null}
         return {data:{...row}}
       },
@@ -179,7 +179,7 @@ test('raw-body webhook rejects missing or modified events and accepts duplicate 
 
 test('administrator review endpoint refuses a signed-in applicant before reading drafts', async t => {
   const {default:review}=await import('../api/admin-mentors.ts')
-  process.env.SUPABASE_URL='https://fixture.invalid'
+  process.env.SUPABASE_URL='https://evprwbxuwrmevnutrfpj.supabase.co'
   process.env.SUPABASE_SERVICE_ROLE_KEY='fixture'
   process.env.ADMIN_USER_IDS='admin-fixture'
   let queries=0,code
@@ -206,4 +206,40 @@ test('OAuth callback preserves an existing grant when Google omits offline acces
   await callback({method:'GET',cookies:{[cookieName]:cookie},query:{state,code:'fixture'}},{setHeader(){},status(c){code=c;return this},send(){}})
   assert.equal(code,400)
   assert.equal(requests.mock.callCount(),1)
+})
+
+test('administrator requires an authenticated AAL2 token and verified TOTP', async()=>{
+  const {hasMfa}=await import('../api/_auth.ts')
+  const token=aal=>'header.'+Buffer.from(JSON.stringify({aal})).toString('base64url')+'.signature'
+  const verified={factors:[{factor_type:'totp',status:'verified'}]}
+  assert.equal(hasMfa(token('aal1'),verified),false)
+  assert.equal(hasMfa(token('aal2'),{factors:[]}),false)
+  assert.equal(hasMfa(token('aal2'),verified),true)
+  assert.equal(hasMfa('invalid',verified),false)
+  assert.ok(isAdmin({id:'owner',app_metadata:{role:'super_admin'}}))
+})
+
+test('refund reconciliation checks currency, order, payment, status and duplicate IDs', async()=>{
+  const {refundedCents}=await import('../api/_settle.ts')
+  const row={cf_refund_id:1,order_id:'BOOK-a',cf_payment_id:12,refund_status:'SUCCESS',refund_amount:'49.50',refund_currency:'INR'}
+  const total=rows=>refundedCents(rows,'BOOK-a','12')
+  assert.equal(total([row,row]),4950)
+  assert.equal(total([row,{...row,cf_refund_id:2}]),9900)
+  assert.equal(total([{...row,refund_status:'PENDING'}]),0)
+  for(const change of [{refund_currency:'USD'},{order_id:'BOOK-b'},{cf_payment_id:24},{refund_amount:-1}])
+    assert.throws(()=>total([{...row,...change}]))
+})
+
+test('server refuses other projects and refuses live payment credentials on preview', async t=>{
+  const {serverDb}=await import('../api/_auth.ts')
+  const original={...process.env}
+  t.after(()=>{process.env=original})
+  process.env.SUPABASE_URL='https://wrong.invalid'
+  process.env.SUPABASE_SERVICE_ROLE_KEY='fixture'
+  assert.throws(()=>serverDb())
+  process.env.VERCEL_ENV='preview'
+  process.env.CASHFREE_ENVIRONMENT='production'
+  process.env.CASHFREE_APP_ID='fixture'
+  process.env.CASHFREE_SECRET_KEY='fixture'
+  assert.throws(()=>paymentConfiguration())
 })

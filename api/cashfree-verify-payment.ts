@@ -20,14 +20,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (order.order_id !== orderId || order.order_currency !== booking.currency ||
           Math.round(Number(order.order_amount) * 100) !== booking.price_cents) throw Error()
       if (['EXPIRED','TERMINATED'].includes(order.order_status)) {
-        const release = await auth.db.from('bookings').update({ status:'cancelled', payment_status:'failed' })
+        const release = await auth.db.from('hm_bookings').update({ status:'cancelled', payment_status:'failed' })
           .eq('id', booking.id).eq('status','pending').eq('payment_status',booking.payment_status).select('id').single()
         if (release.error) throw release.error
         return res.status(409).json({error:'Order expired. Please choose a new available slot.'})
       }
       canResume = order.order_status === 'ACTIVE' && Date.parse(booking.start_at) > Date.now()
     }
-    const { data: mentor } = await auth.db.from('mentors').select('name').eq('id', booking.mentor_id).maybeSingle()
+    const { data: mentor } = await auth.db.from('hm_mentors').select('name').eq('id', booking.mentor_id).maybeSingle()
     return res.json({
       canResume, orderId, bookingId: booking.id, paymentStatus: booking.payment_status, payment_status: booking.payment_status,
       mentorName: mentor?.name || 'Mentor', serviceTitle: booking.service_title,

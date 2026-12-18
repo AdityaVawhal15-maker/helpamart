@@ -21,7 +21,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { createClient } from '@supabase/supabase-js'
+import { serverDb as adminSupabase } from './_auth.js'
 import { cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
 import { settleUdaan } from './_settle.js'
 
@@ -32,12 +32,7 @@ const UDAAN_CURRENCY = 'INR'
 
 
 // ─── Supabase admin client (service-role — server only) ──────────────────────
-function adminSupabase() {
-  const url = process.env.SUPABASE_URL!
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
-  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.')
-  return createClient(url, key, { auth: { persistSession: false } })
-}
+
 
 // ─── Optional Supabase JWT verification ───────────────────────────────────────
 async function extractUserId(authHeader: string | undefined): Promise<string | null> {
@@ -51,7 +46,7 @@ async function extractUserId(authHeader: string | undefined): Promise<string | n
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || 'https://www.helpamart.com')
+  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com'))
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
@@ -82,7 +77,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (typeof email !== 'string' || email.length > 120 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email.trim())) {
         return res.status(400).json({ error: 'Please enter a valid email address.' })
       }
-      if (!journey || typeof journey !== 'string') {
+      if (typeof journey !== 'string' || journey.trim().length<2 ||
+          [phone,customGoal,experienceLevel,communicationPreference,availabilityPreference].some(v=>v!=null && typeof v!=='string') ||
+          (phone && !/^[+0-9 ()-]{7,20}$/.test(phone))) {
         return res.status(400).json({ error: 'Please select a mentorship journey.' })
       }
 
@@ -101,7 +98,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // Check for active enrollment within 30 days
       const { data: existingActive, error: lookupError } = await db
-        .from('udaan_enrollments')
+        .from('hm_udaan_enrollments')
         .select('id, journey, ends_at, payment_status, enrollment_status')
         .eq('email', trimmedEmail)
         .eq('payment_status', 'completed')
@@ -119,7 +116,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const orderId = 'UDAAN-' + crypto.randomUUID()
       // Store the association before talking to the gateway.
       const { data: enrollment, error: insertErr } = await db
-        .from('udaan_enrollments')
+        .from('hm_udaan_enrollments')
         .insert({
           user_id: userId,
           full_name: trimmedName,
@@ -199,12 +196,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       const db = adminSupabase()
       const owner = await extractUserId(req.headers.authorization)
-      const { data, error } = await db.from('udaan_enrollments').select('user_id')
+      const { data, error } = await db.from('hm_udaan_enrollments').select('user_id')
         .eq('cashfree_order_id', orderId).maybeSingle()
       if (error) throw error
       if (!data || (data.user_id && data.user_id !== owner)) return res.status(404).json({ error: 'Sign in to the original account to view this enrollment.' })
       const row = action === 'verify-payment' ? await settleUdaan(db, orderId)
-        : (await db.from('udaan_enrollments').select('*').eq('cashfree_order_id', orderId).single()).data
+        : (await db.from('hm_udaan_enrollments').select('*').eq('cashfree_order_id', orderId).single()).data
       if (!row) throw Error()
       // Guest checkouts return only a receipt. Never disclose personal details by order reference.
       return res.json({ verified: row.payment_status === 'completed', payment_status: row.payment_status,

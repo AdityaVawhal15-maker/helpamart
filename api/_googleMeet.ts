@@ -138,7 +138,7 @@ export function applyCorsHeaders(
 ) {
   const originHeader = req.headers?.origin
   const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
-  const configuredAppUrl = process.env.APP_URL || 'https://www.helpamart.com'
+  const configuredAppUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
   const previewOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ''
 
   let allowedOrigin = configuredAppUrl
@@ -156,7 +156,7 @@ export function resolveMeetRedirectUri(env: Record<string, string | undefined> =
   if (env.GOOGLE_MEET_REDIRECT_URI) {
     return env.GOOGLE_MEET_REDIRECT_URI.trim()
   }
-  const appUrl = (env.APP_URL || 'https://www.helpamart.com').replace(/\/+$/, '')
+  const appUrl = (env.APP_URL || (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : 'https://www.helpamart.com')).replace(/\/+$/, '')
   return `${appUrl}/api/admin-meet-callback`
 }
 
@@ -230,7 +230,7 @@ export async function resolveCentralMeetCredentials(
   // 1. Authoritative DB lookup: inspect all central Meet rows so we distinguish never-connected vs disconnected
   try {
     const { data: rows, error: dbErr } = await db
-      .from('google_service_connections')
+      .from('hm_google_service_connections')
       .select('key, refresh_token, access_token, expiry, status, account_email, updated_at')
       .in('key', [...MEET_CONNECTION_KEYS])
       .order('updated_at', { ascending: false })
@@ -345,7 +345,7 @@ export async function resolveCentralMeetCredentials(
 
 async function updateGrant(db: MeetDbClient, creds: CentralMeetCredentials, patch: Record<string, string | null>) {
   // Protect a newer reconnect from an in-flight refresh of the old connection.
-  let query = db.from('google_service_connections').update(patch).eq('key', creds.connectionKey)
+  let query = db.from('hm_google_service_connections').update(patch).eq('key', creds.connectionKey)
   if (creds.updatedAt) query = query.eq('updated_at', creds.updatedAt)
   const { data, error } = await query.select('updated_at').maybeSingle()
   if (error || !data) throw Error('Connection changed or unavailable')

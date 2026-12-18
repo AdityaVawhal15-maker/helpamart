@@ -435,7 +435,7 @@ export async function sendUdaanEnrollmentNotification(
   // 2. Database idempotency check: inspect current record
   try {
     const { data: freshRecord, error: fetchErr } = await db
-      .from('udaan_enrollments')
+      .from('hm_udaan_enrollments')
       .select('*')
       .eq('id', enrollment.id)
       .maybeSingle()
@@ -487,7 +487,7 @@ export async function sendUdaanEnrollmentNotification(
       : `ADMIN_EMAIL_SENT:${sentTimestamp}`
 
     await db
-      .from('udaan_enrollments')
+      .from('hm_udaan_enrollments')
       .update({
         notes: updatedNotes,
         updated_at: sentTimestamp,

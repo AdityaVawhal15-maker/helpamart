@@ -237,14 +237,14 @@ async function sendMenteeBookingEmail(opts: {
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export async function finalize(db: SupabaseClient, userId: string, bookingId: string, requestId: string) {
-  const { data: booking, error } = await db.from('bookings')
+  const { data: booking, error } = await db.from('hm_bookings')
     .select('id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,session_language,cashfree_order_id,payment_provider,currency')
     .eq('id', bookingId).eq('mentee_id', userId).maybeSingle()
   if (error) throw error
   if (!booking || !['confirmed','pending'].includes(booking.status)) throw Error('Unavailable')
   const free = booking.price_cents === 0
   if (booking.payment_status !== (free ? 'not_required' : 'completed')) throw Error('Unverified')
-  const { data: mentor, error: mentorError } = await db.from('mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()
+  const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()
   if (mentorError || !mentor) throw Error('Mentor lookup failed')
   const mentorName = mentor?.name || 'Mentor'
   const result = (meetUrl: string) => ({ booking: {
@@ -260,7 +260,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     throw Error('Payment verification required')
   }
   const claim = crypto.randomUUID()
-  const { data: winner, error: lockError } = await db.from('bookings')
+  const { data: winner, error: lockError } = await db.from('hm_bookings')
     .update({ meet_claim: claim, meet_claimed_at: new Date().toISOString() })
     .eq('id', bookingId).eq('payment_status', booking.payment_status).eq('status', booking.status)
     .is('meet_link', null).is('meet_claim', null).select('id').maybeSingle()
@@ -273,7 +273,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
     created = true
     meetUrl = room.meetingUri
-    const { error: saveError } = await db.from('bookings').update({
+    const { error: saveError } = await db.from('hm_bookings').update({
       meet_link: meetUrl, meet_space_name: room.spaceName || null, status: 'confirmed',
       meet_claim: null, meet_claimed_at: null, updated_at: new Date().toISOString(),
     }).eq('id', bookingId).eq('meet_claim', claim).eq('status', booking.status)
@@ -286,7 +286,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
       throw failure
     }
     // Never undo a committed confirmation or discard a captured payment.
-    const { error: releaseError } = await db.from('bookings').update({
+    const { error: releaseError } = await db.from('hm_bookings').update({
       ...(free ? { status: 'cancelled' } : {}), meet_claim: null, meet_claimed_at: null,
       updated_at: new Date().toISOString(),
     }).eq('id', bookingId).eq('meet_claim', claim).is('meet_link', null)
@@ -294,7 +294,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     throw failure
   }
   try {
-    const { data: student } = await db.from('profiles').select('full_name').eq('id', userId).maybeSingle()
+    const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', userId).maybeSingle()
     const menteeName = student?.full_name || 'Student'
     const mentorEmail = booking.mentor_email
     const menteeEmail = booking.student_email
@@ -362,7 +362,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
           updated_at: now,
         })
       }
-      const { error } = await db.from('notifications').insert(notifications)
+      const { error } = await db.from('hm_notifications').insert(notifications)
       if (error) throw error
       console.log('[FINALIZE] Notifications created with Meet URL')
     } catch (notifErr: any) {
