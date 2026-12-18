@@ -104,7 +104,7 @@ export default function MentorProfile() {
           const { data: { session } } = await supabase.auth.getSession()
           if (session?.user?.id) {
             const res = await supabase
-              .from('mentors')
+              .from('hm_mentors')
               .select('*')
               .eq('user_id', session.user.id)
               .maybeSingle()
@@ -113,7 +113,7 @@ export default function MentorProfile() {
           }
         } else {
           const res = await supabase
-            .from('mentors')
+            .from('hm_mentors')
             .select('*')
             .eq('slug', slug)
             .maybeSingle()
@@ -122,7 +122,7 @@ export default function MentorProfile() {
 
           if (!data && !error && slug) {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)
-            let fallbackQuery = supabase.from('mentors').select('*')
+            let fallbackQuery = supabase.from('hm_mentors').select('*')
             if (isUuid) {
               fallbackQuery = fallbackQuery.or(`id.eq.${slug},slug.ilike.${slug}-%`)
             } else {
@@ -163,6 +163,7 @@ export default function MentorProfile() {
           education: parseArr(data.education),
           companies: parseArr(data.companies),
           achievements: parseArr(data.achievements),
+          verificationState: data.verification_state, isVerified: data.is_verified === true,
           status: data.status || 'published',
           timezone: data.timezone || 'UTC',
           bufferMinutes: data.buffer_minutes ?? 15,
@@ -234,7 +235,7 @@ export default function MentorProfile() {
   const priceFor = (service: MentorService) => isDemo
     ? formatPriceLabel(service.priceCents, service.currency)
     : formatPriceLabel(quotedPrice)
-  const isVerified = !isDemo && mentor.status === 'published'
+  const isVerified = !isDemo && mentor.isVerified === true
   const hasRealReviews =
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
 

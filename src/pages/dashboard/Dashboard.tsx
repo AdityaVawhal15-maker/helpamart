@@ -31,14 +31,14 @@ export default function Dashboard() {
       try {
         const now = new Date().toISOString()
         const [{ data, count, error }, completed] = await Promise.all([supabase
-          .from('bookings')
-          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,timezone,status,payment_status,price_cents,currency,meet_link,mentors(name,slug)', { count: 'exact' })
+          .from('hm_bookings')
+          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,timezone,status,payment_status,price_cents,currency,meet_link,mentors:hm_mentors(name,slug)', { count: 'exact' })
           .eq('mentee_id', user.id)
           .eq('status', 'confirmed')
           .gte('start_at', now)
           .order('start_at', { ascending: true })
           .limit(3),
-          supabase.from('bookings').select('id', { head: true, count: 'exact' })
+          supabase.from('hm_bookings').select('id', { head: true, count: 'exact' })
             .eq('mentee_id', user.id).eq('status', 'completed'),
         ])
         if (!active || error || completed.error) return

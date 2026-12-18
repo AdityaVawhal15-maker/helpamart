@@ -80,7 +80,7 @@ export default function MentorBookings() {
         {
           event: '*', // Listen to INSERT, UPDATE, DELETE
           schema: 'public',
-          table: 'bookings',
+          table: 'hm_bookings',
           filter: `mentor_id=eq.${mentorId}`,
         },
         async () => {

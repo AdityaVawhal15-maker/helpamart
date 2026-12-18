@@ -20,6 +20,7 @@ export default function Bookings() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [choices,setChoices]=useState<{id:string;slots:{start:string}[]}>()
   const [resuming, setResuming] = useState(false)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming')
@@ -34,8 +35,8 @@ export default function Bookings() {
       if (!user) return
       try {
         const { data, error } = await supabase
-          .from('bookings')
-          .select('*, mentors(name, slug, photo_url)')
+          .from('hm_bookings')
+          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,status,timezone,payment_status,price_cents,currency,meet_link,session_language,mentors:hm_mentors(name, slug, photo_url)')
           .eq('mentee_id', user.id)
           .order('start_at', { ascending: false })
 
@@ -52,7 +53,7 @@ export default function Bookings() {
           endAt: row.end_at,
           timezone: row.timezone || 'UTC',
           status: row.status || 'confirmed',
-          cashfreeOrderId: row.cashfree_order_id,
+          cashfreeOrderId: row.price_cents > 0 ? 'BOOK-' + row.id : undefined,
           sessionLanguage: row.session_language,
           paymentStatus: row.payment_status || 'not_required',
           priceCents: row.price_cents ?? 0,
@@ -102,10 +103,32 @@ export default function Bookings() {
     } finally { setResuming(false) }
   }
 
+  async function move(id:string,startAt?:string) {
+    setResuming(true)
+    try {
+      const {data:{session}}=await supabase.auth.getSession()
+      if(!session) throw Error()
+      const result=await fetch('/api/book',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},
+        body:JSON.stringify({action:'reschedule',bookingId:id,startAt})})
+      if(!result.ok) throw Error()
+      const data=await result.json()
+      if(!startAt) {
+        setChoices({id,slots:data.slots})
+        if(!data.slots.length) toast('No alternative times available.','error')
+        return
+      }
+      setBookings(old=>old.map(b=>b.id===id?{...b,startAt:data.start,endAt:data.end}:b))
+      setChoices(undefined)
+      toast('Your session has been rescheduled.','success')
+    } catch {toast('Could not reschedule. Refresh availability and try again.','error')}
+    finally {setResuming(false)}
+  }
+
   async function cancel(id: string) {
+    if(!window.confirm('Cancel this session? Paid cancellations require separate refund review.')) return
     try {
       const { error } = await supabase
-        .from('bookings')
+        .from('hm_bookings')
         .update({ status: 'cancelled', updated_at: new Date().toISOString() })
         .eq('id', id)
         .eq('mentee_id', user!.id).select('id').single()
@@ -191,7 +214,15 @@ export default function Bookings() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex gap-2 mt-4 pt-4 border-t border-grey-soft">
+                    <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-grey-soft">
+                      {b.status==='confirmed' && start>now && <button className="btn-outline" disabled={resuming} onClick={()=>move(b.id)}>Reschedule</button>}
+                      {b.status==='confirmed' && choices?.id===b.id && choices.slots.length>0 &&
+                        <form className="flex flex-wrap gap-2 max-w-full" onSubmit={e=>{e.preventDefault();void move(b.id,String(new FormData(e.currentTarget).get('slot')))}} >
+                          <select className="max-w-full" required name="slot" aria-label="New time in your timezone">
+                            <option value="">Choose a local time</option>
+                            {choices.slots.map(s=><option key={s.start} value={s.start}>{new Date(s.start).toLocaleString()}</option>)}
+                          </select><button className="btn-ink" disabled={resuming}>Confirm new time</button>
+                        </form>}
                       {b.status === 'pending' && b.priceCents === 0 && new Date(b.startAt) > now && (
                         <button className="btn-outline" disabled={resuming} onClick={() => resumeFree(b.id)}>Finish booking</button>
                       )}

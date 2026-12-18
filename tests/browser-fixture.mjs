@@ -24,21 +24,24 @@ const server = await createServer({server:{host:'127.0.0.1',port:5198,strictPort
       for await (const chunk of req) raw+=chunk
       const one = req.headers.accept?.includes('vnd.pgrst.object')
       const rows = data => send(one ? data : data ? [data] : [])
-      if (pathname === '/auth/v1/otp') return send({})
+      if (pathname === '/auth/v1/otp') {
+        draft=undefined
+        return send({})
+      }
       if (pathname === '/auth/v1/verify') return send({user, token_type:'bearer', expires_in:3600,
         access_token: 'local-fixture',refresh_token:'local-fixture'})
       if (pathname === '/auth/v1/user') return send(user)
       if (pathname === '/rest/v1/rpc/record_mentor_profile_view') return send([{success:true}])
       if (pathname === '/rest/v1/rpc/my_helpamart_profile') return rows(profile)
-      if (pathname === '/rest/v1/profiles') {
+      if (pathname === '/rest/v1/hm_profiles') {
         if (req.method==='PATCH') Object.assign(profile,JSON.parse(raw))
         return rows(profile)
       }
-      if (pathname === '/rest/v1/mentors') {
+      if (pathname === '/rest/v1/hm_mentors') {
         if (req.method==='GET') return rows(searchParams.has('user_id') ? draft : sample)
         const changes=JSON.parse(raw)
         if (req.method==='POST' && draft) return send({code:'23505'},409)
-        draft={id:crypto.randomUUID(),status:'draft',...draft,...changes}
+        draft={id:crypto.randomUUID(),status:'draft',...draft,...changes,verification_state:changes.review_requested_at?'submitted':'draft'}
         console.log('Saved fields',Object.keys(changes), 'review',!!draft.review_requested_at, 'language entries', draft.language_details?.length)
         return rows(draft)
       }

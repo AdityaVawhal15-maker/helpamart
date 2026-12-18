@@ -37,6 +37,7 @@ const SMTP_PASS = Deno.env.get('SMTP_PASS') ?? ''
 const SMTP_FROM = Deno.env.get('SMTP_FROM') ?? 'HELPAMART <guidance@helpamart.com>'
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://www.helpamart.com'
 
+if (SUPABASE_URL !== 'https://evprwbxuwrmevnutrfpj.supabase.co') throw Error('Invalid reminder project')
 const db = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 })
@@ -143,13 +144,13 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
   const windowEnd   = new Date(now.getTime() + (minutesBefore + 5) * 60_000).toISOString()
 
   const { data: bookings, error } = await db
-    .from('bookings')
+    .from('hm_bookings')
     .select(`
       id, mentor_id, mentee_id,
       service_title, start_at, end_at, timezone, meet_link,
       mentor_email, student_email,
       ${column},
-      mentors!inner(name), mentee:profiles!mentee_id(full_name,email)
+      mentors:hm_mentors!inner(name), mentee:hm_profiles!mentee_id(full_name,email)
     `)
     .eq('status', 'confirmed')
     .gte('start_at', windowStart)
@@ -236,7 +237,7 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
     if (!delivered || (!mentorEmail && !menteeEmail)) continue
     const sentAt = new Date().toISOString()
     const { error: saveError } = await db
-      .from('bookings')
+      .from('hm_bookings')
       .update({ [column]: sentAt, updated_at: sentAt })
       .eq('id', b.id)
     if (saveError) throw Error('Reminder state update failed')

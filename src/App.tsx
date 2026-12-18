@@ -1,3 +1,4 @@
+import AccountSecurity, { Protected } from '@/pages/AccountSecurity'
 import { lazy, Suspense, useEffect } from 'react'
 import { Routes, Route, Link, useLocation } from 'react-router-dom'
 import Navbar from '@/components/Navbar'
@@ -87,18 +88,20 @@ export default function App() {
           <Route path="/become-a-mentor" element={<BecomeMentor />} />
           <Route path="/offer-help" element={<OfferHelp />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/recover" element={<AccountSecurity />} />
+          <Route path="/password" element={<AccountSecurity />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/dashboard/bookings" element={<DashboardBookings />} />
-          <Route path="/dashboard/profile" element={<DashboardProfile />} />
-          <Route path="/dashboard/settings" element={<DashboardSettings />} />
-          <Route path="/mentor-dashboard" element={<MentorDashboard />} />
-          <Route path="/mentor-dashboard/bookings" element={<MentorBookings />} />
-          <Route path="/mentor-dashboard/availability" element={<MentorAvailability />} />
-          <Route path="/mentor-dashboard/services" element={<MentorServices />} />
-          <Route path="/mentor-dashboard/profile" element={<MentorProfileEdit />} />
-          <Route path="/admin/meet" element={<AdminMeet />} />
-          <Route path="/admin" element={<MentorReview />} />
+          <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
+          <Route path="/dashboard/bookings" element={<Protected><DashboardBookings /></Protected>} />
+          <Route path="/dashboard/profile" element={<Protected><DashboardProfile /></Protected>} />
+          <Route path="/dashboard/settings" element={<Protected><DashboardSettings /></Protected>} />
+          <Route path="/mentor-dashboard" element={<Protected><MentorDashboard /></Protected>} />
+          <Route path="/mentor-dashboard/bookings" element={<Protected><MentorBookings /></Protected>} />
+          <Route path="/mentor-dashboard/availability" element={<Protected><MentorAvailability /></Protected>} />
+          <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
+          <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
+          <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
+          <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
           <Route path="/about" element={<About />} />

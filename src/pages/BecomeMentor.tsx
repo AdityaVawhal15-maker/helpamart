@@ -1,3 +1,4 @@
+import CredentialUpload from '@/components/ui/CredentialUpload'
 import { validService } from '@/lib/mentorDraft'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -165,6 +166,7 @@ function Onboarding() {
   const [publishing, setPublishing] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [submitMode, setSubmitMode] = useState<'live' | 'prototype' | null>(null)
+  const [uploading,setUploading]=useState(false)
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -383,7 +385,7 @@ function Onboarding() {
       setSaving(true)
       try {
         if (step === 0) {
-          await saveMentorProfile({ name: fullName.trim(), role: roleTitle.trim(),
+          await saveMentorProfile({ name: fullName.trim(), languages, languageDetails: languageEntries, role: roleTitle.trim(),
             company: company.trim(), location: location.trim(), ...(photoUrl ? { photoUrl } : {}) })
         } else if (step === 1) {
           await saveMentorProfile({ intro: intro.trim(), about: about.trim(), languages,
@@ -404,7 +406,7 @@ function Onboarding() {
   }
 
   async function handleSubmitProfile(asPrototype = false) {
-    if (publishing || !validateStep(0) || !validateStep(1) || !validateStep(2)) return
+    if (publishing || uploading || !validateStep(0) || !validateStep(1) || !validateStep(2)) return
 
     if (asPrototype || !user) {
       setSubmitMode('prototype')
@@ -463,6 +465,13 @@ function Onboarding() {
   }
 
   // ── Completion State ───────────────────────────────────────
+  if (!submitMode && mentor?.verificationState && ['submitted','under_review','rejected','suspended'].includes(mentor.verificationState)) {
+    return <main className="min-h-screen max-w-xl mx-auto py-32 px-6">
+      <h1 className="text-display-md">Mentor application</h1>
+      <p className="my-5">Your application is {mentor.verificationState.replaceAll('_',' ')}. Editing is currently locked.</p>
+      <button className="btn-outline" onClick={()=>navigate('/mentor-dashboard')}>Mentor dashboard</button>
+    </main>
+  }
   if (submitMode) {
     const existing = mentor?.status === 'published' || mentor?.status === 'paused'
     return (
@@ -489,7 +498,7 @@ function Onboarding() {
 
           <p className="text-sm text-secondary leading-relaxed mb-6">
             {submitMode === 'live'
-              ? existing ? 'Your publishing status has stayed the same.' : 'Your mentor profile has been submitted for administrator review. You can manage your availability, services, and profile details anytime from your Mentor Dashboard.'
+              ? existing ? 'Your publishing status has stayed the same.' : 'Your mentor profile has been submitted for administrator review. Editing will reopen after approval or if a reviewer requests changes.'
               : 'This demonstrates the complete 5-step mentor registration experience. Your form details are saved locally on this browser; sign in to publish a live mentor profile to Helpamart.'}
           </p>
 
@@ -847,6 +856,8 @@ function Onboarding() {
               />
             )}
 
+            <>{step===4 && user && mentor && mentor.status==='draft' &&
+              <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>}</>
             {/* STEP 5: SUBMIT */}
             {step === 4 && (
               <StepSubmit
@@ -858,7 +869,7 @@ function Onboarding() {
                 services={services}
                 availability={availability}
                 isSignedIn={Boolean(user)}
-                publishing={publishing}
+                publishing={publishing || uploading}
                 onSubmitLive={() => handleSubmitProfile(false)}
                 onSubmitPrototype={() => handleSubmitProfile(true)}
                 onBack={() => setStep(3)}

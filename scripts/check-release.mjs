@@ -7,7 +7,7 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
     'SMTP_HOST','SMTP_USER','SMTP_PASS','CASHFREE_APP_ID','CASHFREE_SECRET_KEY','CASHFREE_ENVIRONMENT']
   const missing = names.filter(name => !env[name]?.trim())
   if (missing.length) throw Error('Missing settings: '+missing.join(', '))
-  const project = 'https://hespppkftlslbcsizyur.supabase.co'
+  const project = 'https://evprwbxuwrmevnutrfpj.supabase.co'
   if (env.SUPABASE_URL !== project || env.VITE_SUPABASE_URL !== project ||
     env.APP_URL !== 'https://www.helpamart.com' ||
     (env.GOOGLE_MEET_REDIRECT_URI && env.GOOGLE_MEET_REDIRECT_URI !== env.APP_URL+'/api/admin-meet-callback') ||
@@ -24,5 +24,10 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
     redirect:'error', signal:AbortSignal.timeout(9000),
   })
   if (!res.ok || await res.json() !== true) throw Error('Production access or database guard check failed.')
+  await import('./check-schema.mjs')
+}
+
+if (process.env.VERCEL_ENV==='preview') {
+  if(process.env.CASHFREE_ENVIRONMENT!=='sandbox' || Object.keys(process.env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN/.test(k))) throw Error('Unsafe preview settings')
   await import('./check-schema.mjs')
 }

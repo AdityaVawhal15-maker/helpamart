@@ -130,16 +130,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (pRaw) cachedProfile = JSON.parse(pRaw)
     } catch {}
 
-    // 2. Try fetching public.profiles table from Supabase DB
+    // 2. Try fetching public.hm_profiles table from Supabase DB
     let dbProfile: any = null
     try {
       const { data, error } = await supabase
         .rpc('my_helpamart_profile')
         .maybeSingle()
-      if (!error && data) {
-        dbProfile = data
-      }
-    } catch {}
+      if (error || !data) throw Error()
+      dbProfile = data
+    } catch {
+      console.warn('[AUTH] Profile unavailable. Account changes may require a retry.')
+    }
 
     // 3. Assemble unified user object
     const resolvedUser: User = buildUserFromAuth(sbUser, {
@@ -163,7 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Try Supabase DB mentors table (source of truth for all mentors)
     try {
       const { data, error } = await supabase
-        .from('mentors')
+        .from('hm_mentors')
         .select('*')
         .eq('user_id', sbUser.id)
         .maybeSingle()
@@ -186,6 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           education: safeParseArray(data.education),
           companies: safeParseArray(data.companies),
           achievements: safeParseArray(data.achievements),
+          verificationState: data.verification_state, isVerified: data.is_verified === true,
           status: data.status || 'draft',
           updatedAt: data.updated_at,
           reviewRequestedAt: data.review_requested_at,
@@ -317,7 +319,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const updated: User = { ...user, ...updates }
 
-    const { error } = await supabase.from('profiles').update({
+    const { error } = await supabase.from('hm_profiles').update({
       full_name: updated.name, avatar_url: updated.photoUrl, updated_at: new Date().toISOString(),
     }).eq('id', user.id).select('id').single()
     if (error) throw Error('Could not save your profile. Please retry.')
@@ -423,12 +425,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (changes.services) changes.startingPriceCents = merged.startingPriceCents
     if (changes.availability) changes.availabilityPreview = merged.availabilityPreview
     const payload = draftColumns(changes, new Date().toISOString())
-    const query = supabase.from('mentors')
+    const query = supabase.from('hm_mentors')
     const write = mentor?.id
       ? query.update(payload).eq('id', mentor.id).eq('user_id', user.id)
       : query.insert({ user_id: user.id, slug: safeSlug, ...payload })
     if (mentor?.id && mentor.updatedAt) write.eq('updated_at', mentor.updatedAt)
-    const { data, error } = await write.select('id,slug,status,updated_at,review_requested_at').single()
+    const { data, error } = await write.select('id,slug,status,updated_at,review_requested_at,verification_state,is_verified').single()
     if (error || !data) {
       if (error?.code === 'PGRST116') throw Error('This profile changed. Refresh before saving again.')
       if (error?.code === '23505') throw Error('A mentor profile already exists. Refresh to load it before editing.')
@@ -436,7 +438,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (currentUserIdRef.current !== user.id) throw Error('Account changed.')
     Object.assign(merged, {id:data.id, slug:data.slug, status:data.status,
-      updatedAt:data.updated_at, reviewRequestedAt:data.review_requested_at})
+      verificationState:data.verification_state, isVerified:data.is_verified, updatedAt:data.updated_at, reviewRequestedAt:data.review_requested_at})
     setMentor(merged)
     return merged
   }
@@ -448,8 +450,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(true)
     try {
       await signOutSupabase()
-    } catch (err) {
-    } finally {
+    } catch {
+      setLoading(false)
+      window.alert('Sign out failed. Please retry before leaving this device.')
+      throw Error('Sign out failed')
+    }
+    {
       currentUserIdRef.current = null
       setUser(null)
       setMentor(null)

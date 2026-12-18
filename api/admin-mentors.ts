@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
 
+const actions = ['start','approve','changes_requested','reject','suspend','reactivate','note']
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!['GET', 'POST'].includes(req.method ?? '')) return res.status(405).end()
   const auth = await authorize(req, res, true)
@@ -8,34 +9,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const { db, user } = auth
   try {
     if (req.method === 'GET') {
-      const { data, error } = await db.from('mentors')
-        .select('id,name,role,company,location,intro,about,skills,categories,education,years_experience,language_details,services,availability,timezone,review_requested_at,updated_at,photo_url')
-        .eq('status', 'draft').not('review_requested_at', 'is', null).neq('user_id', user.id)
-        .order('review_requested_at').limit(25)
+      const offset = Number(req.query?.offset || 0)
+      if (!Number.isSafeInteger(offset) || offset < 0) return res.status(400).end()
+      const { data, error } = await db.from('hm_mentors')
+        .select('id,name,role,company,location,intro,about,skills,categories,education,years_experience,language_details,services,availability,timezone,review_requested_at,updated_at,photo_url,verification_state,history:hm_review_history(actor_id,action,note,previous_state,next_state,created_at)')
+        .neq('verification_state','draft').neq('user_id', user.id)
+        .order('review_requested_at',{nullsFirst:false}).order('id').range(offset,offset+24)
       if (error) throw error
       return res.json({ applications: data })
     }
-    const { id, updatedAt, decision } = req.body ?? {}
-    if (typeof id !== 'string' || typeof updatedAt !== 'string' || !['approve','return'].includes(decision)) {
-      return res.status(400).json({ error: 'Invalid review decision.' })
+    const { id, updatedAt, decision, note=null } = req.body ?? {}
+    if (typeof id !== 'string' || typeof updatedAt !== 'string') return res.status(400).end()
+    if (decision==='documents') {
+      const {data:app,error} = await db.from('hm_mentors').select('user_id,verification_state')
+        .eq('id',id).eq('updated_at',updatedAt).neq('user_id',user.id).neq('verification_state','draft').single()
+      if(error) throw error
+      const bucket = db.storage.from('mentor-credentials')
+      const files = await bucket.list(app.user_id,{limit:101})
+      if(files.error || files.data.length>100) throw Error()
+      const paths = files.data.map(f=>app.user_id+'/'+f.name)
+      if(!paths.length) return res.json({documents:[]})
+      const audit = await db.from('hm_review_history').insert({mentor_id:id,actor_id:user.id,action:'view_documents',
+        previous_state:app.verification_state,next_state:app.verification_state})
+      if(audit.error) throw audit.error
+      const urls = await bucket.createSignedUrls(paths,60,{download:true})
+      if(urls.error || urls.data.some(f=>f.error)) throw Error()
+      return res.json({documents:urls.data.map(f=>f.signedUrl)})
     }
-    const now = new Date().toISOString()
-    const approved = decision === 'approve'
-    const { data, error } = await db.from('mentors').update({
-      ...(approved ? { status: 'published', published_at: now } : {}),
-      updated_at: now, review_requested_at: null,
-    }).eq('id', id).eq('status', 'draft').eq('updated_at', updatedAt)
-      .not('review_requested_at', 'is', null).neq('user_id', user.id).select('user_id').maybeSingle()
+    if (!actions.includes(decision) || (note!==null && (typeof note!=='string' || note.length>3000))) {
+      return res.status(400).json({ error:'Invalid decision.' })
+    }
+    const {data,error} = await db.rpc('hm_review',{application:id,revision:updatedAt,actor:user.id,decision,memo:note})
     if (error) throw error
-    if (!data) return res.status(409).json({ error: 'Application changed. Reload before reviewing.' })
-    const notification = await db.from('notifications').insert({
-      user_id: data.user_id, title: 'Mentor profile review',
-      message: approved ? 'Your mentor profile is now published.' : 'Please review your details and resubmit your mentor profile.',
-      link: approved ? '/mentor-dashboard' : '/become-a-mentor',
-    })
-    if (notification.error) console.warn('[REVIEW] notification failed')
-    return res.json({ saved: true })
+    if (!data) return res.status(409).json({error:'Invalid transition or application changed. Refresh and review again.'})
+    return res.json({saved:true})
   } catch {
-    return res.status(503).json({ error: 'Review service unavailable. Refresh to check the current application.' })
+    return res.status(503).json({error:'Review service unavailable. Refresh to verify before retrying.'})
   }
 }

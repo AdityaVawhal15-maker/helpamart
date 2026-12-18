@@ -66,7 +66,7 @@ export default function BookingFlow() {
   useEffect(() => {
     if (!slug) return
     supabase
-      .from('mentors')
+      .from('hm_mentors')
       .select('languages')
       .eq('slug', slug)
       .maybeSingle()

@@ -139,7 +139,7 @@ export default function Home() {
     async function fetchMentors() {
       try {
         const { data, error } = await supabase
-          .from('mentors')
+          .from('hm_mentors')
           .select('*')
           .eq('status', 'published')
           .order('published_at', { ascending: false })
@@ -173,6 +173,7 @@ export default function Home() {
             education: parseArr(row.education),
             companies: parseArr(row.companies),
             achievements: parseArr(row.achievements),
+            verificationState: row.verification_state, isVerified: row.is_verified === true,
             status: row.status || 'published',
             timezone: row.timezone || 'UTC',
             bufferMinutes: row.buffer_minutes ?? 15,
@@ -934,7 +935,7 @@ export default function Home() {
 
 function HomeMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
   const isDemo = Boolean(mentor.isDemo)
-  const isVerified = !isDemo && mentor.status === 'published'
+  const isVerified = !isDemo && mentor.isVerified === true
   const configuredPrice = formatConfiguredPrice(
     mentor.startingPriceCents,
     mentor.services?.[0]?.currency || 'INR',

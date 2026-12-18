@@ -7,9 +7,9 @@
  * Security via RLS policies and authenticated sessions.
  *
  * Tables:
- * - public.mentors (mentor profile, services, availability)
- * - public.bookings (session bookings)
- * - public.profiles (mentee info)
+ * - public.hm_mentors (mentor profile, services, availability)
+ * - public.hm_bookings (session bookings)
+ * - public.hm_profiles (mentee info)
  */
 
 import { supabase } from './supabase'
@@ -22,7 +22,7 @@ import type { MentorLanguageEntry } from '@/i18n/catalogue'
 export async function getMentorIdByUserId(userId: string): Promise<string | null> {
   try {
     const { data, error } = await supabase
-      .from('mentors')
+      .from('hm_mentors')
       .select('id')
       .eq('user_id', userId)
       .maybeSingle()
@@ -50,7 +50,7 @@ export async function getMentorStats(mentorId: string): Promise<{
     let realId = mentorId
     if (session?.user?.id) {
       const { data: m } = await supabase
-        .from('mentors')
+        .from('hm_mentors')
         .select('id')
         .eq('user_id', session.user.id)
         .maybeSingle()
@@ -60,7 +60,7 @@ export async function getMentorStats(mentorId: string): Promise<{
 
     // Upcoming sessions (confirmed only, not pending - future sessions)
     const { count: upcomingCount, error: upcomingError } = await supabase
-      .from('bookings')
+      .from('hm_bookings')
       .select('id', { count: 'exact', head: true })
       .eq('mentor_id', realId)
       .eq('status', 'confirmed')
@@ -70,7 +70,7 @@ export async function getMentorStats(mentorId: string): Promise<{
 
     // Completed sessions (only those with completed status and completed_at set)
     const { count: completedCount, error: completedError } = await supabase
-      .from('bookings')
+      .from('hm_bookings')
       .select('id', { count: 'exact', head: true })
       .eq('mentor_id', realId)
       .eq('status', 'completed')
@@ -80,7 +80,7 @@ export async function getMentorStats(mentorId: string): Promise<{
 
     // Profile views (unique count from profile_views table)
     const { data: mentorData, error: mentorError } = await supabase
-      .from('mentors')
+      .from('hm_mentors')
       .select('profile_view_count')
       .eq('id', realId)
       .maybeSingle()
@@ -121,7 +121,7 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
     let realId = mentorId
     if (session?.user?.id) {
       const { data: m } = await supabase
-        .from('mentors')
+        .from('hm_mentors')
         .select('id')
         .eq('user_id', session.user.id)
         .maybeSingle()
@@ -130,7 +130,7 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
     if (!realId || realId === 'undefined') return []
 
     const { data: bookings, error } = await supabase
-      .from('bookings')
+      .from('hm_bookings')
       .select(`
         id,
         mentor_id,
@@ -140,7 +140,7 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
         end_at,
         status,
         meet_link,
-        mentee:profiles(id, full_name)
+        mentee:hm_profiles(id, full_name)
       `)
       .eq('mentor_id', realId)
       .order('start_at', { ascending: false })
@@ -170,6 +170,8 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
 // ─────────────────────────────────────────────────────────────────
 
 export interface MentorProfile {
+  verificationState?: import('../types').Mentor['verificationState']
+  isVerified?: boolean
   id: string
   userId: string
   name: string
@@ -195,7 +197,7 @@ export interface MentorProfile {
 export async function getMentorProfile(mentorId: string): Promise<MentorProfile | null> {
   try {
     const { data: { session } } = await supabase.auth.getSession()
-    let query = supabase.from('mentors').select('*')
+    let query = supabase.from('hm_mentors').select('*')
     if (mentorId && session?.user?.id) {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId) {
@@ -222,6 +224,7 @@ export async function getMentorProfile(mentorId: string): Promise<MentorProfile 
       about: data.about,
       photoUrl: data.photo_url,
       slug: data.slug,
+      verificationState: data.verification_state, isVerified: data.is_verified === true,
       status: data.status,
       timezone: data.timezone,
       services: Array.isArray(data.services) ? data.services : [],
@@ -309,7 +312,7 @@ export async function getMentorProfileVisitors(
     let realId = mentorId
     if (session?.user?.id) {
       const { data: m } = await supabase
-        .from('mentors')
+        .from('hm_mentors')
         .select('id')
         .eq('user_id', session.user.id)
         .maybeSingle()
@@ -318,7 +321,7 @@ export async function getMentorProfileVisitors(
     if (!realId || realId === 'undefined') return []
 
     const { data, error } = await supabase
-      .from('profile_views')
+      .from('hm_profile_views')
       .select('id, visitor_id, visitor_name, visitor_avatar_url, viewed_at')
       .eq('mentor_id', realId)
       .order('viewed_at', { ascending: false })
@@ -412,7 +415,7 @@ export async function updateMentorProfile(
     }
 
     // Verify ownership: mentor.user_id must match authenticated user
-    let query = supabase.from('mentors').select('id, user_id')
+    let query = supabase.from('hm_mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
@@ -445,11 +448,11 @@ export async function updateMentorProfile(
     updateData.updated_at = new Date().toISOString()
 
     const { data, error } = await supabase
-      .from('mentors')
+      .from('hm_mentors')
       .update(updateData)
       .eq('id', existingMentor.id)
       .select('*')
-      .maybeSingle()
+      .single()
 
     if (error) throw error
     if (!data) return null
@@ -465,6 +468,7 @@ export async function updateMentorProfile(
       about: data.about,
       photoUrl: data.photo_url,
       slug: data.slug,
+      verificationState: data.verification_state, isVerified: data.is_verified === true,
       status: data.status,
       timezone: data.timezone,
       services: Array.isArray(data.services) ? data.services : [],
@@ -498,7 +502,7 @@ export interface MentorService {
 export async function getMentorServices(mentorId: string): Promise<MentorService[]> {
   try {
     const { data: { session } } = await supabase.auth.getSession()
-    let query = supabase.from('mentors').select('services')
+    let query = supabase.from('hm_mentors').select('services')
     if (mentorId && mentorId !== 'undefined' && session?.user?.id) {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId && mentorId !== 'undefined') {
@@ -532,7 +536,7 @@ export async function updateMentorServices(
     }
 
     // Verify ownership and resolve canonical mentor
-    let query = supabase.from('mentors').select('id, user_id')
+    let query = supabase.from('hm_mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
@@ -547,14 +551,14 @@ export async function updateMentorServices(
     }
 
     const { data, error } = await supabase
-      .from('mentors')
+      .from('hm_mentors')
       .update({
         services,
         updated_at: new Date().toISOString(),
       })
       .eq('id', existingMentor.id)
       .select('services')
-      .maybeSingle()
+      .single()
 
     if (error) throw error
     if (!data) return []
@@ -583,7 +587,7 @@ export async function getMentorAvailability(mentorId: string): Promise<{
 }> {
   try {
     const { data: { session } } = await supabase.auth.getSession()
-    let query = supabase.from('mentors').select('availability, timezone')
+    let query = supabase.from('hm_mentors').select('availability, timezone')
     if (mentorId && mentorId !== 'undefined' && session?.user?.id) {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else if (mentorId && mentorId !== 'undefined') {
@@ -621,7 +625,7 @@ export async function updateMentorAvailability(
     }
 
     // Verify ownership and resolve canonical mentor
-    let query = supabase.from('mentors').select('id, user_id')
+    let query = supabase.from('hm_mentors').select('id, user_id')
     if (mentorId && mentorId !== 'undefined') {
       query = query.eq('user_id', session.user.id).eq('id', mentorId)
     } else {
@@ -636,7 +640,7 @@ export async function updateMentorAvailability(
     }
 
     const { data, error } = await supabase
-      .from('mentors')
+      .from('hm_mentors')
       .update({
         availability: rules,
         timezone,
@@ -644,7 +648,7 @@ export async function updateMentorAvailability(
       })
       .eq('id', existingMentor.id)
       .select('availability, timezone')
-      .maybeSingle()
+      .single()
 
     if (error) throw error
     if (!data) return { rules: [], timezone: 'UTC' }

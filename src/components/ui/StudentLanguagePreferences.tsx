@@ -70,7 +70,7 @@ export function StudentLanguagePreferences() {
     setSaving(true)
     try {
       const { error } = await supabase
-        .from('profiles')
+        .from('hm_profiles')
         .update({
           student_lang_primary: prefs.primaryCode || null,
           student_lang_additional: prefs.additionalCodes,

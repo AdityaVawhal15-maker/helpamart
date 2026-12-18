@@ -93,7 +93,7 @@ export function LanguageSelector({
     setOpen(false)
     setSearch('')
     if (user) {
-      const { error } = await supabase.from('profiles').update({ ui_language: code }).eq('id', user.id).select('id').single()
+      const { error } = await supabase.from('hm_profiles').update({ ui_language: code }).eq('id', user.id).select('id').single()
       if (error) toast('Language changed on this device. Could not save your account preference.', 'error')
     }
   }

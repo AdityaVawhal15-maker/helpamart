@@ -55,6 +55,8 @@ export type Mentor = {
   achievements: string[]
   updatedAt?: string
   reviewRequestedAt?: string | null
+  verificationState?: 'draft' | 'submitted' | 'under_review' | 'changes_requested' | 'approved' | 'rejected' | 'suspended'
+  isVerified?: boolean
   status: 'draft' | 'published' | 'paused'
   timezone: string
   bufferMinutes: number

@@ -1,10 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl =
-  import.meta.env.VITE_SUPABASE_URL || 'https://hespppkftlslbcsizyur.supabase.co'
-const supabaseAnonKey =
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  'sb_publishable_8wuCVEEzGOAI3eRf6_8QQA_U6WjJICY'
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+const fixture = import.meta.env.DEV && supabaseUrl === 'http://127.0.0.1:5198' && supabaseAnonKey === 'local-fixture'
+if (!fixture && (supabaseUrl !== 'https://evprwbxuwrmevnutrfpj.supabase.co' || !supabaseAnonKey?.startsWith('sb_publishable_'))) {
+  throw Error('Invalid Helpamart database configuration')
+}
 
 export const supabase = createClient(supabaseUrl.trim(), supabaseKeyClean(supabaseAnonKey), {
   auth: {
@@ -102,8 +103,8 @@ export async function signInWithGoogle(nextPath = '/dashboard') {
     options: {
       redirectTo,
       queryParams: {
-        access_type: 'offline',
-        prompt: 'consent',
+        access_type: 'online',
+        prompt: 'select_account',
       },
     },
   })

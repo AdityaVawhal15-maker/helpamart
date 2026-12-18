@@ -201,6 +201,9 @@ export default function Login() {
                 <h1 className="text-display-md font-display text-ink mb-1.5">Welcome back.</h1>
                 <p className="text-secondary text-sm mb-7">Sign in to your Helpamart account.</p>
 
+                <div className="flex justify-between text-sm underline mb-4">
+                  <Link to="/password">Use password</Link><Link to="/recover">Forgot password?</Link>
+                </div>
                 {/* Google Sign In Button */}
                 <button
                   type="button"
