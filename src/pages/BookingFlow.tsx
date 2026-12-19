@@ -59,6 +59,7 @@ export default function BookingFlow() {
   const [isFirstSession, setIsFirstSession] = useState<boolean | null>(null)
   const [checkingPrice, setCheckingPrice] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [phone,setPhone]=useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [mentorLanguages, setMentorLanguages] = useState<string[]>([])
   const [sessionLanguage, setSessionLanguage] = useState<string>('English')
@@ -104,7 +105,7 @@ export default function BookingFlow() {
           return
         }
         if (!cancelled) setIsFirstSession(null)
-      } catch (err) {
+      } catch {
         if (!cancelled) setIsFirstSession(null)
       } finally {
         if (!cancelled) setCheckingPrice(false)
@@ -199,9 +200,10 @@ export default function BookingFlow() {
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
+          'X-Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          action: 'init-paid-booking',
+          action: 'init-paid-booking',phone,
           mentorSlug: slug,
           serviceId: service.id || service.title,
           startAt,
@@ -470,9 +472,13 @@ export default function BookingFlow() {
             </p>
           </div>
 
+          {isFirstSession===false && <label className="field-label mb-4">Payment phone number
+            <input className="field-input" type="tel" autoComplete="tel-national" maxLength={10} placeholder="10 digits" value={phone}
+              onChange={e=>setPhone(e.target.value.replace(/\D/g,''))}/>
+          </label>}
           <button
             onClick={confirmBooking}
-            disabled={step === 'processing' || submitting || checkingPrice || isFirstSession === null}
+            disabled={step === 'processing' || submitting || checkingPrice || isFirstSession === null || (!isFirstSession && phone.length!==10)}
             className="btn-ink w-full disabled:opacity-60"
           >
             {step === 'processing' ? (

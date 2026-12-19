@@ -1,3 +1,4 @@
+import Operations from './Operations'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
@@ -9,10 +10,10 @@ const transitions: Record<string,string[]> = {
 }
 type Application = { verification_state:string; id: string; updated_at: string; name: string; role: string; photo_url?: string; [key: string]: unknown }
 
-async function reviewRequest(body?: object,offset=0) {
+async function reviewRequest(body?: object,offset=0,state="submitted") {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw Error('Sign in with an administrator account.')
-  const response = await fetch('/api/admin-mentors?offset='+offset, {
+  const response = await fetch('/api/admin-mentors?offset='+offset+'&state='+state, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + data.session.access_token, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
@@ -29,6 +30,7 @@ export default function MentorReview() {
   const [busy, setBusy] = useState(false)
   const [notes,setNotes]=useState<Record<string,string>>({})
   const [docs,setDocs]=useState<Record<string,string[]>>({})
+  const [filter,changeFilter]=useState("submitted")
   const [offset,setOffset]=useState(0)
   const [revision,refresh]=useState(0)
   useEffect(() => {
@@ -36,12 +38,12 @@ export default function MentorReview() {
     setRows([])
     if (!loading) {
       setBusy(true)
-      reviewRequest(undefined,offset).then(data => { if (current) setRows(data.applications) })
+      reviewRequest(undefined,offset,filter).then(data => { if (current) setRows(data.applications) })
         .catch(error => { if (current) setMessage(error.message) })
         .finally(() => { if (current) setBusy(false) })
     }
     return () => { current = false }
-  }, [loading, user?.id,offset,revision])
+  }, [loading, user?.id,offset,revision,filter])
   async function decide(row: Application, decision: string) {
     setBusy(true)
     try {
@@ -60,11 +62,15 @@ export default function MentorReview() {
     } finally { setBusy(false) }
   }
   return <main className="mx-auto min-h-screen max-w-3xl px-6 py-32">
+    <Operations/>
     <Link to="/admin/meet" className="underline">Google Meet setup</Link>
     <h1 className="text-display-md font-display my-6">Mentor applications</h1>
-    <p role="status">{busy || loading ? 'Loading…' : message || (!rows.length && 'No applications awaiting review.')}</p>
+    <select className="field-input" aria-label="Application status" value={filter} onChange={e=>{changeFilter(e.target.value);setOffset(0);setDocs({});setMessage('')}}>
+      {['submitted','under_review','changes_requested','approved','rejected','suspended'].map(f=><option key={f} value={f}>{f.replaceAll('_',' ')}</option>)}
+    </select>
+    <p role="status">{busy || loading ? 'Loading…' : message || (!rows.length && 'No matching applications.')}</p>
     {rows.map(row => <article key={row.id} className="bg-white rounded-2xl p-6 my-6">
-      <h2 className="font-semibold">{row.name} · {row.role}</h2>
+      <p className="text-xs break-all">{row.id}</p><h2 className="font-semibold">{row.name} · {row.role}</h2>
       {row.photo_url?.startsWith(import.meta.env.VITE_SUPABASE_URL + '/storage/v1/object/public/avatars/') &&
         <img src={row.photo_url} alt="" className="h-20 w-20 rounded-full" />}
       <dl className="my-4 text-sm">{Object.entries(row).filter(([key]) => !['id','updated_at','photo_url','name','role'].includes(key)).map(([key,value]) =>

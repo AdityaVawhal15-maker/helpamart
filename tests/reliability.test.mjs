@@ -21,10 +21,10 @@ const { reserve, paidPrice } = await import('../api/_reservation.ts')
 const { POST } = await import('../api/cashfree-webhook.ts')
 const { resolveCentralMeetCredentials } = await import('../api/_googleMeet.ts')
 
-test('only server roles and explicit admins qualify, signed-out requests are denied', async () => {
+test('only protected Auth metadata qualifies, signed-out requests are denied', async () => {
   const user = { id:'alice', user_metadata:{role:'admin'}, app_metadata:{} }
   assert.equal(isAdmin(user,'alice2,bob'),false)
-  assert.ok(isAdmin(user,'bob, alice'))
+  assert.equal(isAdmin(user,'bob, alice'),false)
   assert.ok(isAdmin({...user,app_metadata:{role:'admin'}},''))
   let code
   assert.equal(await authorize({headers:{}},{setHeader(){},status(c){code=c;return this},json(){}},true),null)
@@ -106,6 +106,7 @@ function bookingDb(row, winner=true) {
         if (write) return {data:winner ? {id:row.id}:null}
         return {data:{...row}}
       },
+      // oxlint-disable-next-line unicorn/no-thenable -- mirrors PostgREST query builders in this fixture
       then(fn){ Object.assign(row,write);fn({error:null}) },
     }
     return q
@@ -242,4 +243,31 @@ test('server refuses other projects and refuses live payment credentials on prev
   process.env.CASHFREE_APP_ID='fixture'
   process.env.CASHFREE_SECRET_KEY='fixture'
   assert.throws(()=>paymentConfiguration())
+})
+
+test('minor units use decimal digits and reject non-currency inputs',async()=>{
+  const {minorUnits}=await import('../api/_cashfree.ts')
+  assert.equal(minorUnits('10.01'),1001)
+  assert.equal(minorUnits(99),9900)
+  assert.equal(minorUnits('12.1'),1210)
+  for(const value of ['1.999','1e4',Infinity,null,{},'-7']) assert.equal(minorUnits(value),null)
+})
+test('outbox retries known failures only and stops at five attempts',async()=>{
+  const {nextDelivery}=await import('../api/_operations.ts')
+  assert.equal(nextDelivery(2,true),'queued')
+  assert.equal(nextDelivery(5,true),'dead')
+  assert.equal(nextDelivery(1,false),'uncertain')
+})
+test('health refuses a mismatched server before performing any network requests',async t=>{
+  const {default:handler}=await import('../api/health.ts')
+  const network=t.mock.method(globalThis,'fetch',()=>{throw Error()})
+  const old=process.env.SUPABASE_URL
+  process.env.SUPABASE_URL='https://invalid.example'
+  try{
+    let status,body
+    await handler({method:'GET',query:{}},{setHeader(){},status(s){status=s;return this},json(value){body=value}})
+    assert.equal(status,503)
+    assert.equal(body.matched,false)
+    assert.equal(network.mock.callCount(),0)
+  } finally {process.env.SUPABASE_URL=old}
 })

@@ -32,6 +32,14 @@ export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaite
   if (exclude) query.neq('id',exclude)
   const {data,error} = await query
   if (error || data.length === 1000) throw Error('Availability unavailable')
+  if(process.env.HELPAMART_OPERATIONS==='enabled') {
+    const blocks=await db.from('hm_exceptions').select('starts_at,ends_at').eq('mentor_id',mentor.id)
+      .gt('ends_at',new Date(now).toISOString()).limit(1000)
+    if(blocks.error || blocks.data.length===1000) throw Error('Availability unavailable')
+    const slots=availableSlots({timezone:mentor.timezone,availability:mentor.availability,bufferMinutes:mentor.buffer_minutes,
+      advanceDays:mentor.advance_days,minNoticeHours:mentor.min_notice_hours,maxBookingsPerDay:mentor.max_bookings_per_day},service.durationMinutes,data,now)
+    return slots.filter(s=>!blocks.data.some(b=>Date.parse(s.start)<Date.parse(b.ends_at) && Date.parse(s.end)>Date.parse(b.starts_at)))
+  }
   return availableSlots({ timezone: mentor.timezone, availability: mentor.availability, bufferMinutes: mentor.buffer_minutes,
     advanceDays: mentor.advance_days, minNoticeHours: mentor.min_notice_hours, maxBookingsPerDay: mentor.max_bookings_per_day,
   }, service.durationMinutes, data, now)

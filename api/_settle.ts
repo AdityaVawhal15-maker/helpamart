@@ -1,3 +1,4 @@
+import { minorUnits } from './_cashfree.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cashfree, validOrderId, successfulPayment } from './_cashfree.js'
 import { sendUdaanEnrollmentNotification } from './_udaanEmail.js'
@@ -69,7 +70,9 @@ export function refundedCents(rows: unknown, order: string, payment: string) {
         row.refund_currency!=='INR' || !/^\d+(\.\d{1,2})?$/.test(String(row.refund_amount))) {
       throw Error('Refund mismatch')
     }
-    if(!seen.has(id)) total+=Math.round(Number(row.refund_amount)*100)
+    const cents=minorUnits(row.refund_amount)
+    if(!cents)throw Error('Invalid refund amount')
+    if(!seen.has(id))total+=cents
     seen.add(id)
   }
   return total

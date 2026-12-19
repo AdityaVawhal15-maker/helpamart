@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/MentorshipLanguageSelector'
 
 export default function MentorProfileEdit() {
-  const { user, mentor, loading: authLoading } = useAuth()
+  const { user, mentor, refresh, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const { toast } = useToast()
   const [saving, setSaving] = useState(false)
@@ -81,25 +81,31 @@ export default function MentorProfileEdit() {
     setSaving(true)
     try {
       if (!mentor) throw new Error('Not authenticated')
-      await updateMentorProfile(mentor.id, {
+      if([form.linkedinUrl,form.websiteUrl].some(u=>u && (!URL.canParse(u) || new URL(u).protocol!=='https:' || u.length>500))) {
+        toast('Use valid HTTPS links.', 'error')
+        return
+      }
+      const result=await updateMentorProfile(mentor.id, {
         name: form.fullName,
         role: form.roleTitle,
         company: form.company,
         location: form.location,
         intro: form.intro,
         about: form.about,
-        linkedinUrl: form.linkedinUrl || undefined,
-        websiteUrl: form.websiteUrl || undefined,
+        linkedinUrl: form.linkedinUrl || null,
+        websiteUrl: form.websiteUrl || null,
         photoUrl: form.photoUrl || undefined,
         yearsExperience: form.yearsExperience,
         categories: form.categories,
         languages: mentorLangEntriesToStringArray(form.languageEntries),
         languageDetails: form.languageEntries,
       })
-      toast('Profile updated!', 'success')
+      if(!result) throw Error()
+      await refresh()
+      toast(result.verificationState==='submitted'?'Saved for fresh verification. Your profile is hidden until approved.':'Profile updated!', 'success')
     } catch (e: unknown) {
       console.error('Failed to update profile:', e)
-      toast((e as Error).message || 'Could not save profile.', 'error')
+      toast('Could not save. Check review status and retry.', 'error')
     } finally {
       setSaving(false)
     }
@@ -113,6 +119,8 @@ export default function MentorProfileEdit() {
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
           <h1 className="text-display-md font-display text-navy mb-8">Edit Profile</h1>
 
+          {import.meta.env.VITE_OPERATIONS==='enabled' && mentor.status==='published' &&
+            <p className="mb-4">Changing professional details will hide your profile during verification.</p>}
           {profileLoading ? (
             <div className="bg-white rounded-2xl border border-grey-soft p-6">
               <div className="space-y-4">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-12 rounded-xl" />)}</div>

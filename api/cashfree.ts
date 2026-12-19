@@ -1,3 +1,4 @@
+import { minorUnits } from './_cashfree.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
 import { cashfree, validOrderId, paymentConfiguration, RejectedOrder } from './_cashfree.js'
@@ -31,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const id = row.cashfree_order_id
       if (!validOrderId(id)) throw Error()
       const order = await cashfree('/orders/' + id)
-      if (order.order_id !== id || order.order_currency !== row.currency || Number(order.order_amount) * 100 !== row.price_cents) throw Error()
+      if (order.order_id !== id || order.order_currency !== row.currency || minorUnits(order.order_amount) !== row.price_cents) throw Error()
       if (row.payment_status === 'completed' || order.order_status === 'PAID') return res.json({ resume: true, order_id: id })
       if (['EXPIRED','TERMINATED'].includes(order.order_status)) {
         const release = await db.from('hm_bookings').update({ status: 'cancelled', payment_status: 'failed' })
@@ -43,10 +44,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ booking_id: row.id, order_id: id, payment_session_id: order.payment_session_id, cashfree_environment: env })
     }
     if (body.action !== 'init-paid-booking') return res.status(404).end()
+    const phone=String(user.phone || body.phone || '').replace(/^\+91/,'')
+    const key=req.headers['x-idempotency-key']
+    if(!/^[0-9]{10}$/.test(phone) || typeof key!=='string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key))
+      return res.status(400).json({error:'Enter your 10-digit phone number before payment.'})
     const result = await resolveCentralMeetCredentials(db, { requestId })
     if (!result.ok) return res.status(503).json({ error: result.userMessage, requestId })
     await getGoogleAccessToken(result.credentials, db, { requestId })
-    const saved = await reserve(db, user.id, body, true)
+    const saved = await reserve(db, user.id, body, true,key)
     if (!saved.orderId) return res.status(409).json(saved)
     const app = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
     pendingId = saved.id
@@ -54,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const order = await cashfree('/orders', {
       order_id: id, order_amount: paidPrice / 100, order_currency: 'INR',
       customer_details: { customer_id: user.id, customer_email: saved.student.email,
-        customer_name: saved.student.full_name || 'Student', customer_phone: user.phone?.slice(-10) || '9999999999' },
+        customer_name: saved.student.full_name || 'Student', customer_phone: phone },
       order_meta: { return_url: app + '/booking-payment-result?order_id=' + id, notify_url: app + '/api/cashfree-webhook' },
     })
     if (order.order_id !== id || !order.payment_session_id) throw Error()

@@ -1,0 +1,35 @@
+import type {VercelRequest,VercelResponse} from '@vercel/node'
+import {timingSafeEqual} from 'node:crypto'
+import {serverDb} from './_auth.js'
+import {processJobs} from './_operations.js'
+
+export default async function handler(req:VercelRequest,res:VercelResponse) {
+  res.setHeader('Cache-Control','no-store')
+  const requestId=crypto.randomUUID()
+  const url='https://evprwbxuwrmevnutrfpj.supabase.co'
+  const matched=process.env.SUPABASE_URL===url && process.env.VITE_SUPABASE_URL===url
+  const operations=process.env.HELPAMART_OPERATIONS==='enabled'
+  const summary={requestId,project:matched?'evprwbxuwrmevnutrfpj':null,matched,operations,publicSchema:false,serverSchema:false}
+  if(req.method!=='GET') return res.status(405).end()
+  try{
+    if(!matched || !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_')) throw Error()
+    if(req.query.worker==='1'){
+      const secret=process.env.CRON_SECRET
+      const expected=Buffer.from('Bearer '+secret)
+      const received=Buffer.from(req.headers.authorization || '')
+      if(!operations || !secret || secret.length<32 || received.length!==expected.length || !timingSafeEqual(expected,received)) return res.status(403).end()
+      return res.json(await processJobs(serverDb()))
+    }
+    const publicCheck=await fetch(url+'/rest/v1/hm_mentors?select=id,verification_state,language_details&limit=0',{
+      headers:{apikey:process.env.VITE_SUPABASE_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(5000)})
+    const rows:unknown=await publicCheck.json()
+    summary.publicSchema=publicCheck.ok && Array.isArray(rows) && rows.length===0
+    const result=await serverDb().rpc(operations?'hm_operations_ready':'helpamart_release_ready')
+    summary.serverSchema=!result.error && result.data===true
+    if(!summary.publicSchema || !summary.serverSchema) throw Error()
+    return res.json(summary)
+  } catch {
+    console.warn('[HEALTH]',{requestId,matched,operations})
+    return res.status(503).json(summary)
+  }
+}

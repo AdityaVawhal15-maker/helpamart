@@ -135,7 +135,7 @@ export default function Bookings() {
       if (error) throw new Error(error.message)
       setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'cancelled' } : b))
       toast('Booking cancelled.', 'success')
-    } catch (e: unknown) {
+    } catch {
       toast('Could not cancel. Reload to check the current status.', 'error')
     }
   }

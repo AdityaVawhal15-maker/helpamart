@@ -293,6 +293,8 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     if (releaseError) console.error('[FINALIZE] claim recovery required', { requestId })
     throw failure
   }
+  // When transactional messaging is enabled the confirmation trigger has already queued both participants.
+  if(process.env.HELPAMART_OPERATIONS==='enabled') return result(meetUrl)
   try {
     const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', userId).maybeSingle()
     const menteeName = student?.full_name || 'Student'
@@ -365,7 +367,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
       const { error } = await db.from('hm_notifications').insert(notifications)
       if (error) throw error
       console.log('[FINALIZE] Notifications created with Meet URL')
-    } catch (notifErr: any) {
+    } catch {
       console.warn('[FINALIZE] Notification creation failed', { requestId })
     }
   } catch {

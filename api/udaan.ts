@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto'
 /**
  * HELPAMART — POST /api/udaan
  *
@@ -83,7 +84,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Please select a mentorship journey.' })
       }
 
+      if(typeof phone!=='string' || !/^(?:91)?[0-9]{10}$/.test(phone.replace(/\D/g,'')))
+        return res.status(400).json({error:'A valid phone number is required for payment.'})
       paymentConfiguration()
+      if(process.env.HELPAMART_OPERATIONS==='enabled') {
+        const secret=process.env.ADMIN_SECRET
+        if(!secret) throw Error()
+        const bucket='udaan:'+createHmac('sha256',secret).update(email.trim().toLowerCase()).digest('hex')
+        const limit=await adminSupabase().rpc('hm_take_request',{bucket,ceiling:4})
+        if(limit.error) throw limit.error
+        if(!limit.data) return res.status(429).json({error:'Please wait before retrying.'})
+      }
       const trimmedName = fullName.trim().slice(0, 100)
       const trimmedEmail = email.trim().toLowerCase().slice(0, 120)
       const trimmedPhone = phone ? phone.trim().slice(0, 20) : null
@@ -143,9 +154,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // Create Cashfree Order
       const appUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
-      const sanitizedPhone = trimmedPhone && trimmedPhone.replace(/\D/g, '').length >= 10
-        ? trimmedPhone.replace(/\D/g, '').slice(-10)
-        : '9999999999'
+      const sanitizedPhone = phone.replace(/\D/g, '').slice(-10)
 
       const orderBody = {
         order_id: orderId,
@@ -184,7 +193,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         amount: UDAAN_PRICE_RUPEES,
         currency: UDAAN_CURRENCY,
       })
-    } catch (err: any) {
+    } catch {
       return res.status(500).json({ error: 'Failed to start payment. Please retry.' })
     }
   }

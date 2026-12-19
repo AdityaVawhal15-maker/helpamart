@@ -61,7 +61,7 @@ const SEARCH_SUGGESTIONS = [
 type Props = { transparent?: boolean }
 
 export default function Navbar({ transparent = false }: Props) {
-  const { user, mentor, logout } = useAuth()
+  const { user, mentor, logout, administrator } = useAuth()
   const { t } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -433,6 +433,7 @@ export default function Navbar({ transparent = false }: Props) {
                         </p>
                         <p className="text-sm font-semibold text-ink truncate">{user.name}</p>
                       </div>
+                      {administrator && <UserMenuLink to="/admin" label="Admin Dashboard" onClick={() => setUserMenuOpen(false)} />}
                       <UserMenuLink
                         to="/dashboard"
                         label={t('nav.myDashboard') || 'My Dashboard'}
@@ -690,6 +691,7 @@ export default function Navbar({ transparent = false }: Props) {
                 >
                   {user.name || 'My Dashboard'}
                 </Link>
+                {administrator && <Link to="/admin" onClick={()=>setMobileOpen(false)} className="btn-outline w-full">Admin Dashboard</Link>}
                 {mentor && (
                   <Link
                     to="/mentor-dashboard"

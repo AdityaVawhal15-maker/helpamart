@@ -25,11 +25,12 @@ const server = await createServer({server:{host:'127.0.0.1',port:5198,strictPort
       const one = req.headers.accept?.includes('vnd.pgrst.object')
       const rows = data => send(one ? data : data ? [data] : [])
       if (pathname === '/auth/v1/otp') {
-        draft=undefined
+        if(JSON.parse(raw).create_user) draft=undefined
         return send({})
       }
       if (pathname === '/auth/v1/verify') return send({user, token_type:'bearer', expires_in:3600,
         access_token: 'local-fixture',refresh_token:'local-fixture'})
+      if (pathname === '/auth/v1/recover') return send({})
       if (pathname === '/auth/v1/user') return send(user)
       if (pathname === '/rest/v1/rpc/record_mentor_profile_view') return send([{success:true}])
       if (pathname === '/rest/v1/rpc/my_helpamart_profile') return rows(profile)

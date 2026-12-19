@@ -1,3 +1,4 @@
+import TimeOff from './TimeOff'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -125,6 +126,7 @@ export default function MentorAvailability() {
               {saving ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : 'Save Availability'}
             </button>
           </div>
+          {mentor && import.meta.env.VITE_OPERATIONS==='enabled' && <TimeOff mentor={mentor.id}/>}
         </motion.div>
       </div>
     </div>

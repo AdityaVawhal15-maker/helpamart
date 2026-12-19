@@ -262,6 +262,8 @@ export async function getMentorProfile(mentorId: string): Promise<MentorProfile 
 
 export async function recordProfileView(mentorSlug: string): Promise<boolean> {
   try {
+    const session=await supabase.auth.getSession()
+    if(!session.data.session)return false
     const { data, error } = await supabase.rpc('record_mentor_profile_view', {
       p_mentor_slug: mentorSlug,
     })
@@ -402,8 +404,8 @@ export async function updateMentorProfile(
     timezone: string
     categories: string[]
     yearsExperience: number
-    linkedinUrl: string
-    websiteUrl: string
+    linkedinUrl: string | null
+    websiteUrl: string | null
     languages: string[]
     languageDetails: MentorLanguageEntry[]
   }>

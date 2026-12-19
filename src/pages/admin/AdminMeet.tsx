@@ -5,6 +5,8 @@ import { motion } from 'framer-motion'
 import { CheckCircle2, AlertCircle, Video, ShieldCheck, RefreshCw } from 'lucide-react'
 
 type StatusResponse = {
+  authorizedAt?:string
+  lastMeeting?:string
   configured: boolean
   scopeVerified?: boolean
   reason?: string
@@ -70,6 +72,8 @@ export default function AdminMeet() {
         transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
         className="max-w-lg w-full bg-white rounded-3xl shadow-soft p-8 text-center border border-grey-soft relative overflow-hidden"
       >
+        <p className="text-sm mb-4">Last authorization {status?.authorizedAt?new Date(status.authorizedAt).toLocaleString():'unavailable'}<br/>
+          Last confirmed meeting {status?.lastMeeting?new Date(status.lastMeeting).toLocaleString():'unavailable'}</p>
         <div className="w-16 h-16 rounded-2xl bg-gold/10 flex items-center justify-center mx-auto mb-6">
           <Video className="h-8 w-8 text-gold" />
         </div>

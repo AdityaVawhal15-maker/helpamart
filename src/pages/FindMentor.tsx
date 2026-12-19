@@ -52,6 +52,8 @@ function formatConfiguredPrice(priceCents: number | null | undefined, currency =
 
 export default function FindMentor() {
   const [params, setParams] = useSearchParams()
+  const [offset,setOffset]=useState(0)
+  const [hasMore,setHasMore]=useState(false)
   const [liveMentors, setLiveMentors] = useState<Mentor[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
@@ -91,7 +93,7 @@ export default function FindMentor() {
           .from('hm_mentors')
           .select('*')
           .eq('status', 'published')
-          .order('updated_at', { ascending: false })
+           .order('published_at', { ascending: false }).order('id').range(offset,offset+59)
 
         if (cancelled) return
 
@@ -146,7 +148,8 @@ export default function FindMentor() {
           }
         })
 
-        setLiveMentors(mapped)
+        setHasMore(mapped.length===60)
+        setLiveMentors(old=>offset?[...old,...mapped.filter(item=>!old.some(x=>x.id===item.id))]:mapped)
       } catch (err: any) {
         if (cancelled) return
         console.error('[FindMentor] Unexpected error:', err)
@@ -161,7 +164,7 @@ export default function FindMentor() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [offset])
 
   const usingDemoProfiles = !loading && (liveMentors.length === 0 || previewDemo)
   const sourceMentors = usingDemoProfiles ? DEMO_MENTORS : liveMentors
@@ -518,6 +521,7 @@ export default function FindMentor() {
             ))}
           </motion.div>
         )}
+        {hasMore && !loading && !fetchError && <button className="btn-outline mt-6" onClick={()=>setOffset(n=>n+60)}>Load more mentors</button>}
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

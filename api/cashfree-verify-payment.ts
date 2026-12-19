@@ -1,3 +1,4 @@
+import { minorUnits } from './_cashfree.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
 import { cashfree, validOrderId } from './_cashfree.js'
@@ -18,7 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (booking.status === 'pending' && booking.payment_status !== 'completed') {
       const order = await cashfree('/orders/' + orderId)
       if (order.order_id !== orderId || order.order_currency !== booking.currency ||
-          Math.round(Number(order.order_amount) * 100) !== booking.price_cents) throw Error()
+          minorUnits(order.order_amount) !== booking.price_cents) throw Error()
       if (['EXPIRED','TERMINATED'].includes(order.order_status)) {
         const release = await auth.db.from('hm_bookings').update({ status:'cancelled', payment_status:'failed' })
           .eq('id', booking.id).eq('status','pending').eq('payment_status',booking.payment_status).select('id').single()

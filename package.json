@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "node scripts/check-release.mjs && tsc -b && vite build",
     "test:db": "bash scripts/test-db.sh",
+    "lint": "oxlint src api scripts tests --deny-warnings",
+    "test:browser": "node tests/onboarding.e2e.mjs",
     "check:api": "tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --strict api/*.ts",
     "check:release": "node scripts/check-release.mjs --production",
     "check:secrets": "python3 scripts/scan-secrets.py",
@@ -33,6 +35,8 @@
     "@types/react-image-crop": "^8.1.6",
     "@vercel/node": "^20.0.0",
     "@vitejs/plugin-react": "^5.0.2",
+    "oxlint": "1.98.0",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4.1.13",
     "typescript": "~5.9.2",
     "vite": "^7.1.5"

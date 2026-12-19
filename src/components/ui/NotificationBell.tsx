@@ -179,7 +179,9 @@ export function NotificationBell() {
                       onClick={() => {
                         if (!notif.read) markAsRead(notif.id)
                         if (notif.link?.startsWith('https://meet.google.com/')) {
-                          window.open(notif.link, '_blank')
+                          window.open(notif.link, '_blank','noopener,noreferrer')
+                        } else if (notif.link && /^\/(admin|mentor-dashboard|dashboard|become-a-mentor)(\/|$)/.test(notif.link)) {
+                          window.location.assign(notif.link)
                         }
                       }}
                     >

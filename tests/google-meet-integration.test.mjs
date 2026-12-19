@@ -599,7 +599,7 @@ import { isAdmin } from '../api/_auth.ts'
 test('admin authority excludes profile fields and user metadata', () => {
   const user = { id: 'student', user_metadata: { role: 'admin' }, app_metadata: {} }
   assert.equal(isAdmin(user, 'other'), false)
-  assert.equal(isAdmin(user, 'student'), true)
+  assert.equal(isAdmin(user, 'student'), false)
   assert.equal(isAdmin({ ...user, app_metadata: { role: 'admin' } }, ''), true)
 })
 

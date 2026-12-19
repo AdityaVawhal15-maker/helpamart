@@ -15,6 +15,8 @@ import type { Mentor, User } from '@/types'
 export type AuthContextValue = {
   user: User | null
   mentor: Mentor | null
+  /** True only when the signed session's app metadata grants an administrator role. */
+  administrator: boolean
   calendar: { configured: boolean; status: string; email: string | null } | null
   loading: boolean
   refresh: () => Promise<void>
@@ -106,6 +108,7 @@ function buildUserFromAuth(sbUser: SupabaseUser, storedProfile?: Partial<User> |
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [mentor, setMentor] = useState<Mentor | null>(null)
+  const [administrator, setAdministrator] = useState(false)
   const [calendar, setCalendar] = useState<AuthContextValue['calendar']>(null)
   const [loading, setLoading] = useState(true)
 
@@ -223,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       currentUserIdRef.current = null
       setUser(null)
       setMentor(null)
+      setAdministrator(false)
       setCalendar(null)
       return
     }
@@ -230,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const task = (async () => {
       try {
         await loadUserAndProfile(sbUser)
-      } catch (err) {
+      } catch {
       }
     })()
 
@@ -255,10 +259,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         currentUserIdRef.current = null
         setUser(null)
         setMentor(null)
+        setAdministrator(false)
         setCalendar(null)
         setLoading(false)
         return
       }
+      setAdministrator(account.app_metadata?.role === 'admin' || account.app_metadata?.role === 'super_admin')
       if (currentUserIdRef.current !== account.id) {
         setLoading(true)
         setUser(null)
@@ -289,13 +295,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         data: { session },
       } = await supabase.auth.getSession()
       if (session?.user) {
+        setAdministrator(['admin','super_admin'].includes(session.user.app_metadata?.role))
         await loadUserAndProfile(session.user, true)
       } else {
         setUser(null)
         setMentor(null)
+        setAdministrator(false)
         setCalendar(null)
       }
-    } catch (e) {
+    } catch {
     }
   }
 
@@ -459,6 +467,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       currentUserIdRef.current = null
       setUser(null)
       setMentor(null)
+      setAdministrator(false)
       setCalendar(null)
       setLoading(false)
     }
@@ -468,6 +477,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       mentor,
+      administrator,
       calendar,
       loading,
       refresh,
@@ -476,7 +486,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateUserProfile,
       saveMentorProfile,
     }),
-    [user, mentor, calendar, loading],
+    [user, mentor, administrator, calendar, loading],
   )
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>

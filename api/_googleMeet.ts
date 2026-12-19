@@ -362,7 +362,7 @@ async function markConnectionDisconnected(db: MeetDbClient | undefined, creds: C
         updated_at: new Date().toISOString(),
       })
     console.warn(`${prefix}${reqTag} Marked central google_service_connections row as disconnected`)
-  } catch (err: any) {
+  } catch {
     console.error(`${prefix}${reqTag} Failed to mark connection disconnected`)
   }
 }
@@ -375,7 +375,7 @@ async function clearCachedAccessToken(db: MeetDbClient | undefined, creds: Centr
         expiry: null,
         updated_at: new Date().toISOString(),
       })
-  } catch (err: any) {
+  } catch {
     console.warn(`${prefix}${reqTag} Non-fatal failure clearing cached access_token`)
   }
 }
@@ -416,7 +416,7 @@ export async function getGoogleAccessToken(
         },
         timeoutMs,
       )
-    } catch (netErr: any) {
+    } catch {
       lastNetworkError = 'Network request failed'
       console.warn(`${prefix}${reqTag} OAuth token refresh attempt ${attempt + 1} failed: ${lastNetworkError}`)
       if (attempt < retryDelays.length) {
@@ -495,7 +495,7 @@ export async function getGoogleAccessToken(
             updatePayload.refresh_token = tokenData.refresh_token
           }
           await updateGrant(db, creds, updatePayload)
-        } catch (saveErr: any) {
+        } catch {
           console.warn(`${prefix}${reqTag} Non-fatal error caching refreshed token`)
         }
       }
@@ -602,7 +602,7 @@ async function callMeetSpacesApi(
         },
         timeoutMs,
       )
-    } catch (netErr: any) {
+    } catch {
       const msg = 'Network timeout'
       console.warn(`${prefix}${reqTag} Meet spaces.create attempt ${attempt + 1} network error: ${msg}`)
       // A lost response can mean the space was created. Never blindly replay this POST.

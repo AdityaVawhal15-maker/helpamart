@@ -8,10 +8,15 @@ try {
     const page=await browser.newPage({viewport:{width,height:900}})
     page.setDefaultTimeout(8000)
     const writes=[]
+    let fail=true
     await page.route('**/*', async route=>{
       const request=route.request()
       if(new URL(request.url()).origin!==base) return route.abort()
       if(request.url().includes('/rest/v1/hm_mentors') && ['POST','PATCH'].includes(request.method())) writes.push(request.postDataJSON())
+      if(request.url().includes('/rest/v1/hm_mentors') && request.method()==='POST' && fail){
+        fail=false
+        return route.fulfill({status:503,json:{message:'Fixture unavailable'}})
+      }
       return route.continue()
     })
     const click=name=>page.getByRole('button',{name,exact:true}).click()
@@ -25,6 +30,9 @@ try {
     await page.waitForURL('**/become-a-mentor')
     const role=page.getByPlaceholder(/Product Designer/)
     await role.fill('Example reviewer '+width)
+    await click('Save & Continue')
+    await page.getByText(/Your draft is still here/).first().waitFor()
+    assert.equal(await role.inputValue(),'Example reviewer '+width)
     await click('Save & Continue')
     const intro=page.getByPlaceholder(/One clear sentence/)
     await intro.waitFor()
@@ -49,5 +57,19 @@ try {
     assert.ok((await page.locator('body').boundingBox()).width<=width)
     console.log(width, 'protected redirect, fixture signup and OTP, reload, five steps, language and submission passed')
     await page.close()
+    const login=await browser.newPage({viewport:{width,height:900}})
+    login.setDefaultTimeout(10000)
+    await login.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
+    await login.goto(base+'/recover')
+    await login.getByRole('textbox').fill('fixture@example.invalid')
+    await login.getByRole('button',{name:'Send recovery link'}).click()
+    await login.getByText(/check your inbox/).waitFor()
+    await login.goto(base+'/login?next=/become-a-mentor')
+    await login.getByPlaceholder('name@example.com').fill('fixture@example.invalid')
+    await login.getByRole('button',{name:'Send verification code'}).click()
+    for(let d=1;d<=6;d++)await login.getByLabel('Verification code digit '+d).fill(String(d))
+    await login.getByText(/Your application is submitted/).waitFor()
+    await login.close()
+    console.log(width,'fixture recovery request and fresh login submission status passed')
   }
 } finally {await browser.close()}

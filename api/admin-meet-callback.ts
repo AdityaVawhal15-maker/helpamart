@@ -40,6 +40,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { error } = await serverDb().from('hm_google_service_connections').upsert({
       key: 'helpamart_meet', provider: 'google', account_email: organizer,
       refresh_token: tokens.refresh_token, status: 'connected', access_token: null,
+      ...(process.env.HELPAMART_OPERATIONS==='enabled'?{authorized_at:new Date().toISOString()}:{}),
       expiry: null, updated_at: new Date().toISOString(),
     }, { onConflict: 'key' })
     if (error) throw Error()

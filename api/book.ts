@@ -60,6 +60,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error) {
     const code = error instanceof GoogleMeetError ? error.code : 'BOOKING_UNAVAILABLE'
     console.error('[BOOK]', { requestId, code })
-    return res.status(503).json({ requestId, code, error: 'Session unavailable. Check My Bookings before retrying.' })
+    return res.status(503).json({ requestId, code, error: code==='TOKEN_REVOKED_OR_EXPIRED' ? 'The organizer must reconnect Google Meet. Check your bookings before retrying.' : 'Session unavailable. Check My Bookings before retrying.' })
   }
 }

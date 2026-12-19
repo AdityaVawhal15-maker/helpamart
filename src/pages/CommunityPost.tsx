@@ -1,3 +1,4 @@
+import {supabase} from '@/lib/supabase'
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -100,6 +101,15 @@ export default function CommunityPostPage() {
     } finally {
       setReplying(false)
     }
+  }
+
+  async function report(){
+    if(!user || !post)return
+    const reason=window.prompt('What should the moderator review?')?.trim()
+    if(!reason)return
+    const {error}=await supabase.from('hm_moderation').insert({post_id:post.id,reporter:user.id,reason:reason.slice(0,500)})
+    if(error) toast('Could not send the report. Please retry.','error')
+    else toast('Report sent to moderators.','success')
   }
 
   async function toggleLike() {
@@ -251,6 +261,7 @@ export default function CommunityPostPage() {
 
               {/* Reaction row */}
               <div className="flex items-center gap-4 mt-8 pt-5 border-t border-grey-soft">
+                {user && import.meta.env.VITE_OPERATIONS==='enabled' && <button className="text-sm underline" onClick={report}>Report</button>}
                 <button
                   onClick={toggleLike}
                   disabled={liking}

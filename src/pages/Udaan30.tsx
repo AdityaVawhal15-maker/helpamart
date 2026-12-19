@@ -261,7 +261,7 @@ export default function Udaan30() {
           action: 'init-order',
           fullName: fullName.trim(),
           email: email.trim().toLowerCase(),
-          phone: phone.trim() || undefined,
+          phone: phone.trim(),
           journey: selectedJourney,
           customGoal: selectedJourney === 'Personal Goal Roadmap' ? customGoal.trim() : undefined,
           experienceLevel,
@@ -674,7 +674,7 @@ export default function Udaan30() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                   <label htmlFor="udaan-phone" className="field-label">
-                    Phone / WhatsApp <span className="font-normal text-secondary">(optional)</span>
+                    Phone / WhatsApp (required for payment)
                   </label>
                   <input
                     id="udaan-phone"

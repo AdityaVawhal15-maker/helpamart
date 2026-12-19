@@ -75,6 +75,8 @@ const en = {
   booking: {
     confirmTitle:  'Confirm your session',
     confirmSub:    'Review the details below before booking.',
+    title:         'Confirm your session',
+    subtitle:      'Review the details below before booking.',
     session:       'Session',
     dateTime:      'Date & Time',
     total:         'Total',

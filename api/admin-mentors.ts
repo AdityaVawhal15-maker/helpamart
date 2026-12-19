@@ -1,3 +1,4 @@
+import {dashboard} from './_dashboard.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
 
@@ -8,12 +9,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!auth) return
   const { db, user } = auth
   try {
+    if(req.query?.view) return await dashboard(db,user.id,req,res)
     if (req.method === 'GET') {
       const offset = Number(req.query?.offset || 0)
       if (!Number.isSafeInteger(offset) || offset < 0) return res.status(400).end()
+      const state=String(req.query?.state || 'submitted')
+      if(!['submitted','under_review','approved','changes_requested','rejected','suspended'].includes(state)) return res.status(400).end()
       const { data, error } = await db.from('hm_mentors')
-        .select('id,name,role,company,location,intro,about,skills,categories,education,years_experience,language_details,services,availability,timezone,review_requested_at,updated_at,photo_url,verification_state,history:hm_review_history(actor_id,action,note,previous_state,next_state,created_at)')
-        .neq('verification_state','draft').neq('user_id', user.id)
+        .select('id,name,role,company,location,intro,about,skills,categories,education,companies,linkedin_url,website_url,years_experience,language_details,services,availability,timezone,review_requested_at,updated_at,photo_url,verification_state,history:hm_review_history(actor_id,action,note,previous_state,next_state,created_at)')
+        .eq('verification_state',state).neq('user_id', user.id)
         .order('review_requested_at',{nullsFirst:false}).order('id').range(offset,offset+24)
       if (error) throw error
       return res.json({ applications: data })

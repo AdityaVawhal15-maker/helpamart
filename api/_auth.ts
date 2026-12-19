@@ -7,11 +7,15 @@ export function serverDb() {
   if (url !== 'https://evprwbxuwrmevnutrfpj.supabase.co' || !key ||
     (process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_URL !== url) ||
     key.startsWith('sb_publishable_')) throw Error('Database unavailable')
+  if(key.startsWith('eyJ')){
+    const credentials=JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString())
+    if(credentials.ref!=='evprwbxuwrmevnutrfpj' || credentials.role!=='service_role') throw Error('Database unavailable')
+  }
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
 }
 
-export function isAdmin(user: Pick<User, 'id' | 'app_metadata'>, ids = process.env.ADMIN_USER_IDS) {
-  return !!user.id && (['admin','super_admin'].includes(user.app_metadata?.role) || !!ids?.split(',').some(id => id.trim() === user.id))
+export function isAdmin(user: Pick<User, 'id' | 'app_metadata'>) {
+  return !!user.id && ['admin','super_admin'].includes(user.app_metadata?.role)
 }
 
 export async function authorize(req: VercelRequest, res: VercelResponse, admin = false) {
@@ -22,7 +26,18 @@ export async function authorize(req: VercelRequest, res: VercelResponse, admin =
       const db = serverDb()
       const { data, error } = await db.auth.getUser(token)
       if (!error && data.user?.id) {
-        if (!admin || (isAdmin(data.user) && hasMfa(token, data.user))) return { db, user: data.user }
+        if (!admin || (isAdmin(data.user) && hasMfa(token, data.user))) {
+          if (!data.user.email_confirmed_at || (data.user.banned_until && Date.parse(data.user.banned_until)>Date.now())) {
+            res.status(403).json({error:'A verified active account is required.'})
+            return null
+          }
+          if (process.env.HELPAMART_OPERATIONS==='enabled') {
+            const limit=await db.rpc('hm_take_request',{bucket:(admin?'admin:':'account:')+data.user.id,ceiling:60})
+            if(limit.error) throw limit.error
+            if(!limit.data){res.status(429).json({error:'Too many requests. Retry in one minute.'});return null}
+          }
+          return { db, user: data.user }
+        }
         res.status(403).json({ error: 'Administrator access with MFA required.' })
         return null
       }

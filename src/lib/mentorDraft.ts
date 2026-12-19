@@ -4,7 +4,7 @@ import type { Mentor } from '../types'
 export function draftColumns(changes: Partial<Mentor>, now: string) {
   const keys = [
     'name', 'role', 'company', 'location', 'intro', 'about', 'photoUrl', 'languages',
-    'languageDetails', 'yearsExperience', 'education', 'companies', 'timezone',
+    'languageDetails', 'linkedinUrl', 'websiteUrl', 'yearsExperience', 'education', 'companies', 'timezone',
     'categories', 'skills', 'availability', 'services', 'startingPriceCents', 'availabilityPreview',
   ] as const
   const payload: Record<string, unknown> = { updated_at: now }

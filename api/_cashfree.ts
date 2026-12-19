@@ -17,12 +17,18 @@ type Payment = {
   payment_currency?: string; payment_amount?: number | string
 }
 
+export function minorUnits(value:unknown) {
+  if(!['string','number'].includes(typeof value) || !/^\d{1,12}(\.\d{1,2})?$/.test(String(value))) return null
+  const [whole,part='']=String(value).split('.')
+  return Number(whole+part.padEnd(2,'0'))
+}
+
 export function matchesPayment(payment: Payment, orderId: string, amount: number, currency: string) {
   const raw = payment.payment_amount
   return validOrderId(orderId) && payment.order_id === orderId && payment.payment_status === 'SUCCESS' &&
     !!payment.cf_payment_id && currency === 'INR' && payment.payment_currency === currency &&
     (typeof raw === 'string' || typeof raw === 'number') && /^\d+(\.\d{1,2})?$/.test(String(raw)) &&
-    amount > 0 && Math.round(Number(raw) * 100) === amount
+    amount > 0 && minorUnits(raw) === amount
 }
 
 export class RejectedOrder extends Error {}

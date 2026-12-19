@@ -14,6 +14,7 @@ jobs:
           cache: npm
       - run: npm run check:secrets
       - run: npm ci --ignore-scripts
+      - run: npm run lint
       - run: npm test
       - run: npm run check:api
       - run: npm run build
@@ -23,3 +24,4 @@ jobs:
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           npm run test:db
+          bash scripts/test-db.sh --upgrade

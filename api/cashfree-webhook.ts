@@ -13,6 +13,22 @@ export async function POST(request: Request) {
   try {
     const event = JSON.parse(new TextDecoder().decode(raw))
     const refund = event.data?.refund
+    if (process.env.HELPAMART_OPERATIONS==='enabled') {
+      const reference=refund?.order_id || event.data?.order?.order_id
+      if(!validOrderId(reference)) return new Response(null,{status:400})
+      const db=serverDb()
+      const target=reference.startsWith('UDAAN-')?'hm_udaan_enrollments':'hm_bookings'
+      const row=await db.from(target).select('id').eq('cashfree_order_id',reference).maybeSingle()
+      if(row.error || !row.data) throw Error()
+      const provider=String(refund?.cf_refund_id || event.data?.payment?.cf_payment_id || '')
+      const state=String(refund?.refund_status || event.data?.payment?.payment_status || '')
+      if(provider && state) {
+        const eventRow=await db.from('hm_events').insert({subject_id:row.data.id,
+          kind:refund?'refund.received':'payment.received',dedupe:[reference,refund?'refund':'charge',provider,state].join('/'),
+          details:{provider,state,requestId}})
+        if(eventRow.error && eventRow.error.code!=='23505') throw eventRow.error
+      }
+    }
     if (refund?.refund_status==='SUCCESS' && validOrderId(refund.order_id)) {
       await reconcileRefund(serverDb(),refund.order_id)
       return Response.json({received:true})

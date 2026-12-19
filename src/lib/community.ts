@@ -63,7 +63,7 @@ export async function getCommunityPosts(options?: {
         { count: 'exact' }
       )
       .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1)
+      .range(offset, offset + Math.min(80,Math.max(1,limit)) - 1)
 
     // Filter by category
     if (category && category !== 'All') {
@@ -72,7 +72,7 @@ export async function getCommunityPosts(options?: {
 
     // Filter by search
     if (search && search.trim()) {
-      const searchTerm = `%${search.trim()}%`
+      const searchTerm = `%${search.trim().replace(/[^\p{L}\p{N} -]/gu,' ').slice(0,100)}%`
       query = query.or(`title.ilike.${searchTerm},body.ilike.${searchTerm}`)
     }
 

@@ -174,6 +174,8 @@ function Onboarding() {
   // Step 1 — Basic Information
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
+  const [linkedinUrl,setLinkedinUrl]=useState(mentor?.linkedinUrl || '')
+  const [websiteUrl,setWebsiteUrl]=useState(mentor?.websiteUrl || '')
   const [photoUrl, setPhotoUrl] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
   const [company, setCompany] = useState('')
@@ -207,6 +209,8 @@ function Onboarding() {
       const draft = JSON.parse(raw)
       if (draft.fullName) setFullName(draft.fullName)
       if (!user && draft.email) setEmail(draft.email)
+      if (typeof draft.linkedinUrl==='string') setLinkedinUrl(draft.linkedinUrl)
+      if (typeof draft.websiteUrl==='string') setWebsiteUrl(draft.websiteUrl)
       if (draft.photoUrl) setPhotoUrl(draft.photoUrl)
       if (draft.roleTitle) setRoleTitle(draft.roleTitle)
       if (draft.company) setCompany(draft.company)
@@ -238,6 +242,11 @@ function Onboarding() {
       if (user.email) setEmail(user.email)
     }
     if (mentor) {
+      // Keep a failed write on reload without allowing another account's draft to win.
+      try {
+        const local=JSON.parse(localStorage.getItem(draftKey) || '{}')
+        if (mentor.updatedAt && local.revision===mentor.updatedAt) return
+      } catch { /* hydrate from the server instead */ }
       if (mentor.photoUrl) setPhotoUrl(mentor.photoUrl)
       if (mentor.name) setFullName(mentor.name)
       if (mentor.role) setRoleTitle(mentor.role)
@@ -281,9 +290,10 @@ function Onboarding() {
       localStorage.setItem(
         draftKey,
         JSON.stringify({
+          revision:mentor?.updatedAt,
           fullName,
           email,
-          photoUrl,
+          photoUrl, linkedinUrl, websiteUrl,
           roleTitle,
           company,
           location,
@@ -305,7 +315,7 @@ function Onboarding() {
       // ignore storage quota errors
     }
   }, [
-    ready, submitMode, draftKey, fullName,
+    ready, submitMode, draftKey, mentor?.updatedAt, fullName, linkedinUrl, websiteUrl,
     email,
     photoUrl,
     roleTitle,
@@ -352,6 +362,9 @@ function Onboarding() {
         errors.roleTitle = 'Please enter a professional headline or current role.'
       }
     } else if (stepIndex === 1) {
+      if ([linkedinUrl,websiteUrl].some(value=>value && (!URL.canParse(value) || new URL(value).protocol!=='https:' || value.length>500))) {
+        errors.links='Use a valid HTTPS address for each professional link.'
+      }
       if (categories.length === 0) {
         errors.categories = 'Select at least one area of expertise.'
       }
@@ -389,7 +402,7 @@ function Onboarding() {
             company: company.trim(), location: location.trim(), ...(photoUrl ? { photoUrl } : {}) })
         } else if (step === 1) {
           await saveMentorProfile({ intro: intro.trim(), about: about.trim(), languages,
-            languageDetails: languageEntries, yearsExperience: yearsExp, education, companies, categories, skills })
+            languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null, yearsExperience: yearsExp, education, companies, categories, skills })
         } else if (step === 2) {
           await saveMentorProfile({ timezone, availability, services })
         }
@@ -425,7 +438,7 @@ function Onboarding() {
         about: about.trim(),
         ...(photoUrl ? { photoUrl } : {}),
         languages,
-        languageDetails: languageEntries,
+        languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null,
         yearsExperience: yearsExp,
         education,
         companies,
@@ -812,6 +825,11 @@ function Onboarding() {
             )}
 
             {/* STEP 3: YOUR MENTORSHIP SERVICES & AVAILABILITY */}
+            {step===1 && <div className="mt-6 p-6 bg-white rounded-3xl border border-warm-grey space-y-3">
+              <label className="field-label">LinkedIn profile (optional)<input type="url" className="field-input" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
+              <label className="field-label">Professional website (optional)<input type="url" className="field-input" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value.trim())}/></label>
+              {fieldErrors.links && <p role="alert">{fieldErrors.links}</p>}
+            </div>}
             {step === 2 && (
               <StepServicesAndAvailability
                 refProp={stepHeadingRef}
@@ -858,6 +876,10 @@ function Onboarding() {
 
             <>{step===4 && user && mentor && mentor.status==='draft' &&
               <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>}</>
+            {step===3 && <div className="mt-4 text-sm break-words">
+              {(linkedinUrl || websiteUrl) && <p>{[linkedinUrl,websiteUrl].filter(Boolean).join(' · ')}</p>}
+              {languageEntries.map(l=><p key={l.code}>{l.code} · {l.proficiency} · {l.mode}</p>)}
+            </div>}
             {/* STEP 5: SUBMIT */}
             {step === 4 && (
               <StepSubmit

@@ -504,7 +504,7 @@ export async function sendUdaanEnrollmentNotification(
           html: buildStudentConfirmationHtml(safeRecord),
         })
       }
-    } catch (studentMailErr: any) {
+    } catch {
       console.warn(`[UDAAN-EMAIL] Student email notice failed (non-blocking): delivery service unavailable`)
     }
 

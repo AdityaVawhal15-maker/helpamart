@@ -74,7 +74,7 @@ class MockBookingsDatabase {
 
 // Handler simulation for POST /api/book
 async function handleApiBook(db, req) {
-  const { mentorId, menteeId, requestedPriceCents } = req
+  const { mentorId, menteeId } = req
 
   // Server authoritatively calculates price from DB state, ignoring client price
   const { isFirstSession, priceCents } = await db.calculateServerPrice(mentorId)
