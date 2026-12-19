@@ -11,6 +11,7 @@ export interface DatabaseRows {
     created_at: string
     currency: string
     end_at: string
+    expires_at: string | null
     id: string
     idempotency_key: string | null
     meet_claim: string | null
@@ -47,6 +48,7 @@ export interface DatabaseRows {
     body: string
     category: string
     created_at: string
+    hidden: boolean
     id: string
     likes_count: number
     title: string
@@ -56,13 +58,40 @@ export interface DatabaseRows {
     author_id: string
     body: string
     created_at: string
+    hidden: boolean
     id: string
     post_id: string
     updated_at: string
   }
+  hm_deliveries: {
+    attempts: number
+    audience: string
+    due_at: string
+    event_id: string
+    id: string
+    recipient: string | null
+    state: string
+    updated_at: string
+  }
+  hm_events: {
+    actor_id: string | null
+    created_at: string
+    dedupe: string | null
+    details: Json
+    id: string
+    kind: string
+    subject_id: string
+  }
+  hm_exceptions: {
+    ends_at: string
+    id: string
+    mentor_id: string
+    starts_at: string
+  }
   hm_google_service_connections: {
     access_token: string | null
     account_email: string | null
+    authorized_at: string | null
     created_at: string
     expiry: string | null
     key: string
@@ -75,6 +104,11 @@ export interface DatabaseRows {
     code: string
     english: string
     ui: boolean
+  }
+  hm_limits: {
+    hits: number
+    scope: string
+    started_at: string
   }
   hm_mentors: {
     about: string
@@ -114,6 +148,15 @@ export interface DatabaseRows {
     verification_state: string
     website_url: string | null
     years_experience: number | null
+  }
+  hm_moderation: {
+    created_at: string
+    id: string
+    post_id: string | null
+    reason: string
+    reply_id: string | null
+    reporter: string | null
+    state: string
   }
   hm_notifications: {
     created_at: string

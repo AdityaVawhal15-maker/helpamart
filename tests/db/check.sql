@@ -148,13 +148,13 @@ do $$ begin
 end $$;
 set role service_role;
 do $$ begin
- assert (select public.hm_review(id,updated_at,gen_random_uuid(),'changes_requested','internal') from public.hm_mentors where slug='second');
+ assert (select public.hm_review(id,updated_at,'00000000-0000-4000-8000-000000000003','changes_requested','internal') from public.hm_mentors where slug='second');
 end $$;
 set role authenticated;
 update public.hm_mentors set review_requested_at=now() where slug='second';
 set role service_role;
 do $$ begin
- assert (select public.hm_review(id,updated_at,gen_random_uuid(),'reject','internal') from public.hm_mentors where slug='second');
+ assert (select public.hm_review(id,updated_at,'00000000-0000-4000-8000-000000000003','reject','internal') from public.hm_mentors where slug='second');
 end $$;
 set role anon;
 set request.jwt.claim.sub='';

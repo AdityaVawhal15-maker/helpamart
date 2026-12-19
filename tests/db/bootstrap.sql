@@ -18,3 +18,6 @@ create function auth.jwt() returns jsonb language sql stable as $$select '{}'::j
 
 alter default privileges in schema public grant all on tables to anon,authenticated;
 alter default privileges in schema public grant all on functions to anon,authenticated;
+alter table auth.users add column email_confirmed_at timestamptz default now(), add column raw_app_meta_data jsonb default '{}',
+ add column banned_until timestamptz, add column deleted_at timestamptz;
+create table auth.mfa_factors(user_id uuid,status text,factor_type text);

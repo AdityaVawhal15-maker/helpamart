@@ -25,4 +25,15 @@ source += '  }\n}\n'
 const path = 'src/database.generated.ts'
 if (process.argv.includes('--write')) writeFileSync(path,source)
 else assert.equal(readFileSync(path,'utf8'),source,'Regenerate database rows with bash scripts/test-db.sh --write')
-if (process.env.SCHEMA_REPORT) writeFileSync(process.env.SCHEMA_REPORT,JSON.stringify({columns,constraints},null,2))
+if (process.env.SCHEMA_REPORT) {
+  const indexes=select("select tablename,indexname,indexdef from pg_indexes where schemaname='public' and left(tablename,3)='hm_' order by indexname")
+  const policies=select("select tablename,policyname,cmd,roles,permissive,qual,with_check from pg_policies where (schemaname='public' and left(tablename,3)='hm_') or (schemaname='storage' and left(policyname,3)='hm_') order by tablename,policyname")
+  const grants=select("select table_name,grantee,privilege_type,string_agg(column_name,', ' order by column_name) as cols from information_schema.column_privileges where table_schema='public' and left(table_name,3)='hm_' and grantee in ('authenticated','anon','service_role') group by 1,2,3 order by 1,2,3")
+  const routines=select(`select n.nspname as namespace,p.proname as name,pg_get_function_identity_arguments(p.oid) as arguments,p.prosecdef as definer,
+    has_function_privilege('anon',p.oid,'execute') as anon, has_function_privilege('authenticated',p.oid,'execute') as authenticated,
+    has_function_privilege('service_role',p.oid,'execute') as service_role
+    from pg_proc p join pg_namespace n on p.pronamespace=n.oid where n.nspname='hm_private' or (n.nspname='public' and
+    (left(p.proname,3)='hm_' or proname like '%helpamart%' or proname in ('record_mentor_profile_view','mark_booking_completed_by_mentor'))) order by 1,2`)
+  const triggers=select("select event_object_table, trigger_name, action_timing, string_agg(event_manipulation,', ' order by event_manipulation) as events,action_statement from information_schema.triggers where event_object_schema='public' and left(event_object_table,3)='hm_' group by 1,2,3,5 order by 1,2")
+  writeFileSync(process.env.SCHEMA_REPORT,JSON.stringify({columns,constraints,indexes,policies,grants,routines,triggers},null,2))
+}
