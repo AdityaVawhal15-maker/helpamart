@@ -49,7 +49,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if(!/^[0-9]{10}$/.test(phone) || typeof key!=='string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key))
       return res.status(400).json({error:'Enter your 10-digit phone number before payment.'})
     const result = await resolveCentralMeetCredentials(db, { requestId })
-    if (!result.ok) return res.status(503).json({ error: result.userMessage, requestId })
+    if (result.ok === false) return res.status(503).json({ error: result.userMessage, requestId })
     await getGoogleAccessToken(result.credentials, db, { requestId })
     const saved = await reserve(db, user.id, body, true,key)
     if (!saved.orderId) return res.status(409).json(saved)

@@ -13,6 +13,9 @@
  *   - Sanitized error classification without ever logging secrets or tokens
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { DatabaseRows } from '../src/database.generated.js'
+
 export type MeetErrorCode =
   | 'MISSING_CLIENT_CREDENTIALS'
   | 'NO_REFRESH_TOKEN'
@@ -60,9 +63,9 @@ export interface MeetSpaceResult {
   meetingCode: string
 }
 
-export interface MeetDbClient {
-  from: (table: string) => any
-}
+export type MeetDbClient = Pick<SupabaseClient, 'from'>
+type GrantRow = Pick<DatabaseRows['hm_google_service_connections'],
+  'key' | 'status' | 'refresh_token' | 'access_token' | 'expiry' | 'account_email' | 'updated_at'>
 
 export interface MeetRuntimeOptions {
   fetchImpl?: typeof fetch
@@ -175,10 +178,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function safeParseJson(text: string): Record<string, any> | null {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isGrantRow(value: unknown): value is GrantRow {
+  return isRecord(value) && typeof value.key === 'string' && typeof value.status === 'string' &&
+    typeof value.updated_at === 'string' &&
+    ['access_token', 'refresh_token', 'expiry', 'account_email'].every(
+      key => value[key] === null || typeof value[key] === 'string',
+    )
+}
+
+function safeParseJson(text: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, any>) : null
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) ? parsed : null
   } catch {
     return null
   }
@@ -229,24 +244,27 @@ export async function resolveCentralMeetCredentials(
 
   // 1. Authoritative DB lookup: inspect all central Meet rows so we distinguish never-connected vs disconnected
   try {
-    const { data: rows, error: dbErr } = await db
+    const { data, error: dbErr } = await db
       .from('hm_google_service_connections')
       .select('key, refresh_token, access_token, expiry, status, account_email, updated_at')
       .in('key', [...MEET_CONNECTION_KEYS])
       .order('updated_at', { ascending: false })
 
+    const rows: unknown = data
     if (dbErr) {
       dbLookupError = dbErr.message
       console.warn(`${prefix}${reqTag} google_service_connections query error`)
-    } else if (Array.isArray(rows) && rows.length > 0) {
+    } else if (!Array.isArray(rows) || !rows.every(isGrantRow)) {
+      dbLookupError = 'Invalid organizer grant response.'
+    } else if (rows.length > 0) {
       // A revoked canonical grant must not resurrect a stale legacy row.
-      const candidates = rows.some((r: any) => r.key === 'helpamart_meet')
-        ? rows.filter((r: any) => r.key === 'helpamart_meet') : rows
+      const candidates = rows.some(r => r.key === 'helpamart_meet')
+        ? rows.filter(r => r.key === 'helpamart_meet') : rows
       const connectedRow = candidates.find(
-        (r: any) => r?.status === 'connected' && typeof r?.refresh_token === 'string' && r.refresh_token.trim().length > 0,
+        r => r.status === 'connected' && r.refresh_token?.trim(),
       )
 
-      if (connectedRow) {
+      if (connectedRow?.refresh_token) {
         const expected = env.GOOGLE_MEET_ORGANIZER_EMAIL?.trim().toLowerCase()
         if (expected && expected !== connectedRow.account_email?.toLowerCase()) {
           return { ok: false, code: 'CONNECTION_DISCONNECTED', reason: 'disconnected',
@@ -280,14 +298,14 @@ export async function resolveCentralMeetCredentials(
         }
       }
 
-      const disconnectedRow = candidates.find((r: any) => r?.status === 'disconnected' || r?.account_email)
+      const disconnectedRow = candidates.find(r => r.status === 'disconnected' || r.account_email)
       if (disconnectedRow) {
         disconnected = true
         disconnectedEmail = disconnectedRow.account_email ?? null
       }
     }
-  } catch (err: any) {
-    dbLookupError = err?.message || 'Unexpected DB lookup failure'
+  } catch {
+    dbLookupError = 'Unexpected DB lookup failure'
     console.error(`${prefix}${reqTag} google_service_connections lookup failed`)
   }
 
@@ -434,27 +452,22 @@ export async function getGoogleAccessToken(
     }
 
     if (tokenRes.ok) {
-      const tokenData = (await tokenRes.json()) as {
-        access_token?: string
-        expires_in?: number
-        refresh_token?: string
-        scope?: string
-        error?: string
-        error_description?: string
-      }
+      const tokenData = safeParseJson(await tokenRes.text().catch(() => ''))
 
-      if (tokenData.error) {
+      if (tokenData?.error) {
         throw new GoogleMeetError({
           code: 'TOKEN_REVOKED_OR_EXPIRED',
           httpStatus: 503,
-          message: `Google OAuth token error: ${tokenData.error}`,
+          message: 'Google OAuth returned an error instead of an access token.',
           userMessage: 'Google Meet authorization failed. Please contact support.',
           hint: 'Reconnect the central Google Meet account at /admin/meet.',
           retryable: false,
         })
       }
 
-      if (!tokenData.access_token) {
+      if (typeof tokenData?.access_token !== 'string' || !tokenData.access_token.trim() ||
+          (tokenData.scope !== undefined && typeof tokenData.scope !== 'string') ||
+          (tokenData.refresh_token !== undefined && typeof tokenData.refresh_token !== 'string')) {
         throw new GoogleMeetError({
           code: 'MEET_INVALID_RESPONSE',
           httpStatus: 503,
@@ -485,7 +498,7 @@ export async function getGoogleAccessToken(
         try {
           const expiresInSec = typeof tokenData.expires_in === 'number' ? tokenData.expires_in : 3600
           const expiryDate = new Date(now() + Math.max(0, expiresInSec - 60) * 1000).toISOString()
-          const updatePayload: Record<string, any> = {
+          const updatePayload: Record<string, string> = {
             access_token: tokenData.access_token,
             expiry: expiryDate,
             status: 'connected',
@@ -618,13 +631,10 @@ async function callMeetSpacesApi(
     }
 
     if (meetRes.ok) {
-      const meetData = (await meetRes.json().catch(() => null)) as {
-        name?: string
-        meetingUri?: string
-        meetingCode?: string
-      }
+      // An interrupted response may still correspond to a created room.
+      const meetData = safeParseJson(await meetRes.text().catch(() => ''))
 
-      if (!isValidMeetUrl(meetData?.meetingUri)) {
+      if (!meetData || !isValidMeetUrl(meetData.meetingUri)) {
         console.error(`${prefix}${reqTag} Google Meet returned unexpected payload (no valid meetingUri)`)
         throw new GoogleMeetError({
           code: 'MEET_INVALID_RESPONSE',
@@ -640,15 +650,16 @@ async function callMeetSpacesApi(
       console.log(`${prefix}${reqTag} Google Meet space created successfully`)
       return {
         meetingUri: meetData.meetingUri.trim(),
-        spaceName: meetData.name || '',
-        meetingCode: meetData.meetingCode || '',
+        spaceName: typeof meetData.name === 'string' ? meetData.name : '',
+        meetingCode: typeof meetData.meetingCode === 'string' ? meetData.meetingCode : '',
       }
     }
 
     const errText = await meetRes.text()
     const parsedErr = safeParseJson(errText)
-    const googleErrMsg = String(parsedErr?.error?.message || parsedErr?.message || errText)
-    const googleErrStatus = String(parsedErr?.error?.status || parsedErr?.status || 'UNKNOWN')
+    const nested = isRecord(parsedErr?.error) ? parsedErr.error : null
+    const googleErrMsg = String(nested?.message || parsedErr?.message || errText)
+    const googleErrStatus = String(nested?.status || parsedErr?.status || 'UNKNOWN')
     const lowerMsg = googleErrMsg.toLowerCase()
 
     if (meetRes.status === 429 && attempt < retryDelays.length) {

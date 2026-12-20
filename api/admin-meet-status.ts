@@ -14,7 +14,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   ])
   const history={authorizedAt:connection.data?.authorized_at,lastMeeting:meeting.data?.created_at}
   const result = await resolveCentralMeetCredentials(auth.db, { requestId })
-  if (!result.ok) return res.json({...history,
+  if (result.ok === false) return res.json({...history,
     configured: false, reason: result.reason, code: result.code, requestId,
     detail: result.reason === 'db_lookup_error' ? 'Check database connectivity and permissions.' : result.detail,
   })

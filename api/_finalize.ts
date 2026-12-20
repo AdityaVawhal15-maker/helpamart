@@ -269,7 +269,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
   let created = false
   try {
     const credentials = await resolveCentralMeetCredentials(db, { requestId })
-    if (!credentials.ok) throw Error(credentials.code)
+    if (credentials.ok === false) throw Error(credentials.code)
     const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
     created = true
     meetUrl = room.meetingUri

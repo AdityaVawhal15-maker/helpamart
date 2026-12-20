@@ -12,7 +12,10 @@ import {
 } from '../api/_googleMeet.ts'
 
 function createMockDb(initialRows = []) {
-  const rows = initialRows.map((row) => ({ ...row }))
+  // PostgREST returns SQL NULL for selected nullable columns without values.
+  const rows = initialRows.map(row => ({
+    access_token: null, expiry: null, refresh_token: null, account_email: null, ...row,
+  }))
   const updates = []
   let queryError = null
 
@@ -611,6 +614,48 @@ test('Meet callback requires signed unexpired state bound to the initiating brow
     [state + 'a', cookie, 'fixture'], [state, cookie, 'fixture', now - 1], [state, cookie, 'fixture', now + 600000]]) {
     assert.equal(validState(...args), false)
   }
+})
+
+test('an invalid organizer row cannot be mistaken for a connected grant', async () => {
+  const db = createMockDb([{
+    key: 'helpamart_meet', status: 'connected', updated_at: new Date().toISOString(),
+    refresh_token: { unexpected: true }, account_email: 'fixture@example.invalid',
+  }])
+  const result = await resolveCentralMeetCredentials(db, {env: {
+    GOOGLE_CLIENT_ID: 'fixture', GOOGLE_CLIENT_SECRET: 'fixture',
+    GOOGLE_MEET_ORGANIZER_EMAIL: 'fixture@example.invalid',
+  }})
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'DB_LOOKUP_ERROR')
+  assert.equal(db._updates.length, 0)
+})
+
+test('malformed OAuth tokens cannot be cached or used to create a room', async () => {
+  for (const payload of [{access_token: 42}, {access_token: ' '}, {access_token: 'test', scope: []},
+    {access_token: 'test', refresh_token: {}}]) {
+    const db = createMockDb()
+    let requests = 0
+    await assert.rejects(createGoogleMeetRoomWithRecovery({
+      clientId: 'fixture', clientSecret: 'fixture', refreshToken: 'fixture', source: 'db',
+    }, db, {fetchImpl: async url => {
+      requests++
+      assert.equal(String(url), 'https://oauth2.googleapis.com/token')
+      return jsonResponse(200, payload)
+    }}), e => e instanceof GoogleMeetError && e.code === 'MEET_INVALID_RESPONSE')
+    assert.equal(requests, 1)
+    assert.equal(db._updates.length, 0)
+  }
+})
+
+test('a truncated successful Meet response retains the uncertain booking claim', async () => {
+  let attempts = 0
+  await assert.rejects(createGoogleMeetRoomWithRecovery({cachedAccessToken: 'fixture'}, undefined, {
+    fetchImpl: async () => {
+      attempts++
+      return new Response(new ReadableStream({ start(c) { c.error(Error('interrupted')) } }))
+    },
+  }), e => e instanceof GoogleMeetError && e.uncertainCreation && e.code === 'MEET_INVALID_RESPONSE')
+  assert.equal(attempts, 1)
 })
 
 test('ambiguous Meet creation failures never replay the POST', async () => {

@@ -9,7 +9,7 @@
     "test:db": "bash scripts/test-db.sh",
     "lint": "oxlint src api scripts tests --deny-warnings",
     "test:browser": "node tests/onboarding.e2e.mjs",
-    "check:api": "tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --strict api/*.ts",
+    "check:api": "tsc --noEmit -p api/tsconfig.json",
     "check:release": "node scripts/check-release.mjs --production",
     "check:secrets": "python3 scripts/scan-secrets.py",
     "preview": "vite preview",
