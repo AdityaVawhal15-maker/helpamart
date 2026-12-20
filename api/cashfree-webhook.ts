@@ -1,14 +1,16 @@
 import { serverDb } from './_auth.js'
-import { validOrderId, validWebhook } from './_cashfree.js'
+import { sandboxPaymentsAllowed, validOrderId, validWebhook } from './_cashfree.js'
 import { reconcileRefund, settleBooking, settleUdaan } from './_settle.js'
 import { finalize } from './_finalize.js'
 
 // Web Request handler preserves the exact signed bytes, including decimal formatting.
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'production') return new Response(null, {status:503})
   const raw = new Uint8Array(await request.arrayBuffer())
   if (!validWebhook(raw, request.headers.get('x-webhook-timestamp'), request.headers.get('x-webhook-signature'))) {
     return new Response(null, { status: 403 })
   }
+  if (!sandboxPaymentsAllowed()) return new Response(null, {status:503})
   const requestId = crypto.randomUUID()
   try {
     const event = JSON.parse(new TextDecoder().decode(raw))

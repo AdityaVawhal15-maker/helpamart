@@ -57,6 +57,7 @@ export default function BookingFlow() {
   const [step, setStep] = useState<Step>('confirm')
   const [booking, setBooking] = useState<BookingResult | null>(null)
   const [isFirstSession, setIsFirstSession] = useState<boolean | null>(null)
+  const paymentsUnavailable = isFirstSession === false && !import.meta.env.HELPAMART_SANDBOX
   const [checkingPrice, setCheckingPrice] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [phone,setPhone]=useState('')
@@ -138,7 +139,7 @@ export default function BookingFlow() {
   const displayCurrency = 'INR'
 
   async function confirmBooking() {
-    if (submitting) return
+    if (submitting || paymentsUnavailable) return
     if (!user) { navigate(`/login?next=/mentor/${slug}`); return }
 
     setSubmitting(true)
@@ -238,14 +239,11 @@ export default function BookingFlow() {
         navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
         return
       }
+      if (cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
       // Store for Cashfree component
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
-      if (cashfree_environment) {
-        sessionStorage.setItem('cashfreeEnvironment', cashfree_environment)
-      }
-
       setStep('payment')
     } catch (err: unknown) {
       const msg = (err as Error).message || 'Booking failed. Please try again.'
@@ -314,7 +312,7 @@ export default function BookingFlow() {
               paymentSessionId={sessionStorage.getItem('cashfreePaymentSessionId') || ''}
               amount={displayPriceCents}
               currency={displayCurrency}
-              environment={(sessionStorage.getItem('cashfreeEnvironment') as 'sandbox' | 'production') || 'sandbox'}
+              environment="sandbox"
               onSuccess={({ orderId }) => {
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
@@ -472,13 +470,14 @@ export default function BookingFlow() {
             </p>
           </div>
 
-          {isFirstSession===false && <label className="field-label mb-4">Payment phone number
+          {paymentsUnavailable && <p role="status" className="text-sm mb-4">Paid sessions are temporarily unavailable. No payment will be taken.</p>}
+          {!paymentsUnavailable && isFirstSession===false && <label className="field-label mb-4">Payment phone number
             <input className="field-input" type="tel" autoComplete="tel-national" maxLength={10} placeholder="10 digits" value={phone}
               onChange={e=>setPhone(e.target.value.replace(/\D/g,''))}/>
           </label>}
           <button
             onClick={confirmBooking}
-            disabled={step === 'processing' || submitting || checkingPrice || isFirstSession === null || (!isFirstSession && phone.length!==10)}
+            disabled={paymentsUnavailable || step === 'processing' || submitting || checkingPrice || isFirstSession === null || (!isFirstSession && phone.length!==10)}
             className="btn-ink w-full disabled:opacity-60"
           >
             {step === 'processing' ? (

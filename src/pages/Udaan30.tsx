@@ -229,8 +229,10 @@ export default function Udaan30() {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  const paymentsUnavailable = !import.meta.env.HELPAMART_SANDBOX
   async function handleEnrollment(e: React.FormEvent) {
     e.preventDefault()
+    if (paymentsUnavailable) return
     setErrorMsg(null)
     setPrototypeConfirm(false)
 
@@ -278,13 +280,13 @@ export default function Udaan30() {
         )
       }
 
+      if (data.cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
       const sdkLoaded = await loadCashfreeSdk()
       if (!sdkLoaded || !data.payment_session_id) {
         throw new Error('Could not initialize Cashfree checkout session.')
       }
 
-      const mode = data.cashfree_environment === 'production' ? 'production' : 'sandbox'
-      const cashfree = window.Cashfree({ mode })
+      const cashfree = window.Cashfree({ mode: 'sandbox' })
       await cashfree.checkout({
         paymentSessionId: data.payment_session_id,
         redirectTarget: '_self',
@@ -757,10 +759,10 @@ export default function Udaan30() {
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={paymentsUnavailable || isSubmitting}
                 className="btn-ink w-full"
               >
-                {isSubmitting ? (
+                {paymentsUnavailable ? 'Enrollment payments temporarily unavailable' : isSubmitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     Connecting to checkout…

@@ -141,7 +141,7 @@ export function applyCorsHeaders(
 ) {
   const originHeader = req.headers?.origin
   const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader
-  const configuredAppUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
+  const configuredAppUrl = process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com')
   const previewOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ''
 
   let allowedOrigin = configuredAppUrl
@@ -156,10 +156,11 @@ export function applyCorsHeaders(
 }
 
 export function resolveMeetRedirectUri(env: Record<string, string | undefined> = process.env): string {
+  if (env.VERCEL_ENV === 'production') return 'https://helpamart.com/api/admin-meet-callback'
   if (env.GOOGLE_MEET_REDIRECT_URI) {
     return env.GOOGLE_MEET_REDIRECT_URI.trim()
   }
-  const appUrl = (env.APP_URL || (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : 'https://www.helpamart.com')).replace(/\/+$/, '')
+  const appUrl = (env.APP_URL || (env.VERCEL_ENV === 'preview' && env.VERCEL_URL ? `https://${env.VERCEL_URL}` : 'https://helpamart.com')).replace(/\/+$/, '')
   return `${appUrl}/api/admin-meet-callback`
 }
 

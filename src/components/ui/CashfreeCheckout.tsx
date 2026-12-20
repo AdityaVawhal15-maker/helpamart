@@ -57,7 +57,7 @@ export function CashfreeCheckout({
   orderId,
   paymentSessionId,
   amount,
-  environment = 'sandbox',
+  environment,
   onSuccess,
   onError,
   onCancel,
@@ -68,10 +68,11 @@ export function CashfreeCheckout({
   const [paymentFailed, setPaymentFailed] = useState(false)
   const scriptLoadedRef = useRef(false)
   const checkoutOpenedRef = useRef(false)
+  const available = import.meta.env.HELPAMART_SANDBOX && environment === 'sandbox'
 
   // Load Cashfree checkout script (correct URL: v3/cashfree.js)
   useEffect(() => {
-    if (scriptLoadedRef.current) return
+    if (!available || scriptLoadedRef.current) return
 
     const script = document.createElement('script')
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'  // Updated to correct URL
@@ -96,7 +97,7 @@ export function CashfreeCheckout({
 
   // Open Cashfree Hosted Checkout using the payment_session_id from init-paid-booking
   const openCheckout = async () => {
-    if (checkoutOpenedRef.current) return
+    if (!available || checkoutOpenedRef.current) return
     checkoutOpenedRef.current = true
 
 
@@ -107,12 +108,7 @@ export function CashfreeCheckout({
     }
 
     try {
-      // Initialize Cashfree SDK with environment-aware mode
-      const mode = environment === 'production' ? 'production' : 'sandbox'
-
-      const cashfree = window.Cashfree({
-        mode: mode,
-      })
+      const cashfree = window.Cashfree({ mode: 'sandbox' })
 
 
       // Open hosted checkout with payment_session_id
@@ -199,6 +195,7 @@ export function CashfreeCheckout({
     onRetry?.()
   }
 
+  if (!available) return <p role="status">Payments are temporarily unavailable. Check any previous payment before retrying.</p>
   return (
     <div className="cashfree-checkout space-y-4">
       <div className="bg-lavender/45 border border-lavender-deep/20 rounded-2xl p-4">
@@ -207,7 +204,7 @@ export function CashfreeCheckout({
           <span className="font-bold text-lg text-ink">₹{amountInRupees}</span>
         </p>
         <p className="text-xs text-secondary mt-1.5">
-          Secure payment via Cashfree {environment === 'production' ? '(Live)' : '(Test)'}
+          Secure payment via Cashfree (Test)
         </p>
       </div>
 

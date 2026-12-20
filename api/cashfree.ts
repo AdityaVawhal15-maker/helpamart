@@ -1,13 +1,17 @@
 import { minorUnits } from './_cashfree.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
-import { cashfree, validOrderId, paymentConfiguration, RejectedOrder } from './_cashfree.js'
+import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration, RejectedOrder } from './_cashfree.js'
 import { paidPrice, reserve } from './_reservation.js'
 import { getGoogleAccessToken, resolveCentralMeetCredentials } from './_googleMeet.js'
 import verify from './cashfree-verify-payment.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end()
+  if (!sandboxPaymentsAllowed()) {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(503).json({ error: 'Payments are unavailable. If you already paid, contact support before retrying.' })
+  }
   const body = req.body ?? {}
   if (body.action === 'verify-payment') return verify(req, res)
   const auth = await authorize(req, res)
@@ -53,7 +57,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     await getGoogleAccessToken(result.credentials, db, { requestId })
     const saved = await reserve(db, user.id, body, true,key)
     if (!saved.orderId) return res.status(409).json(saved)
-    const app = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
+    const app = process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com')
     pendingId = saved.id
     const id = saved.orderId
     const order = await cashfree('/orders', {

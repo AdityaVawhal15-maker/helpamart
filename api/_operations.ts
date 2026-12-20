@@ -39,6 +39,7 @@ async function deliver(db:SupabaseClient) {
       (await db.from('hm_profiles').select('email').eq('id',job.recipient!).single()).data?.email
     const {SMTP_USER:user,SMTP_PASS:pass,SMTP_HOST:host,SMTP_FROM:from,APP_URL:origin}=process.env
     if(!host || !user || !pass || !from || !email || !/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(email) ||
+       (process.env.VERCEL_ENV==='production' && origin!=='https://helpamart.com') ||
        !origin || !origin.startsWith('https://') || (process.env.VERCEL_ENV==='preview' &&
          (origin!=='https://'+process.env.VERCEL_BRANCH_URL || email!==process.env.TEST_RECIPIENT))) throw Error()
     const port=Number(process.env.SMTP_PORT || 587)

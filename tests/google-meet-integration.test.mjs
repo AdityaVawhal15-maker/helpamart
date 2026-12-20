@@ -559,22 +559,22 @@ test('9b. Exhausting retries on persistent 429 or 503 throws MEET_TRANSIENT_FAIL
 test('10a. resolveMeetRedirectUri uses GOOGLE_MEET_REDIRECT_URI or APP_URL and ignores legacy calendar redirect env var', () => {
   assert.equal(
     resolveMeetRedirectUri({
-      GOOGLE_MEET_REDIRECT_URI: 'https://www.helpamart.com/api/admin-meet-callback',
+      GOOGLE_MEET_REDIRECT_URI: 'https://helpamart.com/api/admin-meet-callback',
       APP_URL: 'https://ignored.example.com',
-      GOOGLE_CALENDAR_REDIRECT_URI: 'https://www.helpamart.com/api/admin-calendar-callback',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://helpamart.com/api/admin-calendar-callback',
     }),
-    'https://www.helpamart.com/api/admin-meet-callback',
+    'https://helpamart.com/api/admin-meet-callback',
   )
 
   assert.equal(
     resolveMeetRedirectUri({
-      APP_URL: 'https://www.helpamart.com/',
-      GOOGLE_CALENDAR_REDIRECT_URI: 'https://www.helpamart.com/api/admin-calendar-callback',
+      APP_URL: 'https://helpamart.com/',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://helpamart.com/api/admin-calendar-callback',
     }),
-    'https://www.helpamart.com/api/admin-meet-callback',
+    'https://helpamart.com/api/admin-meet-callback',
   )
 
-  assert.equal(resolveMeetRedirectUri({}), 'https://www.helpamart.com/api/admin-meet-callback')
+  assert.equal(resolveMeetRedirectUri({}), 'https://helpamart.com/api/admin-meet-callback')
 })
 
 test('10b. Timezone consistency: Asia/Calcutta and Asia/Kolkata produce identical IST booking slot displays', () => {

@@ -33,15 +33,24 @@ export function matchesPayment(payment: Payment, orderId: string, amount: number
 
 export class RejectedOrder extends Error {}
 
+// The cutover candidate cannot initiate, settle or refund live transactions.
+// Preview and local tests may use the sandbox only.
+export function sandboxPaymentsAllowed() {
+  const target = process.env.VERCEL_ENV
+  const testing = target === 'preview' || target === 'development' || (!target && process.env.NODE_ENV !== 'production')
+  return testing && process.env.CASHFREE_ENVIRONMENT === 'sandbox' &&
+    !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
+}
+
 export function paymentConfiguration() {
   const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key, CASHFREE_ENVIRONMENT: env } = process.env
-  if ((process.env.VERCEL_ENV==='preview' && env!=='sandbox') || !id || !key || (env !== 'production' && env !== 'sandbox')) throw Error('Missing payment configuration')
+  if (!sandboxPaymentsAllowed() || !id || !key) throw Error('Missing payment configuration')
   return { id, key, env }
 }
 
 export async function cashfree(path: string, body?: object) {
-  const { id, key, env } = paymentConfiguration()
-  const base = env === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg'
+  const { id, key } = paymentConfiguration()
+  const base = 'https://sandbox.cashfree.com/pg'
   const res = await fetch(base + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(9000),
     headers: { 'x-api-version': '2025-01-01', 'x-client-id': id, 'x-client-secret': key, 'Content-Type': 'application/json' },

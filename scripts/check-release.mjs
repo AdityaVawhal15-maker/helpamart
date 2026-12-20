@@ -22,22 +22,30 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
   const env = process.env
   const names = ['VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY',
     'APP_URL','ADMIN_SECRET','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GOOGLE_MEET_ORGANIZER_EMAIL',
-    'SMTP_HOST','SMTP_USER','SMTP_PASS','CASHFREE_APP_ID','CASHFREE_SECRET_KEY','CASHFREE_ENVIRONMENT']
+    'SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASS','SMTP_FROM','GOOGLE_MEET_REDIRECT_URI','ADMIN_NOTIFICATION_EMAIL','CRON_SECRET',
+    'CASHFREE_APP_ID','CASHFREE_SECRET_KEY','CASHFREE_ENVIRONMENT']
   const missing = names.filter(name => !env[name]?.trim())
   if (missing.length) throw Error('Missing settings: '+missing.join(', '))
   const project = 'https://evprwbxuwrmevnutrfpj.supabase.co'
-  if (Object.values(env).some(value => typeof value === 'string' && value.includes(retiredProject)) ||
-    env.SUPABASE_URL !== project || env.VITE_SUPABASE_URL !== project ||
-    env.APP_URL !== 'https://www.helpamart.com' ||
-    (env.GOOGLE_MEET_REDIRECT_URI && env.GOOGLE_MEET_REDIRECT_URI !== env.APP_URL+'/api/admin-meet-callback') ||
-    env.VITE_OPERATIONS!=='enabled' || env.HELPAMART_OPERATIONS!=='enabled' || !env.ADMIN_NOTIFICATION_EMAIL?.includes('@') || (env.CRON_SECRET?.length??0)<32 ||
-    env.CASHFREE_ENVIRONMENT !== 'production' || env.ADMIN_SECRET.trim().length < 32 ||
-    !env.GOOGLE_MEET_ORGANIZER_EMAIL.includes('@') ||
-    !env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_') ||
-    env.VITE_SUPABASE_PUBLISHABLE_KEY === env.SUPABASE_SERVICE_ROLE_KEY ||
-    Object.keys(env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN/.test(k))) {
-    throw Error('Production project, public key, OAuth, secret or payment configuration mismatch.')
+  // Report only fixed check names. Never print a value or a credential fragment.
+  const checks = {
+    'retired project': !Object.values(env).some(value => value?.includes(retiredProject)),
+    SUPABASE_URL: env.SUPABASE_URL === project,
+    VITE_SUPABASE_URL: env.VITE_SUPABASE_URL === project,
+    APP_URL: env.APP_URL === 'https://helpamart.com',
+    GOOGLE_MEET_REDIRECT_URI: env.GOOGLE_MEET_REDIRECT_URI === 'https://helpamart.com/api/admin-meet-callback',
+    'operations flags': (env.VITE_OPERATIONS === 'enabled') === (env.HELPAMART_OPERATIONS === 'enabled'),
+    ADMIN_NOTIFICATION_EMAIL: env.ADMIN_NOTIFICATION_EMAIL.includes('@'),
+    CRON_SECRET: env.CRON_SECRET.trim().length >= 32,
+    CASHFREE_ENVIRONMENT: env.CASHFREE_ENVIRONMENT === 'sandbox',
+    ADMIN_SECRET: env.ADMIN_SECRET.trim().length >= 32,
+    GOOGLE_MEET_ORGANIZER_EMAIL: env.GOOGLE_MEET_ORGANIZER_EMAIL.includes('@'),
+    VITE_SUPABASE_PUBLISHABLE_KEY: env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_'),
+    'key separation': env.VITE_SUPABASE_PUBLISHABLE_KEY !== env.SUPABASE_SERVICE_ROLE_KEY,
+    'browser variable exposure': !Object.keys(env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN/.test(k)),
   }
+  const failed = Object.keys(checks).filter(name => !checks[name])
+  if (failed.length) throw Error('Production checks failed: '+failed.join(', '))
   const key = env.SUPABASE_SERVICE_ROLE_KEY
   const res = await fetch(project+'/rest/v1/rpc/helpamart_release_ready', {
     headers: { apikey:key, ...(key.startsWith('eyJ') ? {Authorization:'Bearer '+key} : {}) },

@@ -23,7 +23,7 @@ import {createHmac} from 'node:crypto'
 
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { serverDb as adminSupabase } from './_auth.js'
-import { cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
+import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
 import { settleUdaan } from './_settle.js'
 
 // ─── Fixed Constants ──────────────────────────────────────────────────────────
@@ -47,11 +47,15 @@ async function extractUserId(authHeader: string | undefined): Promise<string | n
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com'))
+  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com'))
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
+  if (!sandboxPaymentsAllowed()) {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(503).json({ error: 'Payments are unavailable. If you already paid, contact support before retrying.' })
+  }
 
   res.setHeader('Cache-Control', 'no-store')
   const { action } = (req.body || {}) as { action?: string }
@@ -153,7 +157,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // Create Cashfree Order
-      const appUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
+      const appUrl = process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com')
       const sanitizedPhone = phone.replace(/\D/g, '').slice(-10)
 
       const orderBody = {
