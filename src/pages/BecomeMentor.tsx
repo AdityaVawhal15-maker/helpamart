@@ -68,16 +68,7 @@ const DEFAULT_AVAIL: AvailRule[] = [
   { weekday: 0, startTime: '10:00', endTime: '14:00', enabled: false },
 ]
 
-const DEFAULT_SERVICES: Service[] = [
-  {
-    title: '1:1 Mentorship Conversation',
-    description: 'A focused conversation to work through challenges, decisions, and practical next steps.',
-    durationMinutes: 45,
-    priceCents: 9900,
-    currency: 'INR',
-    format: 'online',
-  },
-]
+const DEFAULT_SERVICES: Service[] = []
 
 const EXPERTISE_AREAS = [
   'Career and professional growth',
@@ -115,25 +106,25 @@ const SERVICE_TEMPLATES = [
   {
     title: '1:1 Mentorship Conversation',
     durationMinutes: 45,
-    defaultPrice: 99,
+    defaultPrice: 0,
     description: 'Focused 1:1 guidance on your challenges, direction, and practical next steps.',
   },
   {
     title: 'Portfolio or Resume Review',
     durationMinutes: 30,
-    defaultPrice: 149,
+    defaultPrice: 0,
     description: 'Actionable critique to make your work and narrative clear and compelling.',
   },
   {
     title: 'Mock Interview & Feedback',
     durationMinutes: 60,
-    defaultPrice: 299,
+    defaultPrice: 0,
     description: 'Realistic interview simulation with structured, candid feedback.',
   },
   {
     title: 'Strategy & Idea Sounding Board',
     durationMinutes: 45,
-    defaultPrice: 199,
+    defaultPrice: 0,
     description: 'Pressure-test early startup hypotheses, study roadmaps, or career pivots.',
   },
 ]
@@ -375,8 +366,12 @@ function Onboarding() {
         errors.intro = 'Write a short introduction so mentees know how you can help.'
       }
     } else if (stepIndex === 2) {
-      if (!services.length || !services.every(validService)) {
-        errors.services = 'Check each title, duration (15–180 minutes) and price.'
+      if (!services.length || !services.every(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }))) {
+        errors.services = 'Each service needs a title, duration (15–180 min) and a price greater than ₹0.'
+      }
+      const paidActive = services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }) && s.active !== false)
+      if (!paidActive) {
+        errors.services = 'Add at least one active paid service before submitting.'
       }
       if (!availability.some(r => r.enabled) || availability.some(r => r.enabled && (!r.startTime || r.startTime >= r.endTime))) {
         errors.availability = 'Enable at least one weekly availability window.'
@@ -1303,7 +1298,7 @@ function StepServicesAndAvailability({
         title: '',
         description: '',
         durationMinutes: 45,
-        priceCents: 9900,
+        priceCents: 0,
         currency: 'INR',
         format: 'online',
       },
@@ -1317,7 +1312,7 @@ function StepServicesAndAvailability({
         title: tpl.title,
         description: tpl.description,
         durationMinutes: tpl.durationMinutes,
-        priceCents: tpl.defaultPrice * 100,
+        priceCents: 0,
         currency: 'INR',
         format: 'online',
       },
@@ -1363,7 +1358,7 @@ function StepServicesAndAvailability({
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{tpl.title}</span>
               <span className="text-secondary">
-                ({tpl.durationMinutes}m · ₹{tpl.defaultPrice})
+                ({tpl.durationMinutes}m · set your price)
               </span>
             </button>
           ))}
@@ -1831,7 +1826,7 @@ function StepSubmit({
   const checks = [
     { label: 'Basic information', detail: `${fullName} · ${roleTitle}`, done: Boolean(fullName && roleTitle) },
     { label: 'Expertise & languages', detail: `${categories.length} areas selected`, done: categories.length > 0 },
-    { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 },
+    { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 && services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents })) },
   ]
   const ready = checks.every(c => c.done)
 

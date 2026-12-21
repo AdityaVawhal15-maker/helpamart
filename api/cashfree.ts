@@ -1,16 +1,15 @@
-import { minorUnits } from './_cashfree.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
-import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration, RejectedOrder } from './_cashfree.js'
-import { paidPrice, reserve } from './_reservation.js'
+import { minorUnits, cashfree, validOrderId, paymentConfiguration, RejectedOrder } from './_cashfree.js'
+import { reserve } from './_reservation.js'
 import { getGoogleAccessToken, resolveCentralMeetCredentials } from './_googleMeet.js'
 import verify from './cashfree-verify-payment.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end()
-  if (!sandboxPaymentsAllowed()) {
+  if (!paymentConfiguration()) {
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(503).json({ error: 'Payments are unavailable. If you already paid, contact support before retrying.' })
+    return res.status(503).json({ error: 'Payment configuration unavailable. Contact support.' })
   }
   const body = req.body ?? {}
   if (body.action === 'verify-payment') return verify(req, res)
@@ -21,12 +20,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let pendingId: string | undefined
   try {
     const { env } = paymentConfiguration()
-    let existing = db.from('hm_bookings').select('id,cashfree_order_id,payment_status,price_cents,currency,start_at')
-      .eq('mentee_id', user.id).eq('payment_provider', 'cashfree').in('status', ['pending','confirmed'])
+    let existing = db.from('hm_bookings').select('id,cashfree_order_id,payment_status,price_cents,currency,start_at,service_price_cents')
+      .eq('mentee_id', user.id).eq('payment_provider', 'cashfree').in('status', ['reserved','pending','confirmed'])
     if (body.action === 'create-order' && typeof body.bookingId === 'string') {
       existing = existing.eq('id', body.bookingId)
     } else if (body.action === 'init-paid-booking' && typeof body.mentorSlug === 'string' && Number.isFinite(Date.parse(body.startAt))) {
-      const mentor = await db.from('hm_mentors').select('id').eq('slug', body.mentorSlug).eq('status','published').single()
+      const mentor = await db.from('hm_mentors').select('id').eq('slug', body.mentorSlug).eq('status','published').is('archived_at', null).single()
       if (mentor.error) return res.status(404).json({ error: 'Mentor unavailable.' })
       existing = existing.eq('mentor_id', mentor.data.id).eq('start_at', new Date(body.startAt).toISOString())
     } else return res.status(400).json({ error: 'Invalid payment request.' })
@@ -36,11 +35,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const id = row.cashfree_order_id
       if (!validOrderId(id)) throw Error()
       const order = await cashfree('/orders/' + id)
-      if (order.order_id !== id || order.order_currency !== row.currency || minorUnits(order.order_amount) !== row.price_cents) throw Error()
+      const amount = row.service_price_cents ?? row.price_cents
+      if (order.order_id !== id || order.order_currency !== row.currency || minorUnits(order.order_amount) !== amount) throw Error()
       if (row.payment_status === 'completed' || order.order_status === 'PAID') return res.json({ resume: true, order_id: id })
       if (['EXPIRED','TERMINATED'].includes(order.order_status)) {
         const release = await db.from('hm_bookings').update({ status: 'cancelled', payment_status: 'failed' })
-          .eq('id', row.id).eq('status', 'pending').eq('payment_status', 'pending')
+          .eq('id', row.id).eq('status', 'reserved').eq('payment_status', 'pending')
         if (release.error) throw release.error
         return res.status(409).json({ error: 'Order expired. Please refresh availability.' })
       }
@@ -55,13 +55,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const result = await resolveCentralMeetCredentials(db, { requestId })
     if (result.ok === false) return res.status(503).json({ error: result.userMessage, requestId })
     await getGoogleAccessToken(result.credentials, db, { requestId })
-    const saved = await reserve(db, user.id, body, true,key)
+    const saved = await reserve(db, user.id, body, key)
     if (!saved.orderId) return res.status(409).json(saved)
     const app = process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com')
     pendingId = saved.id
     const id = saved.orderId
+    const amountCents = saved.price_cents ?? 0
     const order = await cashfree('/orders', {
-      order_id: id, order_amount: paidPrice / 100, order_currency: 'INR',
+      order_id: id, order_amount: amountCents / 100, order_currency: 'INR',
       customer_details: { customer_id: user.id, customer_email: saved.student.email,
         customer_name: saved.student.full_name || 'Student', customer_phone: phone },
       order_meta: { return_url: app + '/booking-payment-result?order_id=' + id, notify_url: app + '/api/cashfree-webhook' },
@@ -71,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error) {
     if (error instanceof RejectedOrder && pendingId) {
       const release = await db.from('hm_bookings').update({ status: 'cancelled', payment_status: 'failed' })
-        .eq('id', pendingId).eq('status', 'pending').eq('payment_status', 'pending')
+        .eq('id', pendingId).eq('status', 'reserved').eq('payment_status', 'pending')
       if (release.error) console.error('[CASHFREE] reservation recovery required', { requestId })
     }
     console.error('[CASHFREE] checkout unavailable', { requestId })

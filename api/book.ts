@@ -15,7 +15,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const value = await offer(db, mentorSlug, typeof serviceId === 'string' ? serviceId : undefined)
       if (!value) return res.status(404).end()
       return res.json({ mentorId: value.mentor.id, mentorSlug, mentorName: value.mentor.name,
-        isFirstSession: value.price === 0, priceCents: value.price, currency: 'INR',
+        priceCents: value.price, currency: 'INR',
         slots: serviceId ? await openSlots(db, value) : undefined })
     }
     if (req.method !== 'POST') return res.status(405).end()
@@ -47,14 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const key = req.headers['x-idempotency-key']
     if (typeof key !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key)) return res.status(400).json({ error: 'Reload the booking page.' })
-    const { data, error } = await db.from('hm_bookings').select('id,start_at,service_id')
-      .eq('mentee_id', user.id).eq('idempotency_key', key).eq('price_cents', 0)
-      .in('status', ['pending','confirmed']).maybeSingle()
-    if (error) throw error
-    if (data && (Date.parse(data.start_at) !== Date.parse(req.body?.startAt) || data.service_id !== req.body?.serviceId)) {
-      return res.status(409).json({ error: 'Start a new booking.' })
-    }
-    const saved = data || await reserve(db, user.id, req.body ?? {}, false, key)
+    const saved = await reserve(db, user.id, req.body ?? {}, key)
     if ('error' in saved) return res.status(409).json(saved)
     return res.json(await finalize(db, user.id, saved.id, requestId))
   } catch (error) {

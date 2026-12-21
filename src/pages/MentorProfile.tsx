@@ -116,13 +116,14 @@ export default function MentorProfile() {
             .from('hm_mentors')
             .select('*')
             .eq('slug', slug)
+            .is('archived_at', null)
             .maybeSingle()
           data = res.data
           error = res.error
 
           if (!data && !error && slug) {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)
-            let fallbackQuery = supabase.from('hm_mentors').select('*')
+            let fallbackQuery = supabase.from('hm_mentors').select('*').is('archived_at', null)
             if (isUuid) {
               fallbackQuery = fallbackQuery.or(`id.eq.${slug},slug.ilike.${slug}-%`)
             } else {

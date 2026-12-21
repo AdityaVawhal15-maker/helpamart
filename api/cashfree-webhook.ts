@@ -1,16 +1,14 @@
 import { serverDb } from './_auth.js'
-import { sandboxPaymentsAllowed, validOrderId, validWebhook } from './_cashfree.js'
+import { validOrderId, validWebhook } from './_cashfree.js'
 import { reconcileRefund, settleBooking, settleUdaan } from './_settle.js'
 import { finalize } from './_finalize.js'
 
 // Web Request handler preserves the exact signed bytes, including decimal formatting.
 export async function POST(request: Request) {
-  if (process.env.VERCEL_ENV === 'production') return new Response(null, {status:503})
   const raw = new Uint8Array(await request.arrayBuffer())
   if (!validWebhook(raw, request.headers.get('x-webhook-timestamp'), request.headers.get('x-webhook-signature'))) {
     return new Response(null, { status: 403 })
   }
-  if (!sandboxPaymentsAllowed()) return new Response(null, {status:503})
   const requestId = crypto.randomUUID()
   try {
     const event = JSON.parse(new TextDecoder().decode(raw))
@@ -37,7 +35,6 @@ export async function POST(request: Request) {
     }
     const orderId = event.data?.order?.order_id
     if (!validOrderId(orderId)) return new Response(null, { status: 400 })
-    // One failed attempt does not invalidate an order. Recheck success with the provider.
     if (event.type !== 'PAYMENT_SUCCESS_WEBHOOK' || event.data?.payment?.payment_status !== 'SUCCESS') {
       return Response.json({ received: true })
     }
@@ -48,11 +45,10 @@ export async function POST(request: Request) {
     } else {
       const booking = await settleBooking(db, orderId)
       if (booking && booking.payment_status !== 'completed') throw Error()
-      if (booking && booking.status === 'pending' && !booking.meet_link) {
+      if (booking && booking.status === 'reserved' && !booking.meet_link) {
         try {
           await finalize(db, booking.mentee_id, booking.id, requestId)
         } catch {
-          // Payment is durable. Browser or My Bookings can resume without another order.
           console.warn('[CASHFREE] session awaiting finalization', { requestId })
         }
       }

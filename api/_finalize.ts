@@ -63,9 +63,7 @@ async function sendMentorBookingEmail(opts: {
 
   const dateStr = fmt(opts.startAt, opts.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   const startTime = fmt(opts.startAt, opts.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-  const priceDisplay = opts.priceCents === 0
-    ? 'Free (first session with this mentor)'
-    : `₹${Math.round(opts.priceCents / 100)}`
+  const priceDisplay = `₹${Math.round(opts.priceCents / 100)}`
 
   const meetBlock = `
     <div style="margin:24px 0;padding:20px;background:#f4efe6;border-radius:12px;border-left:4px solid #B77A22;">
@@ -166,9 +164,7 @@ async function sendMenteeBookingEmail(opts: {
 
   const dateStr = fmt(opts.startAt, opts.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   const startTime = fmt(opts.startAt, opts.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-  const priceDisplay = opts.priceCents === 0
-    ? 'Free (first session with this mentor)'
-    : `₹${Math.round(opts.priceCents / 100)}`
+  const priceDisplay = `₹${Math.round(opts.priceCents / 100)}`
 
   const meetBlock = `
     <div style="margin:24px 0;padding:20px;background:#f4efe6;border-radius:12px;border-left:4px solid #B77A22;">
@@ -242,20 +238,20 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     .eq('id', bookingId).eq('mentee_id', userId).maybeSingle()
   if (error) throw error
   if (!booking || !['confirmed','pending'].includes(booking.status)) throw Error('Unavailable')
-  const free = booking.price_cents === 0
-  if (booking.payment_status !== (free ? 'not_required' : 'completed')) throw Error('Unverified')
+  // Every booking must be paid — no free sessions
+  if (booking.payment_status !== 'completed') throw Error('Unverified')
   const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()
   if (mentorError || !mentor) throw Error('Mentor lookup failed')
   const mentorName = mentor?.name || 'Mentor'
   const result = (meetUrl: string) => ({ booking: {
     id: bookingId, mentorName, startAt: booking.start_at, endAt: booking.end_at,
     meetUrl, meetLink: meetUrl, priceCents: booking.price_cents, currency: 'INR',
-    status: 'confirmed', isFirstSession: free, sessionLanguage: booking.session_language,
+    status: 'confirmed', sessionLanguage: booking.session_language,
   } })
   if (isValidMeetUrl(booking.meet_link) && booking.status === 'confirmed') return result(booking.meet_link)
   if (Date.parse(booking.start_at) <= Date.now()) throw Error('Past booking')
-  // Recheck unfinalized historical orders, including records written before grants were narrowed.
-  if (!free && (booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id ||
+  // Verify payment with Cashfree before finalizing
+  if ((booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id ||
       !await successfulPayment(booking.cashfree_order_id, booking.price_cents, booking.currency))) {
     throw Error('Payment verification required')
   }
@@ -281,19 +277,16 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     if (saveError) throw saveError
   } catch (failure) {
     if (created || (failure instanceof GoogleMeetError && failure.uncertainCreation)) {
-      // Keep the claim if the database write outcome is unknown. Never create another room on retry.
       console.error('[FINALIZE] space persistence requires reconciliation', { requestId })
       throw failure
     }
-    // Never undo a committed confirmation or discard a captured payment.
     const { error: releaseError } = await db.from('hm_bookings').update({
-      ...(free ? { status: 'cancelled' } : {}), meet_claim: null, meet_claimed_at: null,
+      status: 'cancelled', meet_claim: null, meet_claimed_at: null,
       updated_at: new Date().toISOString(),
     }).eq('id', bookingId).eq('meet_claim', claim).is('meet_link', null)
     if (releaseError) console.error('[FINALIZE] claim recovery required', { requestId })
     throw failure
   }
-  // When transactional messaging is enabled the confirmation trigger has already queued both participants.
   if(process.env.HELPAMART_OPERATIONS==='enabled') return result(meetUrl)
   try {
     const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', userId).maybeSingle()
@@ -330,14 +323,11 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
       }),
     ])
 
-    // Create in-app notifications with real Meet URL
     try {
       const now = new Date().toISOString()
       const dateStr = fmt(booking.start_at, booking.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
       const startTime = fmt(booking.start_at, booking.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-      const amountDisplay = priceCents === 0
-        ? 'Complimentary (first session with this mentor)'
-        : `₹${Math.round(priceCents / 100)}`
+      const amountDisplay = `₹${Math.round(priceCents / 100)}`
 
       const menteeNotificationMessage = `Your session with ${mentorName} is confirmed for ${dateStr} at ${startTime}. Service: ${booking.service_title || 'Mentorship Session'}. Amount: ${amountDisplay}. Click to join the Google Meet.`
       const mentorNotificationMessage = `New session booked with ${menteeName}. ${dateStr} at ${startTime}. Service: ${booking.service_title || 'Mentorship Session'}. Amount: ${amountDisplay}. Click to join the Google Meet.`

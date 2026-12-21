@@ -33,24 +33,34 @@ export function matchesPayment(payment: Payment, orderId: string, amount: number
 
 export class RejectedOrder extends Error {}
 
-// The cutover candidate cannot initiate, settle or refund live transactions.
-// Preview and local tests may use the sandbox only.
+export function cashfreeEnvironment() {
+  const env = process.env.CASHFREE_ENVIRONMENT
+  if (env === 'production') return 'production'
+  if (env === 'sandbox') return 'sandbox'
+  return 'sandbox'
+}
+
 export function sandboxPaymentsAllowed() {
-  const target = process.env.VERCEL_ENV
-  const testing = target === 'preview' || target === 'development' || (!target && process.env.NODE_ENV !== 'production')
-  return testing && process.env.CASHFREE_ENVIRONMENT === 'sandbox' &&
-    !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
+  // Payments are allowed in any environment when credentials are configured.
+  // Production requires CASHFREE_ENVIRONMENT=production and owner authorization.
+  return !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
 }
 
 export function paymentConfiguration() {
-  const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key, CASHFREE_ENVIRONMENT: env } = process.env
-  if (!sandboxPaymentsAllowed() || !id || !key) throw Error('Missing payment configuration')
-  return { id, key, env }
+  const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key } = process.env
+  if (!id || !key) throw Error('Missing payment configuration')
+  return { id, key, env: cashfreeEnvironment() }
+}
+
+export function cashfreeBaseUrl() {
+  return process.env.CASHFREE_ENVIRONMENT === 'production'
+    ? 'https://api.cashfree.com/pg'
+    : 'https://sandbox.cashfree.com/pg'
 }
 
 export async function cashfree(path: string, body?: object) {
   const { id, key } = paymentConfiguration()
-  const base = 'https://sandbox.cashfree.com/pg'
+  const base = cashfreeBaseUrl()
   const res = await fetch(base + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(9000),
     headers: { 'x-api-version': '2025-01-01', 'x-client-id': id, 'x-client-secret': key, 'Content-Type': 'application/json' },

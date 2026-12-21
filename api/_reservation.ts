@@ -4,21 +4,36 @@ import { availableSlots } from '../src/lib/slots.js'
 import { LANGUAGE_CATALOGUE } from '../src/i18n/catalogue.js'
 import type { MentorService } from '../src/types.js'
 
-export const paidPrice = 9900
-
 export async function offer(db: SupabaseClient, slug: string, serviceId?: string) {
   if (!slug || typeof slug !== 'string' || slug.length > 250) return null
   const { data: mentor, error } = await db.from('hm_mentors')
-    .select('id,user_id,slug,name,services,availability,timezone,buffer_minutes,advance_days,min_notice_hours,max_bookings_per_day,languages,updated_at')
-    .eq('slug', slug).eq('status', 'published').maybeSingle()
+    .select('id,user_id,slug,name,services,availability,timezone,buffer_minutes,advance_days,min_notice_hours,max_bookings_per_day,languages,updated_at,archived_at')
+    .eq('slug', slug).eq('status', 'published').is('archived_at', null).maybeSingle()
   if (error) throw error
   if (!mentor) return null
-  const { count, error: priceError } = await db.from('hm_bookings').select('id', { count: 'exact', head: true })
-    .eq('mentor_id', mentor.id).in('status', ['confirmed','completed'])
-  if (priceError || count === null) throw Error('Price unavailable')
-  const service = (mentor.services as MentorService[]).find(s =>
-    s.active !== false && !!serviceId && (s.id || s.title) === serviceId)
-  return { mentor, service, price: count === 0 ? 0 : paidPrice }
+
+  // Load the authoritative active service from hm_mentor_services (not JSON)
+  let service: MentorService | null = null
+  if (serviceId) {
+    const { data: svc, error: svcError } = await db.from('hm_mentor_services')
+      .select('id,title,description,duration_minutes,price_cents,currency,format,languages,active,sort_order')
+      .eq('mentor_id', mentor.id).eq('active', true)
+      .eq('id', serviceId).maybeSingle()
+    if (svcError) throw svcError
+    if (svc) service = {
+      id: svc.id,
+      title: svc.title,
+      description: svc.description,
+      durationMinutes: svc.duration_minutes,
+      priceCents: svc.price_cents,
+      currency: svc.currency,
+      format: svc.format,
+      active: svc.active,
+    }
+  }
+  if (!service) return null
+
+  return { mentor, service, price: service.priceCents }
 }
 
 export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaited<ReturnType<typeof offer>>>, exclude?:string) {
@@ -47,13 +62,13 @@ export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaite
 
 export type RequestData = { mentorSlug: string; serviceId: string; timezone: string; startAt: string; sessionLanguage?: string }
 
-export async function reserve(db: SupabaseClient, userId: string, body: RequestData, paid: boolean, key?: string) {
+export async function reserve(db: SupabaseClient, userId: string, body: RequestData, key?: string) {
   const offering = await offer(db, body.mentorSlug, body.serviceId)
   if (!offering?.service) return { error: 'This session is unavailable. Please choose another service.' }
   const { mentor, service, price } = offering
   if (mentor.user_id===userId) return {error:'Choose a different mentor.'}
-  if (!!price !== paid) return { error: 'The price changed. Please review the new price.',
-    code: paid ? 'FIRST_SESSION_FREE' : 'FREE_SESSION_ALREADY_CLAIMED' }
+  // Every session must be paid — price is always positive from the service table
+  if (!price || price <= 0) return { error: 'This service has no valid price. Please contact support.' }
   if (body.timezone !== mentor.timezone || typeof body.startAt !== 'string') return { error: 'Please select a new slot.' }
   const slot = (await openSlots(db, offering)).find(s => s.start === body.startAt)
   if (!slot) return { error: 'This time is no longer available. Choose another slot.' }
@@ -67,12 +82,13 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   const organizer = data.find(row => row.id === mentor.user_id)
   if (!student?.email || !organizer?.email) return { error: 'Participant contact information unavailable. Contact support.' }
   const id = crypto.randomUUID()
-  const orderId = paid ? 'BOOK-' + id : null
+  const orderId = 'BOOK-' + id
   const payload = {
     id, mentor_id: mentor.id, mentee_id: userId, mentor_email: organizer.email, student_email: student.email,
     service_title: service.title, service_id: service.id || service.title, start_at: slot.start, end_at: slot.end,
     timezone: mentor.timezone, price_cents: price,
     session_language: language?.code ?? selected, idempotency_key: key, cashfree_order_id: orderId,
+    service_price_cents: price,
   } satisfies Partial<DatabaseRows['hm_bookings']>
   const { error: writeError } = await db.rpc('reserve_helpamart_session', {
     payload, mentor_revision: mentor.updated_at,
@@ -81,5 +97,5 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
     if (['23505','23P01','23514'].includes(writeError.code)) return { error: 'Slot or price changed. Refresh availability.' }
     throw writeError
   }
-  return { id, student, orderId }
+  return { id, student, orderId, price_cents: price }
 }
