@@ -1,3 +1,4 @@
+import { returnPath } from './returnPath'
 import { createClient } from '@supabase/supabase-js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -5,6 +6,26 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 const fixture = import.meta.env.DEV && supabaseUrl === 'http://127.0.0.1:5198' && supabaseAnonKey === 'local-fixture'
 if (!fixture && (supabaseUrl !== 'https://evprwbxuwrmevnutrfpj.supabase.co' || !supabaseAnonKey?.startsWith('sb_publishable_'))) {
   throw Error('Invalid Helpamart database configuration')
+}
+
+// Read only the landing marker before the SDK consumes the OAuth fragment.
+const googleLanding = typeof window !== 'undefined' && window.location.pathname === '/dashboard' &&
+  new URLSearchParams(window.location.hash.slice(1)).has('access_token')
+const googleNextKey = 'helpamart.google.next'
+
+export function googleDestination() {
+  if (googleLanding) {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(googleNextKey) ?? 'null')
+      const age = Date.now() - pending?.created
+      if (age >= 0 && age < 600_000 && typeof pending?.path === 'string') return returnPath(pending.path)
+    } catch { /* Use the dashboard if storage is unavailable. */ }
+  }
+  return '/dashboard'
+}
+
+export function clearGoogleDestination() {
+  try { sessionStorage.removeItem(googleNextKey) } catch { /* Storage may be disabled. */ }
 }
 
 export const supabase = createClient(supabaseUrl.trim(), supabaseKeyClean(supabaseAnonKey), {
@@ -22,18 +43,18 @@ function supabaseKeyClean(key: string): string {
 
 /**
  * Determine the canonical origin for OAuth redirects.
- * Always resolves to canonical https://www.helpamart.com in production,
- * matching Vercel's canonical 308 redirect and avoiding parameter loss.
+ * Always resolves to the canonical apex https://helpamart.com in production
+ * (www redirects to the apex), avoiding parameter loss across redirects.
  */
 export function getCanonicalOrigin(): string {
-  if (typeof window === 'undefined') return 'https://www.helpamart.com'
+  if (typeof window === 'undefined') return 'https://helpamart.com'
   const { hostname, origin } = window.location
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return origin
   }
-  // If hosted on helpamart domain or subdomains
-  if (hostname.endsWith('helpamart.com')) {
-    return 'https://www.helpamart.com'
+  // Any helpamart.com host (apex or www) resolves to the canonical apex.
+  if (['helpamart.com', 'www.helpamart.com', 'helpamart.vercel.app'].includes(hostname)) {
+    return 'https://helpamart.com'
   }
   return origin
 }
@@ -41,9 +62,8 @@ export function getCanonicalOrigin(): string {
 /**
  * Build the exact canonical production redirect destination.
  */
-export function getProductionRedirectUrl(nextPath = '/dashboard'): string {
-  const cleanNext = nextPath.startsWith('/') ? nextPath : `/${nextPath}`
-  return `${getCanonicalOrigin()}${cleanNext}`
+export function getProductionRedirectUrl(nextPath: '/dashboard' | '/recover' = '/dashboard'): string {
+  return getCanonicalOrigin() + nextPath
 }
 
 /**
@@ -64,6 +84,7 @@ export async function sendEmailOtp({
     email: normalizedEmail,
     options: {
       shouldCreateUser: isSignUp,
+      emailRedirectTo: getProductionRedirectUrl('/dashboard'),
       data: name?.trim() ? { name: name.trim(), full_name: name.trim() } : undefined,
     },
   })
@@ -97,7 +118,12 @@ export async function verifyEmailOtp({
  * Uses the canonical production redirect URL.
  */
 export async function signInWithGoogle(nextPath = '/dashboard') {
-  const redirectTo = getProductionRedirectUrl(nextPath)
+  // Use one registered return URL even for mentor slugs, admin pages and query strings.
+  // The original destination stays in the initiating tab and is checked again on return.
+  const redirectTo = getProductionRedirectUrl('/dashboard')
+  try {
+    sessionStorage.setItem(googleNextKey, JSON.stringify({created: Date.now(), path: returnPath(nextPath)}))
+  } catch { /* Authentication still works without tab storage. */ }
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -108,7 +134,10 @@ export async function signInWithGoogle(nextPath = '/dashboard') {
       },
     },
   })
-  if (error) throw error
+  if (error) {
+    clearGoogleDestination()
+    throw error
+  }
   return data
 }
 

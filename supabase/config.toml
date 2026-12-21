@@ -27,7 +27,12 @@ port = 54324
 
 [auth]
 enabled = true
-site_url = "https://www.helpamart.com"
-additional_redirect_urls = ["http://localhost:5173", "https://helpamart.com"]
+site_url = "https://helpamart.com"
+# Local configuration only. Preserve existing approved hosted entries during transition.
+additional_redirect_urls = [
+  "http://localhost:5173/dashboard", "http://localhost:5173/recover",
+  "https://helpamart.com/dashboard", "https://helpamart.com/recover",
+  "https://www.helpamart.com/dashboard", "https://www.helpamart.com/recover"
+]
 jwt_expiry = 3600
 enable_signup = true

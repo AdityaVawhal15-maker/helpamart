@@ -35,7 +35,7 @@ const SMTP_PORT = Number(Deno.env.get('SMTP_PORT') ?? 587)
 const SMTP_USER = Deno.env.get('SMTP_USER') ?? ''
 const SMTP_PASS = Deno.env.get('SMTP_PASS') ?? ''
 const SMTP_FROM = Deno.env.get('SMTP_FROM') ?? 'HELPAMART <guidance@helpamart.com>'
-const APP_URL = Deno.env.get('APP_URL') ?? 'https://www.helpamart.com'
+const APP_URL = 'https://helpamart.com'
 
 if (SUPABASE_URL !== 'https://evprwbxuwrmevnutrfpj.supabase.co') throw Error('Invalid reminder project')
 const db = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
