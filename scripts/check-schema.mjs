@@ -13,7 +13,7 @@ async function check(path, apikey, rpc=false) {
 }
 const types = readFileSync(new URL('../src/database.generated.ts',import.meta.url),'utf8')
 const tables = Array.from(types.matchAll(/^  (hm_\w+): \{\n([^}]+)\}/gm),m=>[m[1],Array.from(m[2].matchAll(/^    (\w+):/gm),f=>f[1]).join(',')])
-if (tables.length!==17) throw Error('Missing database types')
+if (tables.length!==27) throw Error('Missing database types')
 for (const [name,columns] of tables) {
   const operations=process.env.HELPAMART_OPERATIONS==='enabled'
   if(!operations && ['hm_events','hm_deliveries','hm_limits','hm_moderation','hm_exceptions'].includes(name)) continue
