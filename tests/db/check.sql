@@ -134,10 +134,31 @@ begin
  assert (select count(*)=2 from public.hm_notifications where message like 'Session moved%');
  insert into public.hm_udaan_enrollments(full_name,email,journey,user_id) values('Test Student','test@example.invalid','Test',b.mentee_id);
 end $$;
+-- Test the participant access paths with a confirmed future fixture.
 set role authenticated;
+set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001';
 do $$ begin
+ assert (select count(*)=1 from public.hm_bookings where status='confirmed');
+ update public.hm_bookings set status='cancelled' where status='confirmed';
+ assert not found;
+ assert not (select success from public.mark_booking_completed_by_mentor((select id from public.hm_bookings where status='confirmed')));
+end $$;
+set request.jwt.claim.sub='00000000-0000-4000-8000-000000000003';
+do $$ begin
+ update public.hm_bookings set status='cancelled' where status='confirmed';
+ assert not found;
+end $$;
+set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002';
+do $$ begin
+ begin update public.hm_bookings set status='completed' where status='confirmed';
+  raise exception 'student completed session'; exception when insufficient_privilege then null; end;
+ begin update public.hm_bookings set status='pending' where status='confirmed';
+  raise exception 'student reversed confirmation'; exception when insufficient_privilege or check_violation then null; end;
+ begin update public.hm_bookings set price_cents=100 where status='confirmed';
+  raise exception 'student changed price'; exception when insufficient_privilege then null; end;
  begin perform * from public.hm_udaan_enrollments; raise exception 'Udaan leak'; exception when insufficient_privilege then null; end;
  update public.hm_bookings set status='cancelled' where status='confirmed'; assert found;
+ update public.hm_bookings set status='confirmed' where status='cancelled'; assert not found;
  assert (select count(*)=1 from public.hm_notifications where message like 'Session moved%');
  insert into public.hm_mentors(user_id,slug,name,role,intro,services,availability)
  select auth.uid(),'second','Test','Engineer','Example',services,availability from public.hm_mentors where slug='fixture';

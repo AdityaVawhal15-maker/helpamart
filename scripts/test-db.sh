@@ -20,10 +20,13 @@ run_sql() {
 }
 run_sql tests/db/bootstrap.sql
 if [[ "${1:-}" = "--upgrade" ]]; then run_sql tests/db/legacy.sql; fi
-for migration in supabase/migrations/*.sql; do run_sql "$migration"; done
+for migration in supabase/migrations/*.sql; do
+  if [[ "${1:-}" == "--hosted-shape" && "$migration" == *20261219132331* ]]; then continue; fi
+  run_sql "$migration"
+done
 run_sql tests/db/seed.sql
 run_sql tests/db/check.sql
-node scripts/schema-types.mjs "$@"
+if [[ "${1:-}" != "--hosted-shape" ]]; then node scripts/schema-types.mjs "$@"; fi
 # Separate backend sessions with an overlapping reservation. Exactly one can win.
 race_sql="insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents,payment_status)
 select id,'00000000-0000-4000-8000-000000000002','race',current_date+interval '5 days 10 hours',current_date+interval '5 days 11 hours','pending',9900,'pending' from public.hm_mentors where slug='fixture';"
@@ -37,7 +40,7 @@ if wait "$second"; then wins=$((wins+1)); fi
 test "$wins" = 1
 grep -q 'Slot unavailable' "$dbdir/a" "$dbdir/b"
 echo "Concurrent booking test passed"
-run_sql tests/db/operations.sql
+if [[ "${1:-}" != "--hosted-shape" ]]; then run_sql tests/db/operations.sql; fi
 if [[ "${1:-}" == --load ]]; then
   run_sql tests/db/performance.sql
   pgbench -n -f tests/db/read.pgbench -c 8 -j 4 -T 8 postgres
