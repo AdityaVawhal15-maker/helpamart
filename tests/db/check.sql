@@ -60,26 +60,35 @@ do $$ begin
 end $$;
 set role service_role;
 do $$
-declare
- m public.hm_mentors%rowtype;
- payload jsonb;
- saved uuid;
+  declare
+    m public.hm_mentors%rowtype;
+    svc_id uuid;
+    payload jsonb;
+    saved uuid;
+    saved2 uuid;
+    saved_neg uuid;
 begin
- select * into strict m from public.hm_mentors where slug='fixture';
- payload := jsonb_build_object('id',gen_random_uuid(),'mentor_id',m.id,'mentee_id','00000000-0000-4000-8000-000000000002',
-   'timezone','Asia/Kolkata','start_at',now()+interval '3 days','end_at',now()+interval '3 days 30 minutes',
-   'session_language','hi','service_id','example','price_cents',9900,'idempotency_key','same_request');
- begin
-   perform public.reserve_helpamart_session(payload,m.updated_at-interval '1 second');
-   raise exception 'stale availability allowed';
- exception when exclusion_violation then null; end;
+  select * into strict m from public.hm_mentors where slug='fixture';
+  select id into strict svc_id from public.hm_mentor_services where mentor_id=m.id and active=true limit 1;
+  -- Ensure service supports the test language
+  update public.hm_mentor_services set languages='{en,hi}' where id=svc_id;
+  payload := jsonb_build_object('id',gen_random_uuid(),'mentor_id',m.id,'mentee_id','00000000-0000-4000-8000-000000000002',
+    'timezone','Asia/Kolkata','start_at',now()+interval '3 days','end_at',now()+interval '3 days 30 minutes',
+    'session_language','hi','service_id',svc_id::text,'price_cents',9900,'idempotency_key','same_request');
   begin
-    perform public.reserve_helpamart_session(payload || jsonb_build_object('price_cents',-1),m.updated_at);
-    raise exception 'negative price allowed';
-  exception when check_violation then null; end;
-  update public.hm_bookings set status='cancelled' where status='pending';
+    perform public.reserve_helpamart_session(payload,m.updated_at-interval '1 second');
+    raise exception 'stale availability allowed';
+  exception when exclusion_violation then null; end;
+   -- Client-submitted price is ignored; authoritative service price is used instead.
+  saved_neg := public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid(),'idempotency_key','negative_price','price_cents',-1,'start_at',now()+interval '4 days','end_at',now()+interval '4 days 30 minutes'),m.updated_at);
+  assert (select price_cents=9900 and service_price_cents=9900 from public.hm_bookings where id=saved_neg);
+  -- Authoritative pricing: client-submitted price is ignored, service price is used
+  saved2 := public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid(),'price_cents',1),m.updated_at);
+  assert (select price_cents=9900 and service_price_cents=9900 from public.hm_bookings where id=saved2);
+  update public.hm_bookings set status='cancelled' where status='reserved';
+  update public.hm_bookings set status='cancelled' where status='reserved';
   saved := public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid()),m.updated_at);
-  assert (select session_language='hi' and payment_status='pending' and status='pending'
+  assert (select session_language='hi' and payment_status='pending' and status='reserved'
      from public.hm_bookings where id=saved);
   begin
     perform public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid()),m.updated_at);
@@ -89,7 +98,7 @@ end $$;
 set role authenticated;
 set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001';
 do $$ begin
- assert (select count(*)=3 from public.hm_bookings);
+  assert (select count(*)=5 from public.hm_bookings);
  assert not (select success from public.mark_booking_completed_by_mentor((select id from public.hm_bookings where status='pending')));
  assert not exists(select from public.my_helpamart_profile() where student_lang_primary='mr');
 end $$;

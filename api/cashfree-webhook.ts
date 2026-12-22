@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     } else {
       const booking = await settleBooking(db, orderId)
       if (booking && booking.payment_status !== 'completed') throw Error()
-      if (booking && booking.status === 'reserved' && !booking.meet_link) {
+      if (booking && booking.status === 'paid_pending_meeting' && !booking.meet_link) {
         try {
           await finalize(db, booking.mentee_id, booking.id, requestId)
         } catch {

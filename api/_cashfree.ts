@@ -41,15 +41,23 @@ export function cashfreeEnvironment() {
 }
 
 export function sandboxPaymentsAllowed() {
-  // Payments are allowed in any environment when credentials are configured.
-  // Production requires CASHFREE_ENVIRONMENT=production and owner authorization.
-  return !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
+  // Sandbox payments are always allowed when credentials are configured.
+  // Production payments require CASHFREE_ENVIRONMENT=production and explicit owner authorization.
+  if (process.env.CASHFREE_ENVIRONMENT === 'production') return false;
+  return !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim();
+}
+
+export function productionPaymentsAllowed() {
+  // Production payments are only allowed when explicitly configured and approved.
+  return process.env.CASHFREE_ENVIRONMENT === 'production'
+    && !!process.env.CASHFREE_APP_ID?.trim()
+    && !!process.env.CASHFREE_SECRET_KEY?.trim();
 }
 
 export function paymentConfiguration() {
   const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key } = process.env
   if (!id || !key) throw Error('Missing payment configuration')
-  return { id, key, env: cashfreeEnvironment() }
+  return { id, key, env: cashfreeEnvironment(), production: productionPaymentsAllowed() }
 }
 
 export function cashfreeBaseUrl() {

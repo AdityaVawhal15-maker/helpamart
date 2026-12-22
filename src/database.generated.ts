@@ -26,6 +26,7 @@ export interface DatabaseRows {
     expires_at: string | null
     id: string
     idempotency_key: string | null
+    is_historical_complimentary: boolean
     meet_claim: string | null
     meet_claimed_at: string | null
     meet_link: string | null

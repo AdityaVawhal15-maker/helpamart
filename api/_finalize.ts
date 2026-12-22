@@ -237,7 +237,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     .select('id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,session_language,cashfree_order_id,payment_provider,currency')
     .eq('id', bookingId).eq('mentee_id', userId).maybeSingle()
   if (error) throw error
-  if (!booking || !['confirmed','pending'].includes(booking.status)) throw Error('Unavailable')
+  if (!booking || !['confirmed','pending','paid_pending_meeting'].includes(booking.status)) throw Error('Unavailable')
   // Every booking must be paid — no free sessions
   if (booking.payment_status !== 'completed') throw Error('Unverified')
   const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()

@@ -92,7 +92,7 @@ export default function BookingFlow() {
         }
         const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}`)
         if (res.ok) {
-          const _data = await res.json()
+          await res.json()
           if (!cancelled) setCheckingPrice(false)
           return
         }
@@ -125,8 +125,8 @@ export default function BookingFlow() {
     return d.toLocaleTimeString(language + '-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
   }
 
-  const displayPriceCents = service.priceCents > 0 ? service.priceCents : 9900
-  const displayCurrency = 'INR'
+  const displayPriceCents = service.priceCents
+  const displayCurrency = service.currency || 'INR'
 
   async function confirmBooking() {
     if (submitting) return
@@ -176,10 +176,11 @@ export default function BookingFlow() {
         navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
         return
       }
-      if (!cashfree_environment || cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
+      if (!cashfree_environment || (cashfree_environment !== 'sandbox' && cashfree_environment !== 'production')) throw Error('Payments are unavailable.')
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
+      sessionStorage.setItem('cashfreeEnvironment', cashfree_environment)
       setStep('payment')
     } catch (err: unknown) {
       const msg = (err as Error).message || 'Booking failed. Please try again.'
@@ -248,7 +249,7 @@ export default function BookingFlow() {
               paymentSessionId={sessionStorage.getItem('cashfreePaymentSessionId') || ''}
               amount={displayPriceCents}
               currency={displayCurrency}
-              environment="sandbox"
+              environment={(sessionStorage.getItem('cashfreeEnvironment') || 'sandbox') as 'sandbox' | 'production'}
               onSuccess={({ orderId }) => {
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')

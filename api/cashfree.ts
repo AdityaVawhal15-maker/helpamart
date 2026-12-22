@@ -21,7 +21,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const { env } = paymentConfiguration()
     let existing = db.from('hm_bookings').select('id,cashfree_order_id,payment_status,price_cents,currency,start_at,service_price_cents')
-      .eq('mentee_id', user.id).eq('payment_provider', 'cashfree').in('status', ['reserved','pending','confirmed'])
+      .eq('mentee_id', user.id).eq('payment_provider', 'cashfree').in('status', ['reserved','pending','payment_pending','paid_pending_meeting','confirmed'])
     if (body.action === 'create-order' && typeof body.bookingId === 'string') {
       existing = existing.eq('id', body.bookingId)
     } else if (body.action === 'init-paid-booking' && typeof body.mentorSlug === 'string' && Number.isFinite(Date.parse(body.startAt))) {
@@ -68,6 +68,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       order_meta: { return_url: app + '/booking-payment-result?order_id=' + id, notify_url: app + '/api/cashfree-webhook' },
     })
     if (order.order_id !== id || !order.payment_session_id) throw Error()
+    // Transition booking from reserved to payment_pending after order creation
+    await db.from('hm_bookings').update({ status: 'payment_pending', updated_at: new Date().toISOString() })
+      .eq('id', saved.id).eq('status', 'reserved').eq('payment_status', 'pending')
     return res.json({ booking_id: saved.id, order_id: id, payment_session_id: order.payment_session_id, cashfree_environment: env })
   } catch (error) {
     if (error instanceof RejectedOrder && pendingId) {

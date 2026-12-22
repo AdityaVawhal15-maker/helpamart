@@ -18,7 +18,7 @@ export async function settleBooking(db: SupabaseClient, orderId: string, owner?:
   const payment = await successfulPayment(orderId, booking.price_cents, booking.currency)
   if (payment) {
     const now = new Date().toISOString()
-    const update = await db.from('hm_bookings').update({ payment_status: 'completed', cashfree_payment_id: String(payment.cf_payment_id), paid_at: now, updated_at: now })
+    const update = await db.from('hm_bookings').update({ payment_status: 'completed', status: 'paid_pending_meeting', cashfree_payment_id: String(payment.cf_payment_id), paid_at: now, updated_at: now })
       .eq('id', booking.id).eq('cashfree_order_id', orderId).in('payment_status', ['pending', 'failed'])
     if (update.error) throw update.error
     const latest = await read()
