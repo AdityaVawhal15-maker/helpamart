@@ -88,7 +88,7 @@ function AdminChallenge({children}: {children:ReactNode}) {
     {access==='verify' && <>
       {qr && <><p>Scan this private code with your authenticator.</p><img alt="Authenticator enrollment QR code" className="w-52" src={qr}/></>}
       <form onSubmit={e=>{e.preventDefault();void verify()}}>
-        <label>Authenticator code<input className="field block my-4" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
+        <label className="field-label">Authenticator code<input className="field-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
         <button className="btn-ink" type="submit" disabled={busy || !/^\d{6}$/.test(code)}>Verify code</button>
       </form>
     </>}
@@ -128,8 +128,8 @@ export default function AccountSecurity() {
   return <main className="max-w-lg mx-auto px-6 py-32 min-h-screen">
     <h1 className="text-display-md mb-6">{recovery?'Reset password':'Sign in with password'}</h1>
     <form className="space-y-4" onSubmit={e=>{e.preventDefault();void submit()}}>
-      {!user && <label className="block">Email<input className="field block w-full" required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
-      {(user || !recovery) && <label className="block">{recovery?'New password (12 or more characters)':'Password'}<input className="field block w-full" required minLength={recovery?12:1} type="password" autoComplete={recovery?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      {!user && <label className="field-label">Email<input className="field-input" required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
+      {(user || !recovery) && <label className="field-label">{recovery?'New password (12 or more characters)':'Password'}<input className="field-input" required minLength={recovery?12:1} type="password" autoComplete={recovery?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       <button className="btn-ink" disabled={busy || loading}>{recovery ? (user?'Save password':'Send recovery link') : 'Sign in'}</button>
       <p role="status">{message}</p><Link className="underline" to={recovery?'/login':'/recover'}>{recovery?'Back to sign in':'Forgot password?'}</Link>
     </form>

@@ -50,6 +50,7 @@ try {
   assert.ok(await qr.evaluate(async image=>{await image.decode();return image.naturalWidth>0}))
   assert.equal(await page.getByText('not-for-display').count(),0)
   const input=page.getByLabel('Authenticator code')
+  assert.ok(await input.isVisible(),'Authenticator code input must be visible')
   await input.fill('010203')
   await page.getByRole('button',{name:'Verify code'}).click()
   await page.getByText(/Verification failed/).waitFor()
