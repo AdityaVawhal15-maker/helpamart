@@ -161,6 +161,7 @@ function Onboarding() {
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
+  const hydratedRevisionRef = useRef<string | null>(null)
 
   // Step 1 — Basic Information
   const [fullName, setFullName] = useState('')
@@ -225,14 +226,16 @@ function Onboarding() {
     } finally { setReady(true) }
   }, [])
 
-  // Hydrate from authenticated user / existing mentor record
+  // Hydrate from authenticated user / existing mentor record once local draft check completes
   useEffect(() => {
-    if (ready) return
+    if (!ready) return
     if (user) {
       if (user.name && !fullName) setFullName(user.name)
       if (user.email) setEmail(user.email)
     }
-    if (mentor) {
+    const revisionKey = mentor ? `${mentor.id}:${mentor.updatedAt || ''}` : null
+    if (mentor && revisionKey && hydratedRevisionRef.current !== revisionKey) {
+      hydratedRevisionRef.current = revisionKey
       // Keep a failed write on reload without allowing another account's draft to win.
       try {
         const local=JSON.parse(localStorage.getItem(draftKey) || '{}')
@@ -272,7 +275,7 @@ function Onboarding() {
         )
       }
     }
-  }, [mentor, user])
+  }, [ready, mentor, user])
 
   // Persist local draft automatically as user edits
   useEffect(() => {

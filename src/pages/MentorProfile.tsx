@@ -239,7 +239,12 @@ export default function MentorProfile() {
   const isDemo = Boolean(mentor.isDemo)
   const priceFor = (service: MentorService) => isDemo
     ? formatPriceLabel(service.priceCents, service.currency)
-    : formatPriceLabel(quotedPrice)
+    : formatPriceLabel(
+        selectedService?.id === service.id && quotedPrice !== null
+          ? quotedPrice
+          : service.priceCents,
+        service.currency,
+      )
   const isVerified = !isDemo && mentor.isVerified === true
   const hasRealReviews =
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
