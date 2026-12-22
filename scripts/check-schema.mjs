@@ -11,13 +11,23 @@ async function check(path, apikey, rpc=false) {
   const body = await result.json()
   if (rpc ? body!==true : !Array.isArray(body) || body.length) throw Error('Schema guard failed')
 }
+const careers = process.env.HELPAMART_CAREERS === 'enabled'
+const careerTables = [
+  'hm_career_departments',
+  'hm_career_jobs',
+  'hm_career_applications',
+  'hm_career_application_events',
+  'hm_career_email_queue',
+]
 const types = readFileSync(new URL('../src/database.generated.ts',import.meta.url),'utf8')
 const tables = Array.from(types.matchAll(/^  (hm_\w+): \{\n([^}]+)\}/gm),m=>[m[1],Array.from(m[2].matchAll(/^    (\w+):/gm),f=>f[1]).join(',')])
-if (tables.length!==27) throw Error('Missing database types')
+if (tables.length!==32) throw Error('Missing database types')
 for (const [name,columns] of tables) {
+  if (!careers && careerTables.includes(name)) continue
   const path = name+'?select='+columns+'&limit=0'
-  if (['hm_languages','hm_mentors','hm_community_posts','hm_community_replies'].includes(name)) await check(path,key)
+  if (['hm_languages','hm_mentors','hm_community_posts','hm_community_replies', ...(careers ? ['hm_career_departments','hm_career_jobs'] : [])].includes(name)) await check(path,key)
   if (server) await check(path,server)
 }
 if (server) await check('rpc/hm_operations_ready',server,true)
+if (server && careers) await check('rpc/hm_careers_ready',server,true)
 console.log(server ? 'Checked public and server schema' : 'Checked public schema only')

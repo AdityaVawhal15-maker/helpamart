@@ -51,6 +51,112 @@ export interface DatabaseRows {
     timezone: string
     updated_at: string
   }
+  hm_career_application_events: {
+    actor_id: string | null
+    application_id: string
+    created_at: string
+    event_type: string
+    id: string
+    metadata: Json
+    next_status: string | null
+    note: string | null
+    previous_status: string | null
+  }
+  hm_career_applications: {
+    additional_info: string | null
+    application_ref: string
+    availability: string
+    city: string
+    college_university: string | null
+    created_at: string
+    degree_specialization: string | null
+    department_name: string
+    education_status: string
+    email: string
+    email_normalized: string
+    full_name: string
+    github_url: string | null
+    graduation_year: string | null
+    id: string
+    idempotency_key: string
+    job_id: string
+    job_slug: string
+    job_title: string
+    linkedin_url: string | null
+    phone: string | null
+    portfolio_url: string | null
+    previous_experience: string | null
+    privacy_acknowledged: boolean
+    project_links: string | null
+    relevant_skills: string
+    resume_object_path: string
+    resume_original_name: string
+    resume_scan_status: string
+    resume_sha256: string
+    resume_size_bytes: number
+    retention_until: string
+    review_notes: string | null
+    role_question_answer: string
+    role_question_prompt: string
+    status: string
+    unpaid_acknowledged: boolean
+    updated_at: string
+    why_helpamart: string
+  }
+  hm_career_departments: {
+    created_at: string
+    description: string
+    id: string
+    name: string
+    slug: string
+    sort_order: number
+    updated_at: string
+  }
+  hm_career_email_queue: {
+    application_id: string | null
+    attempts: number
+    created_at: string
+    id: string
+    kind: string
+    last_error: string | null
+    next_retry_at: string
+    payload: Json
+    reference_id: string
+    sent_at: string | null
+    status: string
+    updated_at: string
+  }
+  hm_career_jobs: {
+    about_role: string
+    application_deadline: string | null
+    application_process: string[]
+    closed_at: string | null
+    compensation_summary: string
+    created_at: string
+    department_id: string
+    duration: string | null
+    eligibility_notes: string | null
+    faqs: Json
+    helpful_skills: string[]
+    id: string
+    internship_type: string
+    location: string
+    openings_count: number | null
+    published_at: string | null
+    role_question: string
+    sample_projects: string[]
+    slug: string
+    sort_order: number
+    status: string
+    supervision_feedback: string
+    title: string
+    updated_at: string
+    weekly_commitment: string | null
+    what_you_will_learn: string[]
+    what_you_will_work_on: string[]
+    who_should_apply: string[]
+    work_mode: string
+  }
   hm_community_likes: {
     created_at: string
     id: string
