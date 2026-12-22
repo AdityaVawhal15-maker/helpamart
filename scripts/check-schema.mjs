@@ -15,12 +15,9 @@ const types = readFileSync(new URL('../src/database.generated.ts',import.meta.ur
 const tables = Array.from(types.matchAll(/^  (hm_\w+): \{\n([^}]+)\}/gm),m=>[m[1],Array.from(m[2].matchAll(/^    (\w+):/gm),f=>f[1]).join(',')])
 if (tables.length!==27) throw Error('Missing database types')
 for (const [name,columns] of tables) {
-  const operations=process.env.HELPAMART_OPERATIONS==='enabled'
-  if(!operations && ['hm_events','hm_deliveries','hm_limits','hm_moderation','hm_exceptions'].includes(name)) continue
-  const active=operations?columns:columns.split(',').filter(c=>!['hidden','authorized_at','expires_at'].includes(c)).join(',')
-  const path = name+'?select='+active+'&limit=0'
+  const path = name+'?select='+columns+'&limit=0'
   if (['hm_languages','hm_mentors','hm_community_posts','hm_community_replies'].includes(name)) await check(path,key)
   if (server) await check(path,server)
 }
-if (server) await check(process.env.HELPAMART_OPERATIONS==='enabled'?'rpc/hm_operations_ready':'rpc/helpamart_release_ready',server,true)
+if (server) await check('rpc/hm_operations_ready',server,true)
 console.log(server ? 'Checked public and server schema' : 'Checked public schema only')

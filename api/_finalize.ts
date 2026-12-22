@@ -234,7 +234,7 @@ async function sendMenteeBookingEmail(opts: {
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export async function finalize(db: SupabaseClient, userId: string, bookingId: string, requestId: string) {
   const { data: booking, error } = await db.from('hm_bookings')
-    .select('id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,session_language,cashfree_order_id,payment_provider,currency')
+    .select('id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency')
     .eq('id', bookingId).eq('mentee_id', userId).maybeSingle()
   if (error) throw error
   if (!booking || !['confirmed','pending','paid_pending_meeting'].includes(booking.status)) throw Error('Unavailable')
@@ -251,10 +251,10 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
   if (isValidMeetUrl(booking.meet_link) && booking.status === 'confirmed') return result(booking.meet_link)
   if (Date.parse(booking.start_at) <= Date.now()) throw Error('Past booking')
   // Verify payment with Cashfree before finalizing
-  if ((booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id ||
-      !await successfulPayment(booking.cashfree_order_id, booking.price_cents, booking.currency))) {
+  if (booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id || !booking.cashfree_payment_id)
     throw Error('Payment verification required')
-  }
+  const paid = await successfulPayment(booking.cashfree_order_id, booking.price_cents, booking.currency)
+  if (!paid || String(paid.cf_payment_id) !== booking.cashfree_payment_id) throw Error('Payment verification required')
   const claim = crypto.randomUUID()
   const { data: winner, error: lockError } = await db.from('hm_bookings')
     .update({ meet_claim: claim, meet_claimed_at: new Date().toISOString() })
@@ -281,7 +281,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
       throw failure
     }
     const { error: releaseError } = await db.from('hm_bookings').update({
-      status: 'cancelled', meet_claim: null, meet_claimed_at: null,
+      meet_claim: null, meet_claimed_at: null,
       updated_at: new Date().toISOString(),
     }).eq('id', bookingId).eq('meet_claim', claim).is('meet_link', null)
     if (releaseError) console.error('[FINALIZE] claim recovery required', { requestId })
@@ -323,43 +323,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
       }),
     ])
 
-    try {
-      const now = new Date().toISOString()
-      const dateStr = fmt(booking.start_at, booking.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-      const startTime = fmt(booking.start_at, booking.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-      const amountDisplay = `₹${Math.round(priceCents / 100)}`
-
-      const menteeNotificationMessage = `Your session with ${mentorName} is confirmed for ${dateStr} at ${startTime}. Service: ${booking.service_title || 'Mentorship Session'}. Amount: ${amountDisplay}. Click to join the Google Meet.`
-      const mentorNotificationMessage = `New session booked with ${menteeName}. ${dateStr} at ${startTime}. Service: ${booking.service_title || 'Mentorship Session'}. Amount: ${amountDisplay}. Click to join the Google Meet.`
-
-      const notifications = [
-        {
-          user_id: userId,
-          title: 'Session Confirmed',
-          message: menteeNotificationMessage,
-          link: meetUrl,
-          read: false,
-          created_at: now,
-          updated_at: now,
-        },
-      ]
-      if (mentor?.user_id) {
-        notifications.push({
-          user_id: mentor.user_id,
-          title: 'New Session Booked',
-          message: mentorNotificationMessage,
-          link: meetUrl,
-          read: false,
-          created_at: now,
-          updated_at: now,
-        })
-      }
-      const { error } = await db.from('hm_notifications').insert(notifications)
-      if (error) throw error
-      console.log('[FINALIZE] Notifications created with Meet URL')
-    } catch {
-      console.warn('[FINALIZE] Notification creation failed', { requestId })
-    }
+    // The booking trigger writes both in-app notices in the confirmation transaction.
   } catch {
     console.error('[FINALIZE] delivery failed', { requestId })
   }

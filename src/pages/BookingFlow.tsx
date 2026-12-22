@@ -86,11 +86,11 @@ export default function BookingFlow() {
     let cancelled = false
     async function checkSessionCount() {
       try {
-        if (!slug) {
+        if (!slug || !state?.service?.id) {
           if (!cancelled) setCheckingPrice(false)
           return
         }
-        const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}`)
+        const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}&serviceId=${encodeURIComponent(state.service.id)}`)
         if (res.ok) {
           await res.json()
           if (!cancelled) setCheckingPrice(false)
@@ -129,7 +129,7 @@ export default function BookingFlow() {
   const displayCurrency = service.currency || 'INR'
 
   async function confirmBooking() {
-    if (submitting) return
+    if (submitting || !import.meta.env.HELPAMART_SANDBOX) return
     if (!user) { navigate(`/login?next=/mentor/${slug}`); return }
 
     setSubmitting(true)
@@ -149,7 +149,7 @@ export default function BookingFlow() {
           'X-Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          action: 'init-paid-booking', phone,
+          action: 'init-paid-booking', phone, expectedPriceCents: displayPriceCents,
           mentorSlug: slug,
           serviceId: service.id || service.title,
           startAt,
@@ -176,7 +176,7 @@ export default function BookingFlow() {
         navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
         return
       }
-      if (!cashfree_environment || (cashfree_environment !== 'sandbox' && cashfree_environment !== 'production')) throw Error('Payments are unavailable.')
+      if (cashfree_environment !== 'sandbox' || json.amount_cents !== displayPriceCents) throw Error('Payments are unavailable.')
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
@@ -397,13 +397,13 @@ export default function BookingFlow() {
             </p>
           </div>
 
-          <label className="field-label mb-4">Payment phone number
+          {!import.meta.env.HELPAMART_SANDBOX ? <p role="status">Payments are temporarily unavailable.</p> : <label className="field-label mb-4">Payment phone number
             <input className="field-input" type="tel" autoComplete="tel-national" maxLength={10} placeholder="10 digits" value={phone}
               onChange={e=>setPhone(e.target.value.replace(/\D/g,''))}/>
-          </label>
+          </label>}
           <button
             onClick={confirmBooking}
-            disabled={step === 'processing' || submitting || checkingPrice || phone.length!==10}
+            disabled={!import.meta.env.HELPAMART_SANDBOX || step === 'processing' || submitting || checkingPrice || phone.length!==10}
             className="btn-ink w-full disabled:opacity-60"
           >
             {step === 'processing' ? t('booking.confirming') : t('booking.confirmBtn')}

@@ -112,7 +112,7 @@ export interface DatabaseRows {
     description: string
     entry_type: string
     id: string
-    idempotency_key: string | null
+    idempotency_key: string
     reference_id: string
     reference_type: string
   }

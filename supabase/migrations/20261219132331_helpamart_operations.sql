@@ -44,7 +44,7 @@ alter table public.hm_community_posts add column hidden boolean not null default
 alter table public.hm_community_replies add column hidden boolean not null default false;
 alter table public.hm_bookings add column expires_at timestamptz;
 alter table public.hm_google_service_connections add column authorized_at timestamptz;
-create index hm_pending_expiry on public.hm_bookings(expires_at) where status='pending';
+create index hm_pending_expiry on public.hm_bookings(expires_at) where status in ('reserved','payment_pending');
 create index hm_feed on public.hm_community_posts(created_at desc) where not hidden;
 create index hm_recent_sessions on public.hm_bookings(created_at desc);
 create index hm_directory_languages on public.hm_mentors using gin(languages) where status='published';
@@ -102,9 +102,9 @@ create function hm_private.rereview() returns trigger language plpgsql set searc
 begin
  if current_user='authenticated' and old.verification_state='approved' and
   (new.name,new.role,new.company,new.education,new.companies,new.years_experience,new.linkedin_url,new.website_url,new.photo_url,
-   new.categories,new.skills,new.language_details,new.intro,new.about) is distinct from
+   new.categories,new.skills,new.services,new.language_details,new.intro,new.about) is distinct from
   (old.name,old.role,old.company,old.education,old.companies,old.years_experience,old.linkedin_url,old.website_url,old.photo_url,
-   old.categories,old.skills,old.language_details,old.intro,old.about)
+   old.categories,old.skills,old.services,old.language_details,old.intro,old.about)
  then
   new.verification_state:='submitted'; new.status:='draft'; new.is_verified:=false;
   new.review_requested_at:=clock_timestamp();
@@ -136,10 +136,10 @@ begin
    raise exception 'Terminal booking' using errcode='23514';
   end if;
   if not
-   ((old.status='reserved' and new.status in ('payment_pending','expired','cancelled')) or
-    (old.status='pending' and new.status in ('payment_pending','confirmed','cancelled','expired')) or
-    (old.status='payment_pending' and new.status in ('paid_pending_meeting','cancelled')) or
-    (old.status='paid_pending_meeting' and new.status in ('confirmed','cancelled','expired')) or
+   ((old.status='reserved' and new.status in ('payment_pending','paid_pending_meeting','expired','cancelled')) or
+    (old.status='pending' and new.status in ('payment_pending','paid_pending_meeting','confirmed','cancelled','expired')) or
+    (old.status='payment_pending' and new.status in ('paid_pending_meeting','expired','cancelled')) or
+    (old.status='paid_pending_meeting' and new.status in ('confirmed','cancelled','refund_pending')) or
     (old.status='confirmed' and new.status in ('completed','cancelled','refund_pending')) or
     (old.status='refund_pending' and new.status in ('cancelled')))
   then raise exception 'Invalid booking transition: % -> %', old.status, new.status using errcode='23514'; end if;
@@ -155,7 +155,7 @@ begin
  new.updated_at:=clock_timestamp();
  return new;
 end $$;
-create trigger validate_booking before insert or update on public.hm_bookings for each row execute function hm_private.booking_checks();
+create trigger validate_booking before insert or update of status,start_at,end_at,payment_status,mentor_id on public.hm_bookings for each row execute function hm_private.booking_checks();
 
 create function hm_private.absence_checks() returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -264,7 +264,7 @@ language plpgsql set search_path='' as $$
 begin
  if not hm_private.staff(actor) then return false; end if;
  if action='booking.cancel' then
-  update public.hm_bookings set status='cancelled' where id=subject and start_at>now() and status='confirmed'
+  update public.hm_bookings set status=case when payment_status='completed' then 'refund_pending' else 'cancelled' end where id=subject and start_at>now() and status='confirmed'
     and mentee_id<>actor and mentor_id not in(select id from public.hm_mentors where user_id=actor);
  elsif action='udaan.assign' then
   update public.hm_udaan_enrollments set mentor_id=value::uuid,updated_at=now() where id=subject and enrollment_status='active'
@@ -336,98 +336,6 @@ begin
  and mentor_id in(select id from public.hm_mentors where user_id=auth.uid() and archived_at is null);
  if found then return query select true,null::text; else return query select false,'Session cannot be completed'; end if;
 end $$;
-
--- ─── Upgraded trigger: guard_mentor_reservation ─────────────────────────────
--- Extends overlap protection to all active states (reserved, payment_pending,
--- paid_pending_meeting, confirmed). Removes complimentary-session logic
--- (replaced by paid-only model). Preserves terminal booking protection,
--- double-booking prevention, buffer time, daily limits, idempotency,
--- meeting-link validation, timezone handling.
-create or replace function hm_private.guard_mentor_reservation() returns trigger language plpgsql security definer set search_path = '' as $$
-declare config public.hm_mentors%rowtype;
-declare day_start timestamptz;
-declare gap interval;
-begin
-  new.updated_at := clock_timestamp();
-  if tg_op='update' and old.status in ('cancelled','completed','expired') and new.status<>old.status then
-    raise exception 'Terminal booking' using errcode='23514';
-  end if;
-  if new.status not in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed') then return new; end if;
-  if new.status in ('confirmed','paid_pending_meeting') and (new.meet_link is null or new.meet_link !~ '^https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}$') then
-    raise exception 'A confirmed booking requires a meeting' using errcode='23514';
-  end if;
-  if tg_op='update' and old.status in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed')
-      and (old.mentor_id,old.start_at,old.end_at) is not distinct from (new.mentor_id,new.start_at,new.end_at)
-    then return new; end if;
-  if new.idempotency_key is not null then
-    perform pg_advisory_xact_lock(hashtextextended(new.mentee_id::text || new.idempotency_key,0));
-    if exists (select from public.hm_bookings b where b.mentee_id=new.mentee_id
-      and b.idempotency_key=new.idempotency_key and b.id<>new.id and b.status<>'cancelled')
-    then raise exception 'Duplicate confirmation' using errcode='23505'; end if;
-  end if;
-  select * into strict config from public.hm_mentors where id=new.mentor_id for update;
-  if config.status <> 'published' or new.start_at <= now() or new.end_at <= new.start_at then
-    raise exception 'Invalid reservation' using errcode='23514';
-  end if;
-  gap := make_interval(mins=>greatest(config.buffer_minutes,0));
-  day_start := date_trunc('day', new.start_at, config.timezone);
-  if exists (select from public.hm_bookings b where b.mentor_id=new.mentor_id and b.id<>new.id
-    and b.status in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed')
-    and b.start_at<new.end_at+gap and b.end_at>new.start_at-gap)
-    or (select count(*) from public.hm_bookings b where b.mentor_id=new.mentor_id and b.id<>new.id
-      and b.status in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed','completed')
-      and b.start_at>=day_start
-      and b.start_at<((day_start at time zone config.timezone + interval '1 day') at time zone config.timezone)) >= config.max_bookings_per_day
-  then raise exception 'Slot unavailable' using errcode='23P01'; end if;
-  return new;
-end $$;
-revoke all on function hm_private.guard_mentor_reservation() from public, anon, authenticated;
-drop trigger if exists guard_mentor_reservation on public.hm_bookings;
-create trigger guard_mentor_reservation before insert or update of status,mentor_id,start_at,end_at
-on public.hm_bookings for each row execute function hm_private.guard_mentor_reservation();
-
--- ─── Upgraded trigger: review_guard ─────────────────────────────────────────
--- Updated for normalized service storage and paid-only submission requirements.
--- Requires at least one valid active paid service in hm_mentor_services for
--- mentor publication.
-create or replace function hm_private.review_guard() returns trigger language plpgsql set search_path='' as $$
-begin
- if tg_op='UPDATE' and new.profile_view_count<>old.profile_view_count then return new; end if;
- if current_user='authenticated' then
-  if new.verification_state not in ('draft','changes_requested','approved') then
-    raise exception 'Application locked' using errcode='42501';
-  end if;
-  if new.review_requested_at is not null and (tg_op='INSERT' or new.review_requested_at is distinct from old.review_requested_at) then
-    if new.verification_state='approved' then raise exception 'Already approved' using errcode='42501'; end if;
-    new.review_requested_at:=clock_timestamp();
-    new.verification_state:='submitted';
-  end if;
- end if;
- if not exists(select from pg_catalog.pg_timezone_names where name=new.timezone)
- or cardinality(new.languages)<>jsonb_array_length(new.language_details)
- or cardinality(new.languages)<>(select count(distinct l.code) from jsonb_array_elements(new.language_details) with ordinality a(v,n)
-  join public.hm_languages l on l.code=v->>'code' and l.english=new.languages[n]
-  where v->>'proficiency' in ('native','professional','conversational','basic') and v->>'mode' in ('spoken','written','both'))
- then raise exception 'Invalid timezone or language details' using errcode='23514'; end if;
- if new.verification_state in ('submitted','under_review','approved') and
-  (trim(new.name)='' or trim(new.role)='' or trim(new.intro)='' or cardinality(new.languages)=0
-   or not exists(select from jsonb_array_elements(new.services) v where length(trim(v->>'title'))>0
-    and (v->>'durationMinutes')::integer between 15 and 180 and coalesce(v->>'active','true')='true')
-   or not exists(select from jsonb_array_elements(new.availability) v where v->>'enabled'='true'
-    and (v->>'weekday')::integer between 0 and 6 and (v->>'startTime')::time < (v->>'endTime')::time))
- then raise exception 'Incomplete application' using errcode='23514'; end if;
- -- Require at least one active paid service in hm_mentor_services for publication
- if new.verification_state='approved' and not exists(
-   select 1 from public.hm_mentor_services s where s.mentor_id=new.id and s.active=true and s.price_cents>0
- ) then
-   raise exception 'At least one active paid service required for publication' using errcode='23514';
- end if;
- new.updated_at:=clock_timestamp();
- return new;
-end $$;
-revoke all on function hm_private.review_guard() from public, anon, authenticated;
-drop trigger if exists enforce_mentor_review on public.hm_mentors;
-create trigger enforce_mentor_review before insert or update on public.hm_mentors for each row execute function hm_private.review_guard();
 
 -- ─── Upgraded trigger: change_notice ────────────────────────────────────────
 -- Reviewed alongside booking_events trigger to prevent duplicate notifications.

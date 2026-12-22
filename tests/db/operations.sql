@@ -27,8 +27,8 @@ set role service_role;
 do $$ begin
  assert (select public.hm_moderate(id,'00000000-0000-4000-8000-000000000003','hidden') from public.hm_moderation);
  begin
-  insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,price_cents)
-  select id,'00000000-0000-4000-8000-000000000002','test',now()+interval '12 days',now()+interval '12 days 1 hour',9900 from public.hm_mentors where slug='fixture';
+  insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,price_cents,service_price_cents,cashfree_order_id)
+  select id,'00000000-0000-4000-8000-000000000002',(select id::text from public.hm_mentor_services where active and mentor_id=hm_mentors.id limit 1),now()+interval '12 days',now()+interval '12 days 30 minutes',9900,9900,gen_random_uuid()::text from public.hm_mentors where slug='fixture';
   raise exception 'exception ignored';
  exception when exclusion_violation then null; end;
 end $$;
@@ -45,6 +45,8 @@ update public.hm_mentors set company='Changed' where slug='fixture';
 do $$ begin
  assert (select verification_state='submitted' and not is_verified and status='draft' from public.hm_mentors where slug='fixture');
 end $$;
+set role anon;
+do $$ begin assert not exists(select from public.hm_mentor_services); end $$;
 rollback to edited;
 do $$ begin assert (select status='published' from public.hm_mentors where slug='fixture');end $$;
 reset role;

@@ -142,7 +142,11 @@ export default function MentorProfile() {
           return
         }
 
-        const services = parseArr(data.services).filter(s => s.active !== false)
+        const {data: offers, error: offerError} = await supabase.from('hm_mentor_services')
+          .select('id,title,description,duration_minutes,price_cents,currency,format')
+          .eq('mentor_id',data.id).eq('active',true).order('sort_order')
+        if (offerError) throw offerError
+        const services = (offers ?? []).map(s => ({...s, durationMinutes:s.duration_minutes, priceCents:s.price_cents}))
         const prices = services
           .map((s: any) => (typeof s.priceCents === 'number' ? s.priceCents : null))
           .filter((p: any): p is number => p !== null)

@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize, serverDb } from './_auth.js'
 import { finalize } from './_finalize.js'
 import { GoogleMeetError } from './_googleMeet.js'
-import { offer, openSlots, reserve } from './_reservation.js'
+import { offer, openSlots } from './_reservation.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const requestId = crypto.randomUUID()
@@ -45,11 +45,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if(result.error || !result.data) return res.status(409).end()
       return res.json(slot)
     }
-    const key = req.headers['x-idempotency-key']
-    if (typeof key !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key)) return res.status(400).json({ error: 'Reload the booking page.' })
-    const saved = await reserve(db, user.id, req.body ?? {}, key)
-    if ('error' in saved) return res.status(409).json(saved)
-    return res.json(await finalize(db, user.id, saved.id, requestId))
+    // Checkout alone can create a paid reservation. Retry only an existing owned booking.
+    if(typeof req.body?.bookingId!=='string') return res.status(409).json({error:'Use checkout to reserve a session.'})
+    return res.json(await finalize(db,user.id,req.body.bookingId,requestId))
   } catch (error) {
     const code = error instanceof GoogleMeetError ? error.code : 'BOOKING_UNAVAILABLE'
     console.error('[BOOK]', { requestId, code })

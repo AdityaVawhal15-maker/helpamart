@@ -8,7 +8,7 @@ export async function offer(db: SupabaseClient, slug: string, serviceId?: string
   if (!slug || typeof slug !== 'string' || slug.length > 250) return null
   const { data: mentor, error } = await db.from('hm_mentors')
     .select('id,user_id,slug,name,services,availability,timezone,buffer_minutes,advance_days,min_notice_hours,max_bookings_per_day,languages,updated_at,archived_at')
-    .eq('slug', slug).eq('status', 'published').is('archived_at', null).maybeSingle()
+    .eq('slug', slug).eq('status', 'published').eq('verification_state','approved').is('archived_at', null).maybeSingle()
   if (error) throw error
   if (!mentor) return null
 
@@ -41,7 +41,7 @@ export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaite
   if (!service) return []
   const now = Date.now()
   const query = db.from('hm_bookings').select('start_at,end_at')
-    .eq('mentor_id', mentor.id).in('status', ['pending','confirmed','completed'])
+    .eq('mentor_id', mentor.id).in('status', ['reserved','pending','payment_pending','paid_pending_meeting','confirmed','completed'])
     .gt('end_at', new Date(now - 86400000).toISOString())
     .lt('start_at', new Date(now + (mentor.advance_days + 1) * 86400000).toISOString()).limit(1000)
   if (exclude) query.neq('id',exclude)
@@ -60,7 +60,7 @@ export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaite
   }, service.durationMinutes, data, now)
 }
 
-export type RequestData = { mentorSlug: string; serviceId: string; timezone: string; startAt: string; sessionLanguage?: string }
+export type RequestData = { mentorSlug: string; serviceId: string; expectedPriceCents?: number; timezone: string; startAt: string; sessionLanguage?: string }
 
 export async function reserve(db: SupabaseClient, userId: string, body: RequestData, key?: string) {
   const offering = await offer(db, body.mentorSlug, body.serviceId)
@@ -69,6 +69,7 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   if (mentor.user_id===userId) return {error:'Choose a different mentor.'}
   // Every session must be paid — price is always positive from the service table
   if (!price || price <= 0) return { error: 'This service has no valid price. Please contact support.' }
+  if (body.expectedPriceCents !== price) return {error:'Price changed. Refresh the service before checkout.'}
   if (body.timezone !== mentor.timezone || typeof body.startAt !== 'string') return { error: 'Please select a new slot.' }
   const slot = (await openSlots(db, offering)).find(s => s.start === body.startAt)
   if (!slot) return { error: 'This time is no longer available. Choose another slot.' }

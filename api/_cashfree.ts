@@ -33,42 +33,24 @@ export function matchesPayment(payment: Payment, orderId: string, amount: number
 
 export class RejectedOrder extends Error {}
 
-export function cashfreeEnvironment() {
-  const env = process.env.CASHFREE_ENVIRONMENT
-  if (env === 'production') return 'production'
-  if (env === 'sandbox') return 'sandbox'
-  return 'sandbox'
-}
-
+// The cutover candidate cannot initiate, settle or refund live transactions.
+// Preview and local tests may use the sandbox only.
 export function sandboxPaymentsAllowed() {
-  // Sandbox payments are always allowed when credentials are configured.
-  // Production payments require CASHFREE_ENVIRONMENT=production and explicit owner authorization.
-  if (process.env.CASHFREE_ENVIRONMENT === 'production') return false;
-  return !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim();
-}
-
-export function productionPaymentsAllowed() {
-  // Production payments are only allowed when explicitly configured and approved.
-  return process.env.CASHFREE_ENVIRONMENT === 'production'
-    && !!process.env.CASHFREE_APP_ID?.trim()
-    && !!process.env.CASHFREE_SECRET_KEY?.trim();
+  const target = process.env.VERCEL_ENV
+  const testing = target === 'preview' || target === 'development' || (!target && process.env.NODE_ENV !== 'production')
+  return testing && process.env.CASHFREE_ENVIRONMENT === 'sandbox' &&
+    !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
 }
 
 export function paymentConfiguration() {
-  const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key } = process.env
-  if (!id || !key) throw Error('Missing payment configuration')
-  return { id, key, env: cashfreeEnvironment(), production: productionPaymentsAllowed() }
-}
-
-export function cashfreeBaseUrl() {
-  return process.env.CASHFREE_ENVIRONMENT === 'production'
-    ? 'https://api.cashfree.com/pg'
-    : 'https://sandbox.cashfree.com/pg'
+  const { CASHFREE_APP_ID: id, CASHFREE_SECRET_KEY: key, CASHFREE_ENVIRONMENT: env } = process.env
+  if (!sandboxPaymentsAllowed() || !id || !key) throw Error('Missing payment configuration')
+  return { id, key, env }
 }
 
 export async function cashfree(path: string, body?: object) {
   const { id, key } = paymentConfiguration()
-  const base = cashfreeBaseUrl()
+  const base = 'https://sandbox.cashfree.com/pg'
   const res = await fetch(base + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(9000),
     headers: { 'x-api-version': '2025-01-01', 'x-client-id': id, 'x-client-secret': key, 'Content-Type': 'application/json' },
@@ -86,6 +68,7 @@ export async function successfulPayment(id: string, amount: number, currency: st
   if (!validOrderId(id)) throw Error('Invalid order')
   const payments = await cashfree('/orders/' + id + '/payments')
   if (!Array.isArray(payments)) throw Error('Unexpected payment response')
+  if (payments.filter(p=>p.payment_status==='SUCCESS').length>1) throw Error('Multiple payments require reconciliation')
   const success = payments.find(p => p.payment_status === 'SUCCESS')
   if (success && !matchesPayment(success, id, amount, currency)) throw Error('Payment mismatch')
   return success as Payment | undefined

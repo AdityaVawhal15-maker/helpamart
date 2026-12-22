@@ -12,6 +12,9 @@ const subjects:Record<string,string>={
   'booking.confirmed':'Booking confirmed and Google Meet link ready',
   'booking.cancelled':'Session cancelled',
   'booking.rescheduled':'Session rescheduled',
+  'booking.expired':'Your unpaid reservation has expired',
+  'booking.refund_pending':'Booking cancellation awaiting refund review',
+  'booking.payment_pending':'Booking payment pending',
   'booking.completed':'Session completed',
   'booking.reminder':'Your mentorship session starts soon',
   'payment.completed':'Payment confirmed',
@@ -78,7 +81,7 @@ export async function processJobs(db:SupabaseClient) {
          order.order_currency!=='INR' || !['EXPIRED','TERMINATED'].includes(order.order_status)){held++;continue}
     } catch {held++;continue}
     const result=await db.from('hm_bookings').update({status:'expired',payment_status:'failed'})
-      .eq('id',row.id).in('status', ['reserved','payment_pending']).is('meet_claim',null).lt('expires_at',now)
+      .eq('id',row.id).eq('payment_status',row.payment_status).in('status', ['reserved','payment_pending']).is('meet_claim',null).lt('expires_at',now)
     if(result.error) throw result.error
   }
   const reminder=await db.rpc('hm_reminders')
