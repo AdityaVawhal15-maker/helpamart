@@ -1,0 +1,199 @@
+/* Scoped editorial styles for Helpamart Careers & Internships.
+ * Restrained Anthropic-inspired typography, whitespace, thin horizontal rules,
+ * accessible disclosure transitions, and branded controls.
+ */
+
+.hm-careers-scope {
+  background-color: var(--color-ivory);
+  color: var(--color-ink);
+}
+
+.hm-careers-divider {
+  border-color: rgba(21, 21, 21, 0.12);
+}
+
+/* Native accessible accordion for departments on /careers/jobs */
+.hm-dept-list details {
+  border-bottom: 1px solid rgba(21, 21, 21, 0.12);
+}
+
+.hm-dept-list details:first-of-type {
+  border-top: 1px solid rgba(21, 21, 21, 0.12);
+}
+
+.hm-dept-list summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s ease;
+}
+
+.hm-dept-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.hm-dept-list summary:hover {
+  background-color: rgba(21, 21, 21, 0.025);
+}
+
+.hm-dept-list summary:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -2px;
+}
+
+.hm-dept-icon {
+  position: relative;
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  color: var(--color-ink);
+}
+
+.hm-dept-icon::before,
+.hm-dept-icon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background-color: currentColor;
+  border-radius: 1px;
+  transform: translate(-50%, -50%);
+  transition: transform 0.22s var(--ease-premium), opacity 0.22s var(--ease-premium);
+}
+
+.hm-dept-icon::before {
+  width: 14px;
+  height: 1.5px;
+}
+
+.hm-dept-icon::after {
+  width: 1.5px;
+  height: 14px;
+}
+
+.hm-dept-list details[open] .hm-dept-icon::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+  opacity: 0;
+}
+
+.hm-dept-list details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.hm-dept-list details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hm-dept-list details::details-content {
+    transition: block-size 0.28s var(--ease-premium), content-visibility 0.28s, display 0.28s;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.hm-job-row {
+  transition: background-color 0.18s ease;
+}
+
+.hm-job-row:hover {
+  background-color: rgba(21, 21, 21, 0.032);
+}
+
+.hm-job-row:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -2px;
+}
+
+/* Restrained outlined filter dropdowns & search input */
+.hm-career-control {
+  width: 100%;
+  min-height: 2.875rem;
+  padding: 0.625rem 0.95rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(21, 21, 21, 0.18);
+  background-color: #FFFFFF;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.hm-career-control:hover {
+  border-color: rgba(21, 21, 21, 0.42);
+}
+
+.hm-career-control:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
+  border-color: var(--color-ink);
+}
+
+.hm-career-control--search {
+  padding-left: 2.5rem;
+}
+
+select.hm-career-control {
+  appearance: none;
+  padding-right: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23151515' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  select.hm-career-control,
+  select.hm-career-control::picker(select) {
+    appearance: base-select;
+  }
+
+  select.hm-career-control {
+    background-image: none;
+    padding-right: 0.95rem;
+  }
+
+  select.hm-career-control::picker(select) {
+    background: #FFFFFF;
+    border: 1px solid rgba(21, 21, 21, 0.18);
+    border-radius: 0.5rem;
+    padding: 0.35rem;
+    box-shadow: 0 12px 32px rgba(21, 21, 21, 0.08);
+  }
+
+  select.hm-career-control option {
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.35rem;
+  }
+
+  select.hm-career-control option:hover {
+    background: var(--color-ivory);
+  }
+}
+
+.hm-career-input {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(21, 21, 21, 0.22);
+  background-color: #FFFFFF;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.45;
+  transition: border-color 0.18s ease;
+}
+
+.hm-career-input:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
+  border-color: var(--color-ink);
+}
+
+.hm-career-input[aria-invalid="true"] {
+  border-color: var(--color-coral-deep);
+}

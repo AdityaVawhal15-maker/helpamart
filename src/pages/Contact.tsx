@@ -16,10 +16,12 @@ export default function Contact() {
   const [email, setEmail] = useState('')
   const [topic, setTopic] = useState(TOPICS[0])
   const [message, setMessage] = useState('')
+  const [companyWebsite, setCompanyWebsite] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [submitted, setSubmitted] = useState(false)
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null)
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) {
       setError('Please enter your name so we know how to address you.')
@@ -34,7 +36,30 @@ export default function Contact() {
       return
     }
     setError(null)
-    setSubmitted(true)
+    setSubmitting(true)
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          topic,
+          message: message.trim(),
+          companyWebsite,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.saved) {
+        setError(data.error || 'Could not send your message right now. Please email hello@helpamart.com.')
+        return
+      }
+      setSubmittedRef(data.referenceId || 'HM-MSG')
+    } catch {
+      setError('Network error while sending your message. Please retry or email hello@helpamart.com.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -61,7 +86,11 @@ export default function Contact() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-ink">Direct email</p>
-                  <p className="text-sm text-secondary mt-0.5">support@helpamart.in</p>
+                  <p className="text-sm text-secondary mt-0.5">
+                    <a href="mailto:hello@helpamart.com" className="underline underline-offset-4 hover:text-ink">
+                      hello@helpamart.com
+                    </a>
+                  </p>
                 </div>
               </div>
 
@@ -88,21 +117,23 @@ export default function Contact() {
 
           {/* Right Form Surface */}
           <div className="lg:col-span-7 bg-white border border-warm-grey rounded-3xl p-6 sm:p-10 shadow-[var(--shadow-soft)]">
-            {submitted ? (
+            {submittedRef ? (
               <div className="py-8 text-center space-y-5" role="status" aria-live="polite">
                 <div className="w-14 h-14 rounded-2xl bg-lime text-ink flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-7 h-7" />
                 </div>
-                <h2 className="text-display-md text-ink">Message recorded (Preview)</h2>
+                <h2 className="text-display-md text-ink">Message received</h2>
                 <p className="text-sm sm:text-base text-secondary max-w-md mx-auto leading-relaxed">
                   Thank you, <span className="font-semibold text-ink">{name}</span>. Your note
                   regarding <span className="font-semibold text-ink">{topic}</span> has been
-                  prepared in this prototype preview. For urgent matters, email{' '}
+                  routed to our team (reference{' '}
+                  <span className="font-mono font-semibold text-ink">{submittedRef}</span>). For
+                  follow-ups, email{' '}
                   <a
-                    href="mailto:support@helpamart.in"
+                    href="mailto:hello@helpamart.com"
                     className="font-semibold text-ink underline underline-offset-4"
                   >
-                    support@helpamart.in
+                    hello@helpamart.com
                   </a>
                   .
                 </p>
@@ -110,7 +141,7 @@ export default function Contact() {
                   <button
                     type="button"
                     onClick={() => {
-                      setSubmitted(false)
+                      setSubmittedRef(null)
                       setMessage('')
                     }}
                     className="btn-outline"
@@ -124,6 +155,18 @@ export default function Contact() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                <div className="visually-hidden" aria-hidden="true">
+                  <label htmlFor="contact-website-hp">Leave blank</label>
+                  <input
+                    id="contact-website-hp"
+                    name="companyWebsite"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={companyWebsite}
+                    onChange={(e) => setCompanyWebsite(e.target.value)}
+                  />
+                </div>
                 <div className="flex items-center gap-2.5 mb-2">
                   <MessageSquare className="w-5 h-5 text-ink" />
                   <h2 className="text-card-title text-ink">Send us a note</h2>
@@ -208,8 +251,8 @@ export default function Contact() {
                   <p className="text-xs text-secondary">
                     No automated spam. Real replies from the Helpamart team.
                   </p>
-                  <button type="submit" className="btn-ink">
-                    Send message
+                  <button type="submit" disabled={submitting} className="btn-ink disabled:opacity-60">
+                    {submitting ? 'Sending…' : 'Send message'}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
