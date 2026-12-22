@@ -20,13 +20,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!booking || (bookingId && bookingId !== booking.id)) return res.status(404).json({ error: 'Order unavailable.' })
     if (booking.status === 'cancelled') return res.status(409).json({ error: 'Booking cancelled. Contact support if you paid.' })
     let canResume = false
-    if (booking.status === 'pending' && booking.payment_status !== 'completed') {
+    if (['pending','reserved','payment_pending'].includes(booking.status) && booking.payment_status !== 'completed') {
       const order = await cashfree('/orders/' + orderId)
       if (order.order_id !== orderId || order.order_currency !== booking.currency ||
           minorUnits(order.order_amount) !== booking.price_cents) throw Error()
       if (['EXPIRED','TERMINATED'].includes(order.order_status)) {
-        const release = await auth.db.from('hm_bookings').update({ status:'cancelled', payment_status:'failed' })
-          .eq('id', booking.id).eq('status','pending').eq('payment_status',booking.payment_status).select('id').single()
+        const release = await auth.db.from('hm_bookings').update({ status:'expired', payment_status:'failed' })
+          .eq('id', booking.id).eq('status',booking.status).eq('payment_status',booking.payment_status).select('id').single()
         if (release.error) throw release.error
         return res.status(409).json({error:'Order expired. Please choose a new available slot.'})
       }

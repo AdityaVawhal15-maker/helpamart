@@ -68,6 +68,7 @@ export async function successfulPayment(id: string, amount: number, currency: st
   if (!validOrderId(id)) throw Error('Invalid order')
   const payments = await cashfree('/orders/' + id + '/payments')
   if (!Array.isArray(payments)) throw Error('Unexpected payment response')
+  if (payments.filter(p=>p.payment_status==='SUCCESS').length>1) throw Error('Multiple payments require reconciliation')
   const success = payments.find(p => p.payment_status === 'SUCCESS')
   if (success && !matchesPayment(success, id, amount, currency)) throw Error('Payment mismatch')
   return success as Payment | undefined

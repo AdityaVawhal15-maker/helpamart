@@ -44,7 +44,7 @@ alter table public.hm_community_posts add column hidden boolean not null default
 alter table public.hm_community_replies add column hidden boolean not null default false;
 alter table public.hm_bookings add column expires_at timestamptz;
 alter table public.hm_google_service_connections add column authorized_at timestamptz;
-create index hm_pending_expiry on public.hm_bookings(expires_at) where status='pending';
+create index hm_pending_expiry on public.hm_bookings(expires_at) where status in ('reserved','payment_pending');
 create index hm_feed on public.hm_community_posts(created_at desc) where not hidden;
 create index hm_recent_sessions on public.hm_bookings(created_at desc);
 create index hm_directory_languages on public.hm_mentors using gin(languages) where status='published';
@@ -102,9 +102,9 @@ create function hm_private.rereview() returns trigger language plpgsql set searc
 begin
  if current_user='authenticated' and old.verification_state='approved' and
   (new.name,new.role,new.company,new.education,new.companies,new.years_experience,new.linkedin_url,new.website_url,new.photo_url,
-   new.categories,new.skills,new.language_details,new.intro,new.about) is distinct from
+   new.categories,new.skills,new.services,new.language_details,new.intro,new.about) is distinct from
   (old.name,old.role,old.company,old.education,old.companies,old.years_experience,old.linkedin_url,old.website_url,old.photo_url,
-   old.categories,old.skills,old.language_details,old.intro,old.about)
+   old.categories,old.skills,old.services,old.language_details,old.intro,old.about)
  then
   new.verification_state:='submitted'; new.status:='draft'; new.is_verified:=false;
   new.review_requested_at:=clock_timestamp();
@@ -127,28 +127,40 @@ end $$;
 
 create function hm_private.booking_checks() returns trigger language plpgsql set search_path='' as $$
 begin
- if tg_op='INSERT' then new.expires_at:=now()+interval '20 minutes'; end if;
- if tg_op='UPDATE' and old.status<>new.status and not
-   ((old.status='pending' and new.status in ('confirmed','cancelled')) or
-    (old.status='confirmed' and new.status in ('completed','cancelled')))
- then raise exception 'Invalid booking transition' using errcode='23514'; end if;
+ if tg_op='INSERT' then
+  new.expires_at:=now()+interval '20 minutes';
+  if new.status is null then new.status:='reserved'; end if;
+ end if;
+ if tg_op='UPDATE' and old.status<>new.status then
+  if old.status in ('cancelled','completed','expired') then
+   raise exception 'Terminal booking' using errcode='23514';
+  end if;
+  if not
+   ((old.status='reserved' and new.status in ('payment_pending','paid_pending_meeting','expired','cancelled')) or
+    (old.status='pending' and new.status in ('payment_pending','paid_pending_meeting','confirmed','cancelled','expired')) or
+    (old.status='payment_pending' and new.status in ('paid_pending_meeting','expired','cancelled')) or
+    (old.status='paid_pending_meeting' and new.status in ('confirmed','cancelled','refund_pending')) or
+    (old.status='confirmed' and new.status in ('completed','cancelled','refund_pending')) or
+    (old.status='refund_pending' and new.status in ('cancelled')))
+  then raise exception 'Invalid booking transition: % -> %', old.status, new.status using errcode='23514'; end if;
+ end if;
  if new.status='confirmed' and not exists(select from public.hm_mentors where id=new.mentor_id and status='published') then
   raise exception 'Mentor no longer active' using errcode='23514';
  end if;
- if new.status in ('pending','confirmed') and exists(select from public.hm_exceptions e where
+ if new.status in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed') and exists(select from public.hm_exceptions e where
   e.mentor_id=new.mentor_id and e.starts_at<new.end_at and e.ends_at>new.start_at) then
   raise exception 'Mentor unavailable' using errcode='23P01';
  end if;
- if new.status<>'pending' or new.payment_status='completed' then new.expires_at:=null; end if;
+ if new.status not in ('reserved','payment_pending') or new.payment_status='completed' then new.expires_at:=null; end if;
  new.updated_at:=clock_timestamp();
  return new;
 end $$;
-create trigger validate_booking before insert or update on public.hm_bookings for each row execute function hm_private.booking_checks();
+create trigger validate_booking before insert or update of status,start_at,end_at,payment_status,mentor_id on public.hm_bookings for each row execute function hm_private.booking_checks();
 
 create function hm_private.absence_checks() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  perform from public.hm_mentors where id=new.mentor_id for update;
- if exists(select from public.hm_bookings where mentor_id=new.mentor_id and status in ('pending','confirmed')
+ if exists(select from public.hm_bookings where mentor_id=new.mentor_id and status in ('reserved','pending','payment_pending','paid_pending_meeting','confirmed')
    and start_at<new.ends_at and end_at>new.starts_at) then raise exception 'Resolve existing reservations first' using errcode='23P01'; end if;
  return new;
 end $$;
@@ -252,7 +264,7 @@ language plpgsql set search_path='' as $$
 begin
  if not hm_private.staff(actor) then return false; end if;
  if action='booking.cancel' then
-  update public.hm_bookings set status='cancelled' where id=subject and start_at>now() and status='confirmed'
+  update public.hm_bookings set status=case when payment_status='completed' then 'refund_pending' else 'cancelled' end where id=subject and start_at>now() and status='confirmed'
     and mentee_id<>actor and mentor_id not in(select id from public.hm_mentors where user_id=actor);
  elsif action='udaan.assign' then
   update public.hm_udaan_enrollments set mentor_id=value::uuid,updated_at=now() where id=subject and enrollment_status='active'
@@ -321,6 +333,30 @@ begin
  if not hm_private.active() then raise exception 'Account inactive' using errcode='42501'; end if;
  update public.hm_bookings set status='completed',completed_at=now(),updated_at=now()
  where id=bid and status='confirmed' and end_at<=now() and payment_status in ('completed','not_required')
- and mentor_id in(select id from public.hm_mentors where user_id=auth.uid());
+ and mentor_id in(select id from public.hm_mentors where user_id=auth.uid() and archived_at is null);
  if found then return query select true,null::text; else return query select false,'Session cannot be completed'; end if;
 end $$;
+
+-- ─── Upgraded trigger: change_notice ────────────────────────────────────────
+-- Reviewed alongside booking_events trigger to prevent duplicate notifications.
+-- Dedup check skips if the same notification was recently sent for this booking.
+create or replace function hm_private.change_notice() returns trigger language plpgsql security definer set search_path='' as $$
+declare msg text;
+begin
+  if old.status=new.status and old.start_at=new.start_at then return null; end if;
+  if new.status='cancelled' and old.status<>'cancelled' then msg:='Session cancelled';
+  elsif new.start_at<>old.start_at then msg:='Session moved to '||to_char(new.start_at at time zone 'UTC','YYYY-MM-DD HH24:MI')||' UTC';
+  else return null; end if;
+  if exists(select 1 from public.hm_notifications
+    where user_id=new.mentee_id and title='Booking update' and message=msg
+    and created_at>now()-interval '2 minutes') then return null; end if;
+  insert into public.hm_notifications(user_id,title,message,link)
+  select user_id,'Booking update',msg,'/mentor-dashboard/bookings' from public.hm_mentors where id=new.mentor_id
+  union all select new.mentee_id,'Booking update',msg,'/dashboard/bookings';
+  return null;
+end $$;
+revoke all on function hm_private.change_notice() from public, anon, authenticated;
+drop trigger if exists schedule_notice on public.hm_bookings;
+create trigger schedule_notice after update of status,start_at on public.hm_bookings for each row execute function hm_private.change_notice();
+
+notify pgrst,'reload schema';

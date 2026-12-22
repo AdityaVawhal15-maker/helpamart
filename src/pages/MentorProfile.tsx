@@ -116,13 +116,14 @@ export default function MentorProfile() {
             .from('hm_mentors')
             .select('*')
             .eq('slug', slug)
+            .is('archived_at', null)
             .maybeSingle()
           data = res.data
           error = res.error
 
           if (!data && !error && slug) {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)
-            let fallbackQuery = supabase.from('hm_mentors').select('*')
+            let fallbackQuery = supabase.from('hm_mentors').select('*').is('archived_at', null)
             if (isUuid) {
               fallbackQuery = fallbackQuery.or(`id.eq.${slug},slug.ilike.${slug}-%`)
             } else {
@@ -141,7 +142,11 @@ export default function MentorProfile() {
           return
         }
 
-        const services = parseArr(data.services).filter(s => s.active !== false)
+        const {data: offers, error: offerError} = await supabase.from('hm_mentor_services')
+          .select('id,title,description,duration_minutes,price_cents,currency,format')
+          .eq('mentor_id',data.id).eq('active',true).order('sort_order')
+        if (offerError) throw offerError
+        const services = (offers ?? []).map(s => ({...s, durationMinutes:s.duration_minutes, priceCents:s.price_cents}))
         const prices = services
           .map((s: any) => (typeof s.priceCents === 'number' ? s.priceCents : null))
           .filter((p: any): p is number => p !== null)
@@ -234,7 +239,12 @@ export default function MentorProfile() {
   const isDemo = Boolean(mentor.isDemo)
   const priceFor = (service: MentorService) => isDemo
     ? formatPriceLabel(service.priceCents, service.currency)
-    : formatPriceLabel(quotedPrice)
+    : formatPriceLabel(
+        selectedService?.id === service.id && quotedPrice !== null
+          ? quotedPrice
+          : service.priceCents,
+        service.currency,
+      )
   const isVerified = !isDemo && mentor.isVerified === true
   const hasRealReviews =
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'

@@ -43,7 +43,7 @@ export default function BookingPaymentResult() {
   const [state, setState] = useState<PaymentState>('loading')
   const [booking, setBooking] = useState<BookingDetails | null>(null)
   const [resumeId, setResumeId] = useState('')
-  const [checkout, setCheckout] = useState<{booking_id:string; order_id:string; payment_session_id:string; cashfree_environment:'sandbox' | 'production'} | null>(null)
+  const [checkout, setCheckout] = useState<{booking_id:string; amount_cents:number; order_id:string; payment_session_id:string; cashfree_environment:'sandbox' | 'production'} | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
   const orderId = searchParams.get('order_id')
@@ -217,7 +217,7 @@ export default function BookingPaymentResult() {
   if (checkout && user) return <main className="max-w-md mx-auto py-32">
     <CashfreeCheckout bookingId={checkout.booking_id} orderId={checkout.order_id}
       paymentSessionId={checkout.payment_session_id} environment={checkout.cashfree_environment}
-      amount={9900} currency="INR" onSuccess={() => window.location.reload()}
+      amount={checkout.amount_cents} currency="INR" onSuccess={() => window.location.reload()}
       onCancel={() => window.location.reload()} />
   </main>
 

@@ -17,7 +17,7 @@ const { authorize, isAdmin } = await import('../api/_auth.ts')
 const { matchesPayment, validWebhook, validOrderId, paymentConfiguration } = await import('../api/_cashfree.ts')
 const { settleBooking } = await import('../api/_settle.ts')
 const { finalize } = await import('../api/_finalize.ts')
-const { reserve, paidPrice } = await import('../api/_reservation.ts')
+const { reserve } = await import('../api/_reservation.ts')
 const { POST } = await import('../api/cashfree-webhook.ts')
 const { resolveCentralMeetCredentials } = await import('../api/_googleMeet.ts')
 
@@ -46,9 +46,9 @@ test('first step preserves languages and cannot submit privileged fields', () =>
 })
 
 test('service duration and price require finite bounded integers', () => {
-  const base = {title:'Help',durationMinutes:30,priceCents:0}
+  const base = {title:'Help',durationMinutes:30,priceCents:12500}
   assert.ok(validService(base))
-  for(const change of [{title:' '},{durationMinutes:0},{durationMinutes:181},{priceCents:-1},{priceCents:NaN}]) {
+  for(const change of [{title:' '},{durationMinutes:0},{durationMinutes:181},{priceCents:0},{priceCents:-1},{priceCents:NaN}]) {
     assert.ok(!validService({...base,...change}))
   }
 })
@@ -87,7 +87,7 @@ test('Cashfree signature uses unmodified bytes and fails closed without a signat
 
 const payment = {order_id:'BOOK-synthetic',payment_status:'SUCCESS',cf_payment_id:1,payment_currency:'INR',payment_amount:'99.00'}
 test('gateway fixture must match amount, currency, status and order', () => {
-  assert.equal(paidPrice,9900)
+  const paidPrice=9900
   assert.ok(matchesPayment(payment,payment.order_id,paidPrice,'INR'))
   for (const change of [{payment_amount:1},{payment_amount:'99.001'},{payment_currency:'USD'},{payment_status:'FAILED'},{order_id:'other'},{cf_payment_id:null}]) {
     assert.ok(!matchesPayment({...payment,...change},payment.order_id,paidPrice,'INR'))
@@ -117,8 +117,12 @@ test('missing payment configuration fails before checkout', () => {
   delete process.env.CASHFREE_APP_ID
   assert.throws(paymentConfiguration,/configuration/)
 })
-test('concurrent finalizer losing its claim cannot create a room', async () => {
-  const db=bookingDb({...pending},false)
+test('concurrent finalizer losing its claim cannot create a room', async t => {
+  process.env.CASHFREE_APP_ID='fixture'
+  process.env.CASHFREE_SECRET_KEY='fixture'
+  process.env.CASHFREE_ENVIRONMENT='sandbox'
+  t.mock.method(globalThis,'fetch',async()=>Response.json([payment]))
+  const db=bookingDb({...pending,status:'paid_pending_meeting',price_cents:9900,currency:'INR',payment_status:'completed',cashfree_payment_id:'1',payment_provider:'cashfree',cashfree_order_id:payment.order_id},false)
   await assert.rejects(finalize(db,'owner','local','test'),/processing/)
   assert.equal(db.writes.length,1)
 })
@@ -129,12 +133,12 @@ test('unpaid and past reservations cannot be confirmed',async()=>{
     assert.equal(db.writes.length,0)
   }
 })
-test('missing Google configuration releases a free reservation', async () => {
+test('historical free reservations cannot create unpaid meetings', async () => {
   delete process.env.GOOGLE_CLIENT_ID
   const row={...pending}
-  await assert.rejects(finalize(bookingDb(row),'owner','local','test'),/MISSING_CLIENT/)
-  assert.equal(row.status,'cancelled')
-  assert.equal(row.meet_claim,null)
+  await assert.rejects(finalize(bookingDb(row),'owner','local','test'),/Unverified/)
+  assert.equal(row.status,'pending')
+  assert.equal(row.meet_claim,undefined)
 })
 test('duplicate settlement writes once and Meet failure keeps paid reservation recoverable', async t => {
   process.env.CASHFREE_APP_ID='fixture'
@@ -149,7 +153,7 @@ test('duplicate settlement writes once and Meet failure keeps paid reservation r
   assert.equal(db.writes.length,1)
   assert.equal(network.mock.callCount(),1)
   await assert.rejects(finalize(db,'owner','local','test'),/MISSING_CLIENT/)
-  assert.equal(row.status,'pending')
+  assert.equal(row.status,'paid_pending_meeting')
   assert.equal(row.payment_status,'completed')
   assert.equal(row.meet_claim,null)
 })
@@ -161,7 +165,7 @@ test('pinned organizer cannot silently fall back to an unidentified grant',async
   assert.equal(result.ok,false)
 })
 test('database errors stop a reservation before any privileged write',async()=>{
-  const q={select(){return q},eq(){return q},maybeSingle(){return {error:Error('database offline')}}}
+  const q={select(){return q},eq(){return q},is(){return q},maybeSingle(){return {error:Error('database offline')}}}
   await assert.rejects(reserve({from:()=>q},'owner',{mentorSlug:'fixture'},false),/database offline/)
 })
 
@@ -270,4 +274,21 @@ test('health refuses a mismatched server before performing any network requests'
     assert.equal(body.matched,false)
     assert.equal(network.mock.callCount(),0)
   } finally {process.env.SUPABASE_URL=old}
+})
+
+test('booking refund limits reject partial, excess and conflicting provider totals without a write',async t=>{
+  const {reconcileRefund}=await import('../api/_settle.ts')
+  process.env.VERCEL_ENV='preview'
+  process.env.CASHFREE_ENVIRONMENT='sandbox'
+  process.env.CASHFREE_APP_ID='fixture'
+  process.env.CASHFREE_SECRET_KEY='fixture'
+  const refund={cf_refund_id:1,order_id:'BOOK-refund',cf_payment_id:1,refund_status:'SUCCESS',refund_currency:'INR',refund_amount:'1.00'}
+  let rows=[]
+  t.mock.method(globalThis,'fetch',async()=>Response.json(rows))
+  for(const sample of [[refund],[{...refund,refund_amount:'100.00'}],[refund,{...refund,refund_amount:'99.00'}]]) {
+    rows=sample
+    const db=bookingDb({id:'booking',payment_status:'completed',cashfree_payment_id:'1',price_cents:9900,currency:'INR',status:'confirmed'})
+    await assert.rejects(reconcileRefund(db,'BOOK-refund'),/refund/i)
+    assert.equal(db.writes.length,0)
+  }
 })

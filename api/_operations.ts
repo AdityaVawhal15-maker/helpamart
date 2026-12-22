@@ -12,6 +12,9 @@ const subjects:Record<string,string>={
   'booking.confirmed':'Booking confirmed and Google Meet link ready',
   'booking.cancelled':'Session cancelled',
   'booking.rescheduled':'Session rescheduled',
+  'booking.expired':'Your unpaid reservation has expired',
+  'booking.refund_pending':'Booking cancellation awaiting refund review',
+  'booking.payment_pending':'Booking payment pending',
   'booking.completed':'Session completed',
   'booking.reminder':'Your mentorship session starts soon',
   'payment.completed':'Payment confirmed',
@@ -63,21 +66,22 @@ async function deliver(db:SupabaseClient) {
 
 export async function processJobs(db:SupabaseClient) {
   const now=new Date().toISOString()
-  const due=await db.from('hm_bookings').select('id,cashfree_order_id,price_cents,payment_status')
-    .eq('status','pending').lt('expires_at',now).is('meet_claim',null).order('expires_at').limit(3)
+  // Expire unpaid reservations (reserved/payment_pending) — never paid bookings.
+  const due=await db.from('hm_bookings').select('id,cashfree_order_id,price_cents,payment_status,status')
+    .in('status', ['reserved','payment_pending']).lt('expires_at',now).is('meet_claim',null).order('expires_at').limit(3)
   if(due.error) throw due.error
   let held=0
   for(const row of due.data) {
-    if(row.price_cents>0) {
-      if(!validOrderId(row.cashfree_order_id)){held++;continue}
-      try{
-        const order=await cashfree('/orders/'+row.cashfree_order_id)
-        if(order.order_id!==row.cashfree_order_id || minorUnits(order.order_amount)!==row.price_cents ||
-           order.order_currency!=='INR' || !['EXPIRED','TERMINATED'].includes(order.order_status)){held++;continue}
-      } catch {held++;continue}
-    }
-    const result=await db.from('hm_bookings').update({status:'cancelled',...(row.price_cents>0?{payment_status:'failed'}:{})})
-      .eq('id',row.id).eq('status','pending').is('meet_claim',null).eq('payment_status',row.payment_status).lt('expires_at',now)
+    // Never auto-expire paid bookings
+    if(row.payment_status==='completed') continue
+    if(!validOrderId(row.cashfree_order_id)){held++;continue}
+    try{
+      const order=await cashfree('/orders/'+row.cashfree_order_id)
+      if(order.order_id!==row.cashfree_order_id || minorUnits(order.order_amount)!==row.price_cents ||
+         order.order_currency!=='INR' || !['EXPIRED','TERMINATED'].includes(order.order_status)){held++;continue}
+    } catch {held++;continue}
+    const result=await db.from('hm_bookings').update({status:'expired',payment_status:'failed'})
+      .eq('id',row.id).eq('payment_status',row.payment_status).in('status', ['reserved','payment_pending']).is('meet_claim',null).lt('expires_at',now)
     if(result.error) throw result.error
   }
   const reminder=await db.rpc('hm_reminders')

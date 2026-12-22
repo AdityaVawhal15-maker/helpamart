@@ -2,6 +2,18 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
 export interface DatabaseRows {
+  hm_admin_audit_logs: {
+    action: string
+    actor_id: string
+    after_state: Json | null
+    before_state: Json | null
+    created_at: string
+    id: string
+    ip_address: string | null
+    subject_id: string | null
+    subject_type: string
+    user_agent: string | null
+  }
   hm_bookings: {
     calendar_event_id: string | null
     calendar_status: string | null
@@ -14,6 +26,7 @@ export interface DatabaseRows {
     expires_at: string | null
     id: string
     idempotency_key: string | null
+    is_historical_complimentary: boolean
     meet_claim: string | null
     meet_claimed_at: string | null
     meet_link: string | null
@@ -29,6 +42,7 @@ export interface DatabaseRows {
     reminder_30_sent_at: string | null
     reminder_60_sent_at: string | null
     service_id: string
+    service_price_cents: number | null
     service_title: string | null
     session_language: string | null
     start_at: string
@@ -88,6 +102,20 @@ export interface DatabaseRows {
     mentor_id: string
     starts_at: string
   }
+  hm_financial_ledger: {
+    amount_cents: number
+    created_at: string
+    created_by: string | null
+    credit_account: string
+    currency: string
+    debit_account: string
+    description: string
+    entry_type: string
+    id: string
+    idempotency_key: string
+    reference_id: string
+    reference_type: string
+  }
   hm_google_service_connections: {
     access_token: string | null
     account_email: string | null
@@ -110,10 +138,42 @@ export interface DatabaseRows {
     scope: string
     started_at: string
   }
+  hm_mentor_earnings: {
+    booking_id: string | null
+    commission_cents: number
+    created_at: string
+    currency: string
+    gateway_fee_cents: number
+    gross_cents: number
+    id: string
+    mentor_id: string
+    payable_cents: number
+    payment_order_id: string | null
+    status: string
+    tax_cents: number
+    updated_at: string
+  }
+  hm_mentor_services: {
+    active: boolean
+    created_at: string
+    currency: string
+    description: string
+    duration_minutes: number
+    format: string
+    id: string
+    languages: string[]
+    mentor_id: string
+    preparation_instructions: string | null
+    price_cents: number
+    sort_order: number
+    title: string
+    updated_at: string
+  }
   hm_mentors: {
     about: string
     achievements: string[]
     advance_days: number
+    archived_at: string | null
     availability: Json
     availability_preview: string | null
     buffer_minutes: number
@@ -133,6 +193,8 @@ export interface DatabaseRows {
     min_notice_hours: number
     name: string
     photo_url: string | null
+    price_max_cents: number | null
+    price_min_cents: number | null
     profile_view_count: number
     published_at: string | null
     review_requested_at: string | null
@@ -168,6 +230,67 @@ export interface DatabaseRows {
     updated_at: string
     user_id: string
   }
+  hm_payment_attempts: {
+    amount_cents: number
+    created_at: string
+    currency: string
+    failure_reason: string | null
+    id: string
+    order_id: string
+    payment_method_category: string | null
+    payment_status: string
+    provider_payment_id: string | null
+    updated_at: string
+    verification_result: Json
+  }
+  hm_payment_events: {
+    diagnostic_metadata: Json
+    event_type: string
+    id: string
+    processed_at: string | null
+    processing_attempts: number
+    processing_status: string
+    provider_event_id: string
+    provider_payment_id: string | null
+    received_at: string
+    signature_verified: boolean
+  }
+  hm_payment_orders: {
+    amount_cents: number
+    booking_id: string
+    created_at: string
+    currency: string
+    id: string
+    mentor_id: string
+    merchant_order_id: string
+    order_expires_at: string | null
+    order_status: string
+    provider: string
+    provider_order_id: string | null
+    service_id: string | null
+    student_id: string
+    updated_at: string
+  }
+  hm_payout_items: {
+    amount_cents: number
+    created_at: string
+    currency: string
+    earning_id: string
+    id: string
+    payout_id: string
+  }
+  hm_payouts: {
+    created_at: string
+    currency: string
+    id: string
+    mentor_id: string
+    paid_at: string | null
+    reference: string | null
+    scheduled_at: string | null
+    status: string
+    total_cents: number
+    updated_at: string
+  }
   hm_profile_views: {
     created_at: string
     id: string
@@ -185,6 +308,19 @@ export interface DatabaseRows {
     student_lang_additional: string[]
     student_lang_primary: string | null
     ui_language: string | null
+    updated_at: string
+  }
+  hm_refunds: {
+    amount_cents: number
+    booking_id: string
+    created_at: string
+    currency: string
+    id: string
+    idempotency_key: string
+    order_id: string
+    provider_refund_id: string | null
+    reason: string | null
+    refund_status: string
     updated_at: string
   }
   hm_review_history: {

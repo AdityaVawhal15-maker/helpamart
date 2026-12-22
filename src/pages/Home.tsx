@@ -142,6 +142,7 @@ export default function Home() {
           .from('hm_mentors')
           .select('*')
           .eq('status', 'published')
+          .is('archived_at', null)
           .order('published_at', { ascending: false })
           .limit(12)
 

@@ -18,8 +18,8 @@ export async function settleBooking(db: SupabaseClient, orderId: string, owner?:
   const payment = await successfulPayment(orderId, booking.price_cents, booking.currency)
   if (payment) {
     const now = new Date().toISOString()
-    const update = await db.from('hm_bookings').update({ payment_status: 'completed', cashfree_payment_id: String(payment.cf_payment_id), paid_at: now, updated_at: now })
-      .eq('id', booking.id).eq('cashfree_order_id', orderId).in('payment_status', ['pending', 'failed'])
+    const update = await db.from('hm_bookings').update({ payment_status: 'completed', status: 'paid_pending_meeting', cashfree_payment_id: String(payment.cf_payment_id), paid_at: now, updated_at: now })
+      .eq('id', booking.id).in('status',['pending','reserved','payment_pending']).eq('cashfree_order_id', orderId).in('payment_status', ['pending', 'failed'])
     if (update.error) throw update.error
     const latest = await read()
     if (latest.error || latest.data?.payment_status !== 'completed') throw Error('Payment reconciliation required')
@@ -61,7 +61,7 @@ export async function settleUdaan(db: SupabaseClient, orderId: string) {
 // Reconcile provider-issued refunds. No call to create or initiate a refund.
 export function refundedCents(rows: unknown, order: string, payment: string) {
   if(!Array.isArray(rows)) throw Error('Invalid refund response')
-  const seen = new Set<string>()
+  const seen = new Map<string,number>()
   let total = 0
   for(const row of rows){
     if(row.refund_status!=='SUCCESS') continue
@@ -73,7 +73,8 @@ export function refundedCents(rows: unknown, order: string, payment: string) {
     const cents=minorUnits(row.refund_amount)
     if(!cents)throw Error('Invalid refund amount')
     if(!seen.has(id))total+=cents
-    seen.add(id)
+    else if(seen.get(id)!==cents) throw Error('Conflicting refund')
+    seen.set(id,cents)
   }
   return total
 }

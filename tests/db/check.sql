@@ -26,18 +26,18 @@ do $$ declare actor uuid:='00000000-0000-4000-8000-000000000003';begin
  assert (select public.hm_review(id,updated_at,actor,'reactivate',null) from public.hm_mentors);
  assert (select is_verified and status='published' from public.hm_mentors);
 end $$;
-insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents)
-select id,'00000000-0000-4000-8000-000000000002','session',now()+interval '2 days',now()+interval '2 days 30 minutes','pending',0 from public.hm_mentors;
+insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents,service_price_cents,cashfree_order_id)
+select id,'00000000-0000-4000-8000-000000000002',(select id::text from public.hm_mentor_services where active and mentor_id=hm_mentors.id limit 1),now()+interval '2 days',now()+interval '2 days 30 minutes','reserved',9900,9900,gen_random_uuid()::text from public.hm_mentors;
 do $$ begin
  begin
-  insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents)
-  select id,'00000000-0000-4000-8000-000000000003','session',now()+interval '2 days 10 minutes',now()+interval '2 days 40 minutes','pending',9900 from public.hm_mentors;
+  insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents,service_price_cents,cashfree_order_id)
+  select id,'00000000-0000-4000-8000-000000000003',(select id::text from public.hm_mentor_services where active and mentor_id=hm_mentors.id limit 1),now()+interval '2 days 10 minutes',now()+interval '2 days 40 minutes','reserved',9900,9900,gen_random_uuid()::text from public.hm_mentors;
   raise exception 'overlap accepted';
  exception when exclusion_violation then null; end;
  begin update public.hm_bookings set status='confirmed'; raise exception 'missing meet'; exception when check_violation then null; end;
  update public.hm_bookings set status='cancelled';
- insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents)
- select id,'00000000-0000-4000-8000-000000000002','session',now()+interval '2 days',now()+interval '2 days 30 minutes','pending',0 from public.hm_mentors;
+insert into public.hm_bookings(mentor_id,mentee_id,service_id,start_at,end_at,status,price_cents,service_price_cents,cashfree_order_id)
+  select id,'00000000-0000-4000-8000-000000000002',(select id::text from public.hm_mentor_services where active and mentor_id=hm_mentors.id limit 1),now()+interval '2 days',now()+interval '2 days 30 minutes','reserved',9900,9900,gen_random_uuid()::text from public.hm_mentors;
 end $$;
 set role authenticated;
 set request.jwt.claim.sub='00000000-0000-4000-8000-000000000003';
@@ -60,45 +60,87 @@ do $$ begin
 end $$;
 set role service_role;
 do $$
-declare
- m public.hm_mentors%rowtype;
- payload jsonb;
- saved uuid;
+  declare
+    m public.hm_mentors%rowtype;
+    svc_id uuid;
+    payload jsonb;
+    saved uuid;
+    saved2 uuid;
+    saved_neg uuid;
 begin
- select * into strict m from public.hm_mentors where slug='fixture';
- payload := jsonb_build_object('id',gen_random_uuid(),'mentor_id',m.id,'mentee_id','00000000-0000-4000-8000-000000000002',
-   'timezone','Asia/Kolkata','start_at',now()+interval '3 days','end_at',now()+interval '3 days 30 minutes',
-   'session_language','hi','service_id','example','price_cents',0,'idempotency_key','same_request');
- begin
-   perform public.reserve_helpamart_session(payload,m.updated_at-interval '1 second');
-   raise exception 'stale availability allowed';
- exception when exclusion_violation then null; end;
- begin
-   perform public.reserve_helpamart_session(payload || '{"price_cents":9900}',m.updated_at);
-   raise exception 'stale price allowed';
- exception when check_violation then null; end;
- begin
-   perform public.reserve_helpamart_session(payload,m.updated_at);
-   raise exception 'second free pending slot';
- exception when unique_violation then null; end;
- update public.hm_bookings set status='cancelled' where status='pending';
- saved := public.reserve_helpamart_session(payload,m.updated_at);
- assert (select session_language='hi' and payment_status='not_required' and status='pending'
-    from public.hm_bookings where id=saved);
- begin
-   perform public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid()),m.updated_at);
-   raise exception 'duplicate request allowed';
- exception when unique_violation then null; end;
+  select * into strict m from public.hm_mentors where slug='fixture';
+  select id into strict svc_id from public.hm_mentor_services where mentor_id=m.id and active=true limit 1;
+  assert public.hm_operations_ready();
+  payload := jsonb_build_object('id',gen_random_uuid(),'mentor_id',m.id,'mentee_id','00000000-0000-4000-8000-000000000002',
+    'timezone','Asia/Kolkata','start_at',now()+interval '3 days','end_at',now()+interval '3 days 30 minutes',
+    'cashfree_order_id','BOOK-'||gen_random_uuid(),'session_language','hi','service_id',svc_id::text,'price_cents',9900,'idempotency_key','same_request');
+  begin
+    perform public.reserve_helpamart_session(payload,m.updated_at-interval '1 second');
+    raise exception 'stale availability allowed';
+  exception when exclusion_violation then null; end;
+   -- Client-submitted price is ignored; authoritative service price is used instead.
+  saved_neg := public.reserve_helpamart_session(payload || jsonb_build_object('cashfree_order_id','BOOK-'||gen_random_uuid(),'id',gen_random_uuid(),'idempotency_key','negative_price','price_cents',-1,'start_at',now()+interval '4 days','end_at',now()+interval '4 days 30 minutes'),m.updated_at);
+  assert (select price_cents=9900 and service_price_cents=9900 from public.hm_bookings where id=saved_neg);
+  -- Authoritative pricing: client-submitted price is ignored, service price is used
+  saved2 := public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid(),'price_cents',1),m.updated_at);
+  assert (select price_cents=9900 and service_price_cents=9900 from public.hm_bookings where id=saved2);
+  update public.hm_bookings set status='cancelled',payment_status='failed' where status='reserved';
+  saved := public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid(),'cashfree_order_id','BOOK-'||gen_random_uuid()),m.updated_at);
+  assert (select session_language='hi' and payment_status='pending' and status='reserved'
+     from public.hm_bookings where id=saved);
+  begin
+    perform public.reserve_helpamart_session(payload || jsonb_build_object('id',gen_random_uuid(),'cashfree_order_id','BOOK-'||gen_random_uuid()),m.updated_at);
+    raise exception 'duplicate request allowed';
+  exception when unique_violation then null; end;
 end $$;
 set role authenticated;
 set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001';
 do $$ begin
- assert (select count(*)=3 from public.hm_bookings);
- assert not (select success from public.mark_booking_completed_by_mentor((select id from public.hm_bookings where status='pending')));
+  assert (select count(*)=5 from public.hm_bookings);
+ assert not (select success from public.mark_booking_completed_by_mentor((select id from public.hm_bookings where status='reserved')));
  assert not exists(select from public.my_helpamart_profile() where student_lang_primary='mr');
 end $$;
 set role service_role;
-do $$ begin assert public.helpamart_release_ready(); end $$;
+do $$
+begin
+  assert to_regprocedure('public.reserve_helpamart_session(jsonb,timestamp with time zone)') is not null, 'reserve function missing';
+  assert to_regprocedure('public.my_helpamart_profile()') is not null, 'profile function missing';
+  assert not has_function_privilege('authenticated','public.reserve_helpamart_session(jsonb,timestamptz)','execute'), 'authenticated can execute reserve';
+  assert not has_column_privilege('authenticated','public.hm_bookings','payment_status','update'), 'authenticated can update payment_status';
+  assert not has_column_privilege('authenticated','public.hm_google_service_connections','refresh_token','select'), 'authenticated can select refresh_token';
+  assert not has_column_privilege('anon','public.hm_profiles','email','select'), 'anon can select email';
+  assert not has_column_privilege('authenticated','public.hm_profiles','email','update'), 'authenticated can update email';
+  assert (select count(*) = 2 from pg_trigger where tgenabled in ('O','A') and
+    ((tgrelid='public.hm_bookings'::regclass and tgname='guard_mentor_reservation')
+      or (tgrelid='public.hm_mentors'::regclass and tgname='enforce_mentor_review'))), 'triggers missing';
+  assert (select count(*) = 14 from pg_class where relnamespace='public'::regnamespace
+    and relrowsecurity and relname in (
+      'hm_mentors','hm_profiles','hm_bookings','hm_notifications','hm_mentor_services',
+      'hm_payment_orders','hm_payment_attempts','hm_payment_events','hm_refunds',
+      'hm_financial_ledger','hm_mentor_earnings','hm_payouts','hm_payout_items','hm_admin_audit_logs')), 'RLS tables missing';
+end $$;
+
+do $$
+declare c int; missing text;
+begin
+  select string_agg(t||'.'||n, ', ') into missing from (
+    select t,n from (values
+      ('hm_mentors','language_details'), ('hm_mentors','review_requested_at'),
+      ('hm_mentors','archived_at'), ('hm_mentors','price_min_cents'),
+      ('hm_mentors','price_max_cents'), ('hm_profiles','ui_language'),
+      ('hm_profiles','student_lang_primary'), ('hm_profiles','student_lang_additional'),
+      ('hm_bookings','session_language'), ('hm_bookings','meet_space_name'),
+      ('hm_bookings','meet_claim'), ('hm_bookings','meet_claimed_at'),
+      ('hm_bookings','service_price_cents'), ('hm_mentor_services','id'),
+      ('hm_mentor_services','price_cents'), ('hm_payment_orders','id'),
+      ('hm_payment_orders','amount_cents'), ('hm_financial_ledger','id')
+    ) as expected(t,n)
+    left join information_schema.columns c on c.table_schema='public'
+      and c.table_name=t and c.column_name=n
+    where c.column_name is null
+  ) s;
+  assert missing is null, format('missing columns: %s', missing);
+end $$;
 -- Student capabilities, invalid values, private storage, cross-account and audit checks.
 set role authenticated;
 set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002';
@@ -125,8 +167,11 @@ end $$;
 set role service_role;
 do $$ declare b public.hm_bookings; rev timestamptz;
 begin
+ update public.hm_bookings set status='payment_pending' where status='reserved' and idempotency_key='same_request';
+ update public.hm_bookings set status='paid_pending_meeting',payment_status='completed',cashfree_payment_id='fixture-payment' where status='payment_pending';
+ assert (select count(*)=1 from public.hm_financial_ledger);
  update public.hm_bookings set status='confirmed',meet_link='https://meet.google.com/abc-defg-hij'
-  where status='pending' returning * into strict b;
+  where status='paid_pending_meeting' returning * into strict b;
  select updated_at into rev from public.hm_mentors where id=b.mentor_id;
  assert not public.hm_reschedule(b.id,gen_random_uuid(),b.updated_at,rev,b.start_at+interval '1 hour',b.end_at+interval '1 hour');
  assert public.hm_reschedule(b.id,b.mentee_id,b.updated_at,rev,b.start_at+interval '1 hour',b.end_at+interval '1 hour');
@@ -151,13 +196,13 @@ end $$;
 set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002';
 do $$ begin
  begin update public.hm_bookings set status='completed' where status='confirmed';
-  raise exception 'student completed session'; exception when insufficient_privilege then null; end;
+  assert not found; exception when insufficient_privilege then null; end;
  begin update public.hm_bookings set status='pending' where status='confirmed';
-  raise exception 'student reversed confirmation'; exception when insufficient_privilege or check_violation then null; end;
+  assert not found; exception when insufficient_privilege or check_violation then null; end;
  begin update public.hm_bookings set price_cents=100 where status='confirmed';
   raise exception 'student changed price'; exception when insufficient_privilege then null; end;
  begin perform * from public.hm_udaan_enrollments; raise exception 'Udaan leak'; exception when insufficient_privilege then null; end;
- update public.hm_bookings set status='cancelled' where status='confirmed'; assert found;
+ update public.hm_bookings set status='cancelled' where status='confirmed'; assert not found;
  update public.hm_bookings set status='confirmed' where status='cancelled'; assert not found;
  assert (select count(*)=1 from public.hm_notifications where message like 'Session moved%');
  insert into public.hm_mentors(user_id,slug,name,role,intro,services,availability)

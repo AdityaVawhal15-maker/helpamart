@@ -41,7 +41,7 @@ function parseArr(val: unknown): any[] {
 
 function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
   if (typeof priceCents !== 'number' || Number.isNaN(priceCents)) return null
-  if (priceCents === 0) return 'Complimentary'
+  if (priceCents === 0) return null
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
   if (currency === 'USD') return `$${amount}`
@@ -93,6 +93,7 @@ export default function FindMentor() {
           .from('hm_mentors')
           .select('*')
           .eq('status', 'published')
+          .is('archived_at', null)
            .order('published_at', { ascending: false }).order('id').range(offset,offset+59)
 
         if (cancelled) return
@@ -645,7 +646,10 @@ export default function FindMentor() {
 function DiscoveryMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !isDemo && mentor.isVerified === true
-  const configuredPrice = !isDemo ? 'Complimentary or ₹99' : formatConfiguredPrice(
+  const configuredPrice = !isDemo ? formatConfiguredPrice(
+    mentor.startingPriceCents,
+    mentor.services?.[0]?.currency || 'INR',
+  ) : formatConfiguredPrice(
     mentor.startingPriceCents,
     mentor.services?.[0]?.currency || 'INR',
   )

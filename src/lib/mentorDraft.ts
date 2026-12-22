@@ -19,5 +19,5 @@ export function draftColumns(changes: Partial<Mentor>, now: string) {
 export function validService(service: Pick<Mentor['services'][number], 'title' | 'durationMinutes' | 'priceCents'>) {
   return !!service.title.trim() && Number.isInteger(service.durationMinutes) &&
     service.durationMinutes >= 15 && service.durationMinutes <= 180 &&
-    Number.isSafeInteger(service.priceCents) && service.priceCents >= 0
+    Number.isSafeInteger(service.priceCents) && service.priceCents > 0
 }
