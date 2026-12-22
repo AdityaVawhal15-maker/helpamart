@@ -1,30 +1,39 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 import { motion } from 'framer-motion'
 import { CheckCircle2, AlertCircle, Video, ShieldCheck, RefreshCw } from 'lucide-react'
 
 type StatusResponse = {
+  authorizedAt?:string
+  lastMeeting?:string
   configured: boolean
-  accountEmail?: string | null
+  scopeVerified?: boolean
   reason?: string
   detail?: string
   source?: string
 }
 
 export default function AdminMeet() {
-  const [searchParams] = useSearchParams()
+  const { loading: authLoading, user } = useAuth()
   const [loading, setLoading] = useState(true)
   const [status, setStatus] = useState<StatusResponse | null>(null)
 
-  const justConnected = searchParams.get('status') === 'connected'
-  const connectedEmail = searchParams.get('email')
+  async function adminRequest(action: 'status' | 'connect') {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) throw Error()
+    return fetch('/api/admin-meet-' + action, {
+      method: action === 'connect' ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + data.session.access_token },
+    })
+  }
 
   async function checkStatus() {
     setLoading(true)
     try {
-      const res = await fetch('/api/admin-meet-status')
+      const res = await adminRequest('status')
       const data = await res.json()
-      setStatus(data)
+      setStatus(res.ok ? data : { configured: false, reason: [401,403].includes(res.status) ? 'denied' : 'unavailable', detail: data.error })
     } catch {
       setStatus({ configured: false, reason: 'network_error', detail: 'Could not contact status endpoint' })
     } finally {
@@ -33,15 +42,27 @@ export default function AdminMeet() {
   }
 
   useEffect(() => {
-    checkStatus()
-  }, [])
+    if (!authLoading && user) void checkStatus()
+  }, [authLoading, user?.id])
 
-  const isConnected = loading ? justConnected : status?.configured === true
-  const displayEmail = connectedEmail || status?.accountEmail
-
-  function handleConnect() {
-    window.location.href = '/api/admin-meet-connect'
+  const isConnected = status?.configured === true
+  async function handleConnect() {
+    setLoading(true)
+    try {
+      const res = await adminRequest('connect')
+      const data = await res.json()
+      if (res.ok && new URL(data.url).origin === 'https://accounts.google.com') {
+        window.location.assign(data.url)
+        return
+      }
+      setStatus({ configured: false, detail: data.error })
+    } catch {
+      setStatus({ configured: false, detail: 'Unable to start authorization. Retry shortly.' })
+    }
+    setLoading(false)
   }
+  if (authLoading) return null
+  if (!user || status?.reason === 'denied') return <main className="py-32 text-center">Sign in with an administrator account.</main>
 
   return (
     <div className="min-h-screen bg-ivory flex items-center justify-center p-6">
@@ -51,6 +72,8 @@ export default function AdminMeet() {
         transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
         className="max-w-lg w-full bg-white rounded-3xl shadow-soft p-8 text-center border border-grey-soft relative overflow-hidden"
       >
+        <p className="text-sm mb-4">Last authorization {status?.authorizedAt?new Date(status.authorizedAt).toLocaleString():'unavailable'}<br/>
+          Last confirmed meeting {status?.lastMeeting?new Date(status.lastMeeting).toLocaleString():'unavailable'}</p>
         <div className="w-16 h-16 rounded-2xl bg-gold/10 flex items-center justify-center mx-auto mb-6">
           <Video className="h-8 w-8 text-gold" />
         </div>
@@ -59,8 +82,8 @@ export default function AdminMeet() {
           Central Google Meet Setup
         </h1>
         <p className="text-sm text-grey mb-8 leading-relaxed">
-          One-time authorization for the central HELPAMART Google account.
-          Every confirmed booking will automatically create a real Google Meet space.
+          Manage authorization for the central HELPAMART Google account.
+          Check the offline authorization before enabling bookings.
         </p>
 
         {loading ? (
@@ -78,13 +101,8 @@ export default function AdminMeet() {
                     Google Meet Connected
                   </h3>
                   <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
-                    The central HELPAMART Google account is authorized. Every booking creates a genuine Google Meet room using the Google Meet REST API.
+                    Google accepted the offline grant. {status?.scopeVerified ? 'Meet permission verified.' : 'Check Meet permission before booking.'}
                   </p>
-                  {displayEmail && (
-                    <div className="mt-3 text-xs bg-white/80 py-1.5 px-3 rounded-lg text-emerald-900 font-mono inline-block">
-                      {displayEmail}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -92,7 +110,7 @@ export default function AdminMeet() {
             <div className="bg-ivory-light rounded-2xl p-4 text-left space-y-2 text-xs text-navy/70">
               <div className="flex items-center gap-2 text-navy font-semibold">
                 <ShieldCheck className="h-4 w-4 text-gold" />
-                <span>Architecture Verified</span>
+                <span>Connection details</span>
               </div>
               <ul className="list-disc list-inside space-y-1 text-grey pl-1">
                 <li>Direct REST API: <code className="text-navy font-mono">POST https://meet.googleapis.com/v2/spaces</code></li>
@@ -147,9 +165,9 @@ export default function AdminMeet() {
             </button>
 
             <div className="text-left text-xs text-grey space-y-1.5 bg-ivory-light p-4 rounded-2xl">
-              <p className="font-semibold text-navy">One-time Authorization Details:</p>
-              <p>• Only prompts once for the central HELPAMART Google account.</p>
-              <p>• Requests only the direct Google Meet API scope.</p>
+              <p className="font-semibold text-navy">Authorization details</p>
+              <p>• Reconnect if the organizer revokes access.</p>
+              <p>• Requests Meet space creation and verified email.</p>
               <p>• Refresh token is stored server-side and never exposed to any browser.</p>
             </div>
           </div>

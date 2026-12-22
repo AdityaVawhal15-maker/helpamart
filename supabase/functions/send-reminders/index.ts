@@ -13,18 +13,20 @@
  *   3. Marks the reminder as sent so it is never re-sent
  *
  * Deploy:
- *   supabase functions deploy send-reminders --no-verify-jwt
+ *   supabase functions deploy send-reminders --no-verify-jwt  # requires REMINDER_SECRET on scheduler and function
  *
  * Schedule (Supabase Dashboard → Edge Functions → Cron):
- *   */2 * * * *    (every 2 minutes)
+ *   Run every two minutes.
  *
  * Required secrets (set via `supabase secrets set`):
+ *   REMINDER_SECRET
  *   SUPABASE_URL
  *   SUPABASE_SERVICE_ROLE_KEY
  *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
  */
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.117.2'
+import nodemailer from 'npm:nodemailer@10.6.7'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -33,8 +35,9 @@ const SMTP_PORT = Number(Deno.env.get('SMTP_PORT') ?? 587)
 const SMTP_USER = Deno.env.get('SMTP_USER') ?? ''
 const SMTP_PASS = Deno.env.get('SMTP_PASS') ?? ''
 const SMTP_FROM = Deno.env.get('SMTP_FROM') ?? 'HELPAMART <guidance@helpamart.com>'
-const APP_URL = Deno.env.get('APP_URL') ?? 'https://www.helpamart.com'
+const APP_URL = 'https://helpamart.com'
 
+if (SUPABASE_URL !== 'https://evprwbxuwrmevnutrfpj.supabase.co') throw Error('Invalid reminder project')
 const db = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 })
@@ -50,41 +53,26 @@ function fmt(iso: string, tz: string, opts: Record<string, unknown>): string {
   }
 }
 
-// ─── Email sender via Fetch → SMTP (uses nodemailer-compatible REST if available,
-//     falls back to Deno SMTP library) ─────────────────────────────────────────
-//
-// Supabase Edge Functions run Deno. We use the smtp library available via esm.sh.
-
 async function sendEmail(opts: {
   to: string
   subject: string
   html: string
 }): Promise<void> {
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
-    console.log('[REMINDER] SMTP not configured — skipping email to', opts.to)
-    return
+    throw Error('SMTP not configured')
   }
 
-  // Use fetch to a self-hosted SMTP-over-HTTP proxy, or use an SMTP Deno library.
-  // Here we use the well-maintained SmtpClient from deno-smtp.
-  const { SmtpClient } = await import('https://deno.land/x/denomailer@1.6.0/mod.ts')
-
-  const client = new SmtpClient()
-  await client.connectTLS({
-    hostname: SMTP_HOST,
-    port: SMTP_PORT,
-    username: SMTP_USER,
-    password: SMTP_PASS,
+  const mail = nodemailer.createTransport({
+    host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_PORT === 465, requireTLS: true,
+    connectionTimeout: 5000, socketTimeout: 8000, auth: { user: SMTP_USER, pass: SMTP_PASS },
   })
+  try {
+    await mail.sendMail({ from: SMTP_FROM, ...opts })
+  } finally { mail.close() }
+}
 
-  await client.send({
-    from: SMTP_FROM,
-    to: opts.to,
-    subject: opts.subject,
-    html: opts.html,
-  })
-
-  await client.close()
+function escapeText(value: string) {
+  return value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 }
 
 // ─── Email templates ──────────────────────────────────────────────────────────
@@ -107,7 +95,7 @@ function reminderHtml(opts: {
     ? `${APP_URL}/mentor-dashboard/bookings`
     : `${APP_URL}/dashboard/bookings`
 
-  const meetBlock = opts.meetLink
+  const meetBlock = opts.meetLink && /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(opts.meetLink)
     ? `<div style="margin:20px 0;padding:16px;background:#f4efe6;border-radius:10px;border-left:4px solid #B77A22;">
         <p style="margin:0 0 8px;font-weight:600;color:#071A35;">Join your Google Meet session:</p>
         <a href="${opts.meetLink}"
@@ -127,14 +115,14 @@ function reminderHtml(opts: {
         Session Reminder — ${isCountdown}
       </p>
     </div>
-    <p>Hello <strong>${opts.recipientName}</strong>,</p>
-    <p>Your HELPAMART session with <strong>${opts.otherPartyName}</strong> starts in <strong>${isCountdown}</strong>.</p>
+    <p>Hello <strong>${escapeText(opts.recipientName)}</strong>,</p>
+    <p>Your HELPAMART session with <strong>${escapeText(opts.otherPartyName)}</strong> starts in <strong>${isCountdown}</strong>.</p>
     <div style="background:#FDFBF7;border:1px solid #e8e3d9;border-radius:10px;padding:16px;margin:16px 0;">
       <table style="width:100%;border-collapse:collapse;font-size:14px;">
-        <tr><td style="padding:4px 0;color:#666;width:100px;">Session</td><td style="padding:4px 0;font-weight:600;">${opts.serviceTitle}</td></tr>
-        <tr><td style="padding:4px 0;color:#666;">${opts.role === 'mentor' ? 'Student' : 'Mentor'}</td><td style="padding:4px 0;font-weight:600;">${opts.otherPartyName}</td></tr>
+        <tr><td style="padding:4px 0;color:#666;width:100px;">Session</td><td style="padding:4px 0;font-weight:600;">${escapeText(opts.serviceTitle)}</td></tr>
+        <tr><td style="padding:4px 0;color:#666;">${opts.role === 'mentor' ? 'Student' : 'Mentor'}</td><td style="padding:4px 0;font-weight:600;">${escapeText(opts.otherPartyName)}</td></tr>
         <tr><td style="padding:4px 0;color:#666;">Date</td><td style="padding:4px 0;font-weight:600;">${opts.dateStr}</td></tr>
-        <tr><td style="padding:4px 0;color:#666;">Time</td><td style="padding:4px 0;font-weight:600;">${opts.timeStr} (${opts.timezone})</td></tr>
+        <tr><td style="padding:4px 0;color:#666;">Time</td><td style="padding:4px 0;font-weight:600;">${opts.timeStr} (${escapeText(opts.timezone)})</td></tr>
       </table>
     </div>
     ${meetBlock}
@@ -151,18 +139,18 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
   const now = new Date()
 
   // Window: [now + (minutesBefore - 5), now + (minutesBefore + 5)]
-  // Running every 2 min with a ±5 min window catches each booking exactly once.
+  // A successful delivery is excluded from subsequent windows.
   const windowStart = new Date(now.getTime() + (minutesBefore - 5) * 60_000).toISOString()
   const windowEnd   = new Date(now.getTime() + (minutesBefore + 5) * 60_000).toISOString()
 
   const { data: bookings, error } = await db
-    .from('bookings')
+    .from('hm_bookings')
     .select(`
       id, mentor_id, mentee_id,
       service_title, start_at, end_at, timezone, meet_link,
       mentor_email, student_email,
       ${column},
-      mentors!inner(name, user_id)
+      mentors:hm_mentors!inner(name), mentee:hm_profiles!mentee_id(full_name,email)
     `)
     .eq('status', 'confirmed')
     .gte('start_at', windowStart)
@@ -170,8 +158,7 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
     .is(column, null)   // not yet sent
 
   if (error) {
-    console.error(`[REMINDER-${minutesBefore}] query error:`, error.message)
-    return
+    throw Error('Reminder lookup failed')
   }
 
   if (!bookings || bookings.length === 0) {
@@ -182,6 +169,7 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
   console.log(`[REMINDER-${minutesBefore}] Processing ${bookings.length} booking(s)`)
 
   for (const b of bookings) {
+    let delivered = true
     const mentor = (b as any).mentors
     const mentorName: string = mentor?.name ?? 'Your mentor'
     const tz = b.timezone || 'UTC'
@@ -189,13 +177,7 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
     const dateStr = fmt(b.start_at, tz, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
     const timeStr = fmt(b.start_at, tz, { hour: '2-digit', minute: '2-digit', hour12: true })
 
-    // Fetch mentee profile name
-    const { data: menteeProfile } = await db
-      .from('profiles')
-      .select('full_name, email')
-      .eq('id', b.mentee_id)
-      .maybeSingle()
-
+    const menteeProfile = (b as any).mentee
     const menteeName = menteeProfile?.full_name ?? 'Student'
     const menteeEmail = b.student_email ?? menteeProfile?.email ?? null
     const mentorEmail = b.mentor_email ?? null
@@ -221,9 +203,9 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
             bookingId: b.id,
           }),
         })
-        console.log(`[REMINDER-${minutesBefore}] ✓ Email → mentee ${menteeEmail}`)
       } catch (e) {
-        console.error(`[REMINDER-${minutesBefore}] ✗ Email failed for mentee ${menteeEmail}:`, e)
+        delivered = false
+        console.warn('[REMINDER] delivery failed')
       }
     }
 
@@ -246,24 +228,29 @@ async function processReminders(minutesBefore: number, column: 'reminder_60_sent
             bookingId: b.id,
           }),
         })
-        console.log(`[REMINDER-${minutesBefore}] ✓ Email → mentor ${mentorEmail}`)
       } catch (e) {
-        console.error(`[REMINDER-${minutesBefore}] ✗ Email failed for mentor ${mentorEmail}:`, e)
+        delivered = false
+        console.warn('[REMINDER] delivery failed')
       }
     }
 
-    // Mark as sent regardless of email success so we don't keep retrying
+    if (!delivered || (!mentorEmail && !menteeEmail)) continue
     const sentAt = new Date().toISOString()
-    await db
-      .from('bookings')
+    const { error: saveError } = await db
+      .from('hm_bookings')
       .update({ [column]: sentAt, updated_at: sentAt })
       .eq('id', b.id)
+    if (saveError) throw Error('Reminder state update failed')
   }
 }
 
 // ─── Edge Function entry point ────────────────────────────────────────────────
 
-Deno.serve(async (_req: Request): Promise<Response> => {
+Deno.serve(async (req: Request): Promise<Response> => {
+  const secret = Deno.env.get('REMINDER_SECRET')
+  if (req.method !== 'POST' || !secret || req.headers.get('authorization') !== 'Bearer ' + secret) {
+    return new Response(null, { status: 403 })
+  }
   try {
     // Run both reminder windows in parallel
     await Promise.all([
@@ -275,7 +262,7 @@ Deno.serve(async (_req: Request): Promise<Response> => {
       headers: { 'Content-Type': 'application/json' },
     })
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
+    const msg = 'Reminder job failed'
     console.error('[REMINDER] Fatal error:', msg)
     return new Response(JSON.stringify({ ok: false, error: msg }), {
       status: 500,

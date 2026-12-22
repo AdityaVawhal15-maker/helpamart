@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /mentor-dashboard
+Disallow: /dashboard
+Disallow: /api
+Disallow: /login
+Disallow: /signup
+Disallow: /recover
+Disallow: /password
+Disallow: /booking-payment-result
+Disallow: /udaan-payment-result
+Disallow: /mentor/*/book
+
+Sitemap: https://helpamart.com/sitemap.xml

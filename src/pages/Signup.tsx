@@ -1,3 +1,4 @@
+import { returnPath } from '@/lib/returnPath'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -11,7 +12,7 @@ export default function Signup() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { user, loading: authLoading, syncSupabaseSession } = useAuth()
-  const next = params.get('next') || '/dashboard'
+  const next = returnPath(params.get('next'))
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -442,7 +443,7 @@ export default function Signup() {
           <p className="text-center text-sm text-secondary mt-8">
             Already have an account?{' '}
             <Link
-              to={`/login${next !== '/dashboard' ? `?next=${next}` : ''}`}
+              to={`/login${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`}
               className="text-ink font-semibold underline underline-offset-4 hover:text-lavender-deep transition-colors"
             >
               Sign in

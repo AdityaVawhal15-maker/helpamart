@@ -1,3 +1,4 @@
+import { draftColumns } from '@/lib/mentorDraft'
 import {
   createContext,
   useContext,
@@ -14,6 +15,8 @@ import type { Mentor, User } from '@/types'
 export type AuthContextValue = {
   user: User | null
   mentor: Mentor | null
+  /** True only when the signed session's app metadata grants an administrator role. */
+  administrator: boolean
   calendar: { configured: boolean; status: string; email: string | null } | null
   loading: boolean
   refresh: () => Promise<void>
@@ -23,13 +26,25 @@ export type AuthContextValue = {
   saveMentorProfile: (data: Partial<Mentor>) => Promise<Mentor>
 }
 
+function safeParseArray(val: unknown): any[] {
+  if (Array.isArray(val)) return val
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
 const AuthCtx = createContext<AuthContextValue | null>(null)
 
 /**
  * Storage keys
  */
 const PROFILE_KEY_PREFIX = 'helpa_profile_'
-const MENTOR_KEY_PREFIX = 'helpa_mentor_'
 const PENDING_SIGNUP_NAME_KEY = 'helpa_pending_signup_name'
 
 /**
@@ -93,6 +108,7 @@ function buildUserFromAuth(sbUser: SupabaseUser, storedProfile?: Partial<User> |
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [mentor, setMentor] = useState<Mentor | null>(null)
+  const [administrator, setAdministrator] = useState(false)
   const [calendar, setCalendar] = useState<AuthContextValue['calendar']>(null)
   const [loading, setLoading] = useState(true)
 
@@ -104,34 +120,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * Load user profile and associated mentor from Supabase DB, metadata, and local cache.
    */
   async function loadUserAndProfile(sbUser: SupabaseUser, force = false): Promise<void> {
-    if (!force && currentUserIdRef.current === sbUser.id && user) {
+    if (!force && currentUserIdRef.current === sbUser.id && user?.id === sbUser.id) {
       return
     }
 
-    currentUserIdRef.current = sbUser.id
+    if (currentUserIdRef.current !== sbUser.id) return
 
     // 1. Check local device cache
     let cachedProfile: Partial<User> | null = null
-    let cachedMentor: Mentor | null = null
     try {
       const pRaw = localStorage.getItem(`${PROFILE_KEY_PREFIX}${sbUser.id}`)
       if (pRaw) cachedProfile = JSON.parse(pRaw)
-      const mRaw = localStorage.getItem(`${MENTOR_KEY_PREFIX}${sbUser.id}`)
-      if (mRaw) cachedMentor = JSON.parse(mRaw)
     } catch {}
 
-    // 2. Try fetching public.profiles table from Supabase DB
+    // 2. Try fetching public.hm_profiles table from Supabase DB
     let dbProfile: any = null
     try {
       const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', sbUser.id)
+        .rpc('my_helpamart_profile')
         .maybeSingle()
-      if (!error && data) {
-        dbProfile = data
-      }
-    } catch {}
+      if (error || !data) throw Error()
+      dbProfile = data
+    } catch {
+      console.warn('[AUTH] Profile unavailable. Account changes may require a retry.')
+    }
 
     // 3. Assemble unified user object
     const resolvedUser: User = buildUserFromAuth(sbUser, {
@@ -139,42 +151,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name: dbProfile?.full_name || cachedProfile?.name,
       photoUrl: dbProfile?.avatar_url || cachedProfile?.photoUrl,
       uiLanguage: dbProfile?.ui_language || cachedProfile?.uiLanguage,
-      preferredMentorshipLanguages: dbProfile?.preferred_mentorship_languages || cachedProfile?.preferredMentorshipLanguages,
+      preferredMentorshipLanguages: dbProfile
+        ? [dbProfile.student_lang_primary, ...(dbProfile.student_lang_additional ?? [])].filter(Boolean)
+        : cachedProfile?.preferredMentorshipLanguages,
     })
 
-    // Upsert into public.profiles if table exists
-    try {
-      await supabase.from('profiles').upsert(
-        {
-          id: resolvedUser.id,
-          full_name: resolvedUser.name,
-          email: resolvedUser.email,
-          avatar_url: resolvedUser.photoUrl,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'id' },
-      )
-    } catch {
-      // Table may not exist yet in schema cache, ignore
-    }
-
-    // 4. Save to local device cache
+    // The account-scoped cache is for presentation only.
     try {
       localStorage.setItem(`${PROFILE_KEY_PREFIX}${sbUser.id}`, JSON.stringify(resolvedUser))
     } catch {}
-
-function safeParseArray(val: unknown): any[] {
-  if (Array.isArray(val)) return val
-  if (typeof val === 'string') {
-    try {
-      const parsed = JSON.parse(val)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
 
     // 5. Mentor profile lookup - ALWAYS prefer Supabase DB over cache
     let resolvedMentor: Mentor | null = null
@@ -182,12 +167,11 @@ function safeParseArray(val: unknown): any[] {
     // Try Supabase DB mentors table (source of truth for all mentors)
     try {
       const { data, error } = await supabase
-        .from('mentors')
+        .from('hm_mentors')
         .select('*')
         .eq('user_id', sbUser.id)
         .maybeSingle()
       if (!error && data) {
-        console.log('[AUTH] loadUserAndProfile - mentor from DB status:', data.status)
         resolvedMentor = {
           id: data.id,
           slug: data.slug,
@@ -206,7 +190,10 @@ function safeParseArray(val: unknown): any[] {
           education: safeParseArray(data.education),
           companies: safeParseArray(data.companies),
           achievements: safeParseArray(data.achievements),
+          verificationState: data.verification_state, isVerified: data.is_verified === true,
           status: data.status || 'draft',
+          updatedAt: data.updated_at,
+          reviewRequestedAt: data.review_requested_at,
           timezone: data.timezone || resolvedUser.timezone,
           bufferMinutes: data.buffer_minutes ?? 15,
           advanceDays: data.advance_days ?? 30,
@@ -222,47 +209,16 @@ function safeParseArray(val: unknown): any[] {
       }
     } catch {}
 
-    // Fallback: Check Supabase user metadata for mentor profile (if DB query failed)
-    if (!resolvedMentor && sbUser.user_metadata?.mentor_profile) {
-      console.log('[AUTH] loadUserAndProfile - using mentor from auth metadata')
-      resolvedMentor = sbUser.user_metadata.mentor_profile as Mentor
-    }
-
-    // Final fallback: Use localStorage cache only if both Supabase sources failed
-    if (!resolvedMentor && cachedMentor) {
-      console.log('[AUTH] loadUserAndProfile - using cached mentor from localStorage (warning: may be stale)')
-      resolvedMentor = cachedMentor
-    }
-
-    if (resolvedMentor) {
-      try {
-        localStorage.setItem(`${MENTOR_KEY_PREFIX}${sbUser.id}`, JSON.stringify(resolvedMentor))
-        if (resolvedMentor.status === 'published') {
-          syncPublicMentor(resolvedMentor)
-        }
-      } catch {}
-    }
-
-    console.log('[AUTH] loadUserAndProfile complete - final mentor.status:', resolvedMentor?.status)
+    if (currentUserIdRef.current !== sbUser.id) return
     setUser(resolvedUser)
     setMentor(resolvedMentor)
-  }
-
-  /**
-   * Helper to ensure published mentor is visible to other users in discovery.
-   * NOTE: This updates the local device cache only. Cross-user discovery now
-   * reads from Supabase directly — see saveMentorProfile for the authoritative write.
-   */
-  function syncPublicMentor(_publishedMentor: Mentor) {
-    // No-op: localStorage-based public registry removed.
-    // Discovery (FindMentor.tsx) now queries supabase.from('mentors') directly.
   }
 
   /**
    * Synchronize active Supabase session safely without race conditions.
    */
   async function syncSession(sbUser: SupabaseUser | null): Promise<void> {
-    if (inFlightSyncRef.current) {
+    while (inFlightSyncRef.current) {
       await inFlightSyncRef.current
     }
 
@@ -270,6 +226,7 @@ function safeParseArray(val: unknown): any[] {
       currentUserIdRef.current = null
       setUser(null)
       setMentor(null)
+      setAdministrator(false)
       setCalendar(null)
       return
     }
@@ -277,8 +234,7 @@ function safeParseArray(val: unknown): any[] {
     const task = (async () => {
       try {
         await loadUserAndProfile(sbUser)
-      } catch (err) {
-        console.error('[AUTH] Failed to sync session profile:', err)
+      } catch {
       }
     })()
 
@@ -296,46 +252,33 @@ function safeParseArray(val: unknown): any[] {
     // 1. Establish single reliable listener immediately
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return
-
-      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        if (session?.user) {
-          await syncSession(session.user)
-        } else if (event === 'INITIAL_SESSION') {
-          setUser(null)
-          setMentor(null)
-          currentUserIdRef.current = null
-        }
-      } else if (event === 'USER_UPDATED') {
-        if (session?.user) {
-          await loadUserAndProfile(session.user, true)
-        }
-      } else if (event === 'SIGNED_OUT') {
+      const account = session?.user
+      if (!account) {
         currentUserIdRef.current = null
         setUser(null)
         setMentor(null)
+        setAdministrator(false)
         setCalendar(null)
+        setLoading(false)
+        return
       }
-
-      if (isMounted) setLoading(false)
+      setAdministrator(account.app_metadata?.role === 'admin' || account.app_metadata?.role === 'super_admin')
+      if (currentUserIdRef.current !== account.id) {
+        setLoading(true)
+        setUser(null)
+        setMentor(null)
+      } else if (event === 'TOKEN_REFRESHED') return
+      currentUserIdRef.current = account.id
+      // Supabase holds an auth lock during the callback. Do not await other client requests here.
+      setTimeout(() => {
+        if (!isMounted || currentUserIdRef.current !== account.id) return
+        void syncSession(account).finally(() => {
+          if (isMounted && currentUserIdRef.current === account.id) setLoading(false)
+        })
+      }, 0)
     })
-
-    // 2. Fallback check for session retrieval
-    supabase.auth
-      .getSession()
-      .then(async ({ data: { session } }) => {
-        if (!isMounted) return
-        if (session?.user) {
-          await syncSession(session.user)
-        }
-      })
-      .catch((e) => {
-        console.warn('[AUTH] getSession fallback error:', e)
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false)
-      })
 
     return () => {
       isMounted = false
@@ -348,20 +291,19 @@ function safeParseArray(val: unknown): any[] {
    */
   async function refresh() {
     try {
-      console.log('[AUTH] refresh() starting - will force reload from Supabase')
       const {
         data: { session },
       } = await supabase.auth.getSession()
       if (session?.user) {
+        setAdministrator(['admin','super_admin'].includes(session.user.app_metadata?.role))
         await loadUserAndProfile(session.user, true)
-        console.log('[AUTH] refresh() complete - mentor status is now:', mentor?.status)
       } else {
         setUser(null)
         setMentor(null)
+        setAdministrator(false)
         setCalendar(null)
       }
-    } catch (e) {
-      console.warn('[AUTH] refresh error:', e)
+    } catch {
     }
   }
 
@@ -385,50 +327,19 @@ function safeParseArray(val: unknown): any[] {
 
     const updated: User = { ...user, ...updates }
 
-    // 1. Update in local storage
-    try {
-      localStorage.setItem(`${PROFILE_KEY_PREFIX}${user.id}`, JSON.stringify(updated))
-    } catch {}
+    const { error } = await supabase.from('hm_profiles').update({
+      full_name: updated.name, avatar_url: updated.photoUrl, updated_at: new Date().toISOString(),
+    }).eq('id', user.id).select('id').single()
+    if (error) throw Error('Could not save your profile. Please retry.')
+    const { error: metadataError } = await supabase.auth.updateUser({
+      data: { name: updated.name, full_name: updated.name, avatar_url: updated.photoUrl,
+        picture: updated.photoUrl, bio: updated.bio, location: updated.location,
+        timezone: updated.timezone, languages: updated.languages, interests: updated.interests },
+    })
+    if (metadataError) throw Error('Could not sync your account details. Please retry.')
+    try { localStorage.setItem(`${PROFILE_KEY_PREFIX}${user.id}`, JSON.stringify(updated)) } catch {}
 
-    // 2. Update Supabase user metadata
-    try {
-      await supabase.auth.updateUser({
-        data: {
-          name: updated.name,
-          full_name: updated.name,
-          avatar_url: updated.photoUrl,
-          picture: updated.photoUrl,
-          bio: updated.bio,
-          location: updated.location,
-          timezone: updated.timezone,
-          languages: updated.languages,
-          interests: updated.interests,
-          ui_language: updated.uiLanguage,
-          preferred_mentorship_languages: updated.preferredMentorshipLanguages,
-        },
-      })
-    } catch (e) {
-      console.warn('[AUTH] Failed to update user_metadata:', e)
-    }
-
-    // 3. Upsert into public.profiles DB table if available
-    try {
-      const profilePayload: Record<string, unknown> = {
-        id: updated.id,
-        full_name: updated.name,
-        email: updated.email,
-        avatar_url: updated.photoUrl,
-        updated_at: new Date().toISOString(),
-      }
-      if (updated.uiLanguage !== undefined) {
-        profilePayload.ui_language = updated.uiLanguage
-      }
-      if (updated.preferredMentorshipLanguages !== undefined) {
-        profilePayload.preferred_mentorship_languages = updated.preferredMentorshipLanguages
-      }
-      await supabase.from('profiles').upsert(profilePayload)
-    } catch {}
-
+    if (currentUserIdRef.current !== user.id) throw Error('Account changed.')
     setUser(updated)
     return updated
   }
@@ -439,7 +350,6 @@ function safeParseArray(val: unknown): any[] {
   async function saveMentorProfile(mentorUpdates: Partial<Mentor>): Promise<Mentor> {
     if (!user) throw new Error('Not authenticated')
 
-    console.log('[AUTH] saveMentorProfile called with updates:', mentorUpdates)
 
     // Build a stable slug from the user's name + short user ID suffix to avoid
     // collisions if two users share the same name or on retry after a partial save.
@@ -451,7 +361,7 @@ function safeParseArray(val: unknown): any[] {
 
     const existing = mentor || {
       // NOTE: Do NOT generate a random id here. If there's no mentor record yet,
-      // we omit the id from the upsert payload and let Postgres assign it via
+      // we omit the id from the insert payload and let Postgres assign it via
       // gen_random_uuid(). On subsequent saves, 'mentor' state will contain the
       // real DB id and we include it to target the exact row.
       id: null as unknown as string,
@@ -519,210 +429,24 @@ function safeParseArray(val: unknown): any[] {
       merged.availabilityPreview = merged.services[0].title
     }
 
-    // Save to local device storage
-    try {
-      localStorage.setItem(`${MENTOR_KEY_PREFIX}${user.id}`, JSON.stringify(merged))
-    } catch {}
-
-    // Save to Supabase metadata
-    try {
-      await supabase.auth.updateUser({
-        data: {
-          mentor_profile: merged,
-        },
-      })
-    } catch (e) {
-      console.warn('[AUTH] Failed to persist mentor in user_metadata:', e)
+    const changes = { ...mentorUpdates }
+    if (changes.services) changes.startingPriceCents = merged.startingPriceCents
+    if (changes.availability) changes.availabilityPreview = merged.availabilityPreview
+    const payload = draftColumns(changes, new Date().toISOString())
+    const query = supabase.from('hm_mentors')
+    const write = mentor?.id
+      ? query.update(payload).eq('id', mentor.id).eq('user_id', user.id)
+      : query.insert({ user_id: user.id, slug: safeSlug, ...payload })
+    if (mentor?.id && mentor.updatedAt) write.eq('updated_at', mentor.updatedAt)
+    const { data, error } = await write.select('id,slug,status,updated_at,review_requested_at,verification_state,is_verified').single()
+    if (error || !data) {
+      if (error?.code === 'PGRST116') throw Error('This profile changed. Refresh before saving again.')
+      if (error?.code === '23505') throw Error('A mentor profile already exists. Refresh to load it before editing.')
+      throw Error('Unable to save your mentor profile. Your draft is still here. Please retry.')
     }
-
-    // ── Save to Supabase DB (source of truth for cross-user discovery) ──────────
-    //
-    // Strategy: explicit SELECT → UPDATE-or-INSERT.
-    // We NEVER use upsert() because even with onConflict:'user_id', Postgres still
-    // fires the slug UNIQUE constraint if the DO UPDATE SET clause tries to write a
-    // slug that already exists in another row.
-    //
-    // Rules:
-    //  - Fetch the real DB row for this user_id first (bypasses all stale client state).
-    //  - If found:  UPDATE the row in-place, KEEPING its existing slug unchanged.
-    //               Changing a slug breaks bookmarks and causes constraint violations.
-    //  - If not found: INSERT a new row with a unique slug derived from the user's
-    //               name + their UUID prefix (practically guaranteed unique per user).
-    //               Fall back with a timestamp suffix if an unlikely collision occurs.
-    try {
-      // Step 1: Authoritative DB lookup — always use user_id, never stale client id.
-      const { data: dbRow, error: fetchError } = await supabase
-        .from('mentors')
-        .select('id, slug')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (fetchError) {
-        console.error('[AUTH] Failed to fetch mentor by user_id:', fetchError)
-        throw new Error(`Profile could not be saved to the database: ${fetchError.message}`)
-      }
-
-      // Step 2: Build the common column payload (everything except id, user_id, slug).
-      const ts = new Date().toISOString()
-      const columnPayload: Record<string, unknown> = {
-        name: merged.name,
-        role: merged.role,
-        company: merged.company,
-        location: merged.location,
-        intro: merged.intro,
-        about: merged.about,
-        photo_url: merged.photoUrl,
-        languages: merged.languages,
-        language_details: merged.languageDetails ?? null,
-        years_experience: merged.yearsExperience,
-        linkedin_url: merged.linkedinUrl,
-        website_url: merged.websiteUrl,
-        education: merged.education,
-        companies: merged.companies,
-        achievements: merged.achievements,
-        status: merged.status,
-        timezone: merged.timezone,
-        categories: merged.categories,
-        skills: merged.skills,
-        services: merged.services,
-        availability: Array.isArray(merged.availability) ? merged.availability : [],
-        starting_price_cents: merged.startingPriceCents ?? null,
-        availability_preview: merged.availabilityPreview ?? null,
-        updated_at: ts,
-      }
-      if (merged.status === 'published') {
-        columnPayload.published_at = ts
-      }
-
-      let savedId: string | null = null
-      let savedSlug: string | null = null
-
-      if (dbRow) {
-        // ── UPDATE existing row ──────────────────────────────────────────────
-        // NEVER update slug — it's a permanent permalink identifier.
-        // Changing it would break existing bookmarks and cause constraint violations.
-        console.log('[AUTH] Canonical mentor DB row found, updating id:', dbRow.id, 'slug:', dbRow.slug)
-
-        const { data: updData, error: updError } = await supabase
-          .from('mentors')
-          .update(columnPayload)
-          .eq('id', dbRow.id)
-          .select('id, slug, status')
-          .single()
-
-        if (updError) {
-          console.error('[AUTH] mentor UPDATE failed:', updError)
-          throw new Error(`Profile could not be saved to the database: ${updError.message}`)
-        }
-        savedId = updData.id
-        savedSlug = updData.slug
-        console.log('[AUTH] mentor UPDATE succeeded - id:', savedId, 'slug:', savedSlug)
-      } else {
-        // ── INSERT new row ───────────────────────────────────────────────────
-        // For a genuinely new mentor, generate a clean slug from name.
-        // If clean slug is already taken by another mentor, append stable user-id suffix.
-        const baseName = (merged.name || user.name || 'mentor')
-          .toLowerCase()
-          .trim()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '') || 'mentor'
-
-        // Check if clean baseName slug is available
-        const { data: slugCheck } = await supabase
-          .from('mentors')
-          .select('id, user_id')
-          .eq('slug', baseName)
-          .maybeSingle()
-
-        let candidateSlug = baseName
-        if (slugCheck && slugCheck.user_id !== user.id) {
-          candidateSlug = `${baseName}-${user.id.slice(0, 8)}`
-          const { data: secondCheck } = await supabase
-            .from('mentors')
-            .select('id')
-            .eq('slug', candidateSlug)
-            .maybeSingle()
-          if (secondCheck) {
-            candidateSlug = `${baseName}-${user.id.slice(0, 6)}-${Date.now().toString(36)}`
-          }
-        }
-
-        console.log('[AUTH] inserting new canonical mentor with slug:', candidateSlug)
-
-        const { data: insData, error: insError } = await supabase
-          .from('mentors')
-          .insert({ user_id: user.id, slug: candidateSlug, ...columnPayload })
-          .select('id, slug, status')
-          .single()
-
-        if (insError) {
-          // If a race condition occurred (e.g. concurrent save or slug collision)
-          console.warn('[AUTH] mentor INSERT hit error, attempting recovery:', insError)
-          // 1. Check if row for user_id was created concurrently
-          const { data: concurrentRow } = await supabase
-            .from('mentors')
-            .select('id, slug')
-            .eq('user_id', user.id)
-            .maybeSingle()
-
-          if (concurrentRow) {
-            const { data: updData, error: updErr } = await supabase
-              .from('mentors')
-              .update(columnPayload)
-              .eq('id', concurrentRow.id)
-              .select('id, slug, status')
-              .single()
-            if (updErr) throw new Error(`Profile could not be saved to the database: ${updErr.message}`)
-            savedId = updData.id
-            savedSlug = updData.slug
-          } else {
-            // 2. Slug collision recovery: retry with unique timestamp suffix
-            const fallbackSlug = `${baseName}-${user.id.slice(0, 6)}-${Date.now().toString(36)}`
-            const { data: retryData, error: retryErr } = await supabase
-              .from('mentors')
-              .insert({ user_id: user.id, slug: fallbackSlug, ...columnPayload })
-              .select('id, slug, status')
-              .single()
-            if (retryErr) throw new Error(`Profile could not be saved to the database: ${retryErr.message}`)
-            savedId = retryData.id
-            savedSlug = retryData.slug
-          }
-        } else {
-          savedId = insData.id
-          savedSlug = insData.slug
-          console.log('[AUTH] mentor INSERT succeeded - id:', savedId, 'slug:', savedSlug)
-        }
-      }
-
-      // Step 3: Sync the authoritative id and slug back into the in-memory object,
-      // localStorage, and auth metadata so all future lookups are 100% consistent.
-      if (savedId) merged.id = savedId
-      if (savedSlug) merged.slug = savedSlug
-
-      try {
-        localStorage.setItem(`${MENTOR_KEY_PREFIX}${user.id}`, JSON.stringify(merged))
-        await supabase.auth.updateUser({
-          data: {
-            mentor_profile: merged,
-          },
-        })
-      } catch (cacheErr) {
-        console.warn('[AUTH] Error syncing canonical mentor to cache/metadata:', cacheErr)
-      }
-    } catch (e: any) {
-      if (e?.message?.startsWith('Profile could not be saved')) {
-        throw e
-      }
-      // Non-critical path (e.g. table not yet in schema cache during local dev).
-      console.warn('[AUTH] saveMentorProfile DB write warning:', e)
-    }
-
-    if (merged.status === 'published') {
-      syncPublicMentor(merged)
-    }
-
-    console.log('[AUTH] saveMentorProfile complete - setting mentor to:', merged)
-    console.log('[AUTH] merged.status =', merged.status, 'slug =', merged.slug)
+    if (currentUserIdRef.current !== user.id) throw Error('Account changed.')
+    Object.assign(merged, {id:data.id, slug:data.slug, status:data.status,
+      verificationState:data.verification_state, isVerified:data.is_verified, updatedAt:data.updated_at, reviewRequestedAt:data.review_requested_at})
     setMentor(merged)
     return merged
   }
@@ -734,12 +458,16 @@ function safeParseArray(val: unknown): any[] {
     setLoading(true)
     try {
       await signOutSupabase()
-    } catch (err) {
-      console.warn('[AUTH] Supabase signOut warning:', err)
-    } finally {
+    } catch {
+      setLoading(false)
+      window.alert('Sign out failed. Please retry before leaving this device.')
+      throw Error('Sign out failed')
+    }
+    {
       currentUserIdRef.current = null
       setUser(null)
       setMentor(null)
+      setAdministrator(false)
       setCalendar(null)
       setLoading(false)
     }
@@ -749,6 +477,7 @@ function safeParseArray(val: unknown): any[] {
     () => ({
       user,
       mentor,
+      administrator,
       calendar,
       loading,
       refresh,
@@ -757,7 +486,7 @@ function safeParseArray(val: unknown): any[] {
       updateUserProfile,
       saveMentorProfile,
     }),
-    [user, mentor, calendar, loading],
+    [user, mentor, administrator, calendar, loading],
   )
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>

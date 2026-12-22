@@ -1,3 +1,4 @@
+import { availableSlots, dayKey } from '@/lib/slots'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -24,7 +25,7 @@ import type { Mentor, MentorService } from '@/types'
 
 type SlotData = {
   timezone: string
-  slots: { start: string; end: string }[]
+  slots: { start: string; end: string; day: string }[]
   durationMinutes: number
 }
 
@@ -64,6 +65,7 @@ export default function MentorProfile() {
   const navigate = useNavigate()
 
   const [mentor, setMentor] = useState<(Mentor & { isDemo?: boolean }) | null>(null)
+  const [quotedPrice, setQuotedPrice] = useState<number | null>(null)
   const [slotData, setSlotData] = useState<SlotData | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedService, setSelectedService] = useState<MentorService | null>(null)
@@ -78,6 +80,9 @@ export default function MentorProfile() {
   useEffect(() => {
     if (!slug) return
     setLoading(true)
+    setQuotedPrice(null)
+    setSelectedService(null)
+    setSlotData(null)
     setDemoBookingConfirm(false)
     setSelectedDate(null)
     setSelectedSlot(null)
@@ -99,7 +104,7 @@ export default function MentorProfile() {
           const { data: { session } } = await supabase.auth.getSession()
           if (session?.user?.id) {
             const res = await supabase
-              .from('mentors')
+              .from('hm_mentors')
               .select('*')
               .eq('user_id', session.user.id)
               .maybeSingle()
@@ -108,16 +113,17 @@ export default function MentorProfile() {
           }
         } else {
           const res = await supabase
-            .from('mentors')
+            .from('hm_mentors')
             .select('*')
             .eq('slug', slug)
+            .is('archived_at', null)
             .maybeSingle()
           data = res.data
           error = res.error
 
           if (!data && !error && slug) {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)
-            let fallbackQuery = supabase.from('mentors').select('*')
+            let fallbackQuery = supabase.from('hm_mentors').select('*').is('archived_at', null)
             if (isUuid) {
               fallbackQuery = fallbackQuery.or(`id.eq.${slug},slug.ilike.${slug}-%`)
             } else {
@@ -136,7 +142,11 @@ export default function MentorProfile() {
           return
         }
 
-        const services = parseArr(data.services)
+        const {data: offers, error: offerError} = await supabase.from('hm_mentor_services')
+          .select('id,title,description,duration_minutes,price_cents,currency,format')
+          .eq('mentor_id',data.id).eq('active',true).order('sort_order')
+        if (offerError) throw offerError
+        const services = (offers ?? []).map(s => ({...s, durationMinutes:s.duration_minutes, priceCents:s.price_cents}))
         const prices = services
           .map((s: any) => (typeof s.priceCents === 'number' ? s.priceCents : null))
           .filter((p: any): p is number => p !== null)
@@ -153,11 +163,12 @@ export default function MentorProfile() {
           photoUrl: data.photo_url || null,
           languages: parseArr(data.languages),
           yearsExperience: data.years_experience ?? null,
-          linkedinUrl: data.linkedin_url || null,
-          websiteUrl: data.website_url || null,
+          linkedinUrl: data.linkedin_url?.startsWith('https://') ? data.linkedin_url : null,
+          websiteUrl: data.website_url?.startsWith('https://') ? data.website_url : null,
           education: parseArr(data.education),
           companies: parseArr(data.companies),
           achievements: parseArr(data.achievements),
+          verificationState: data.verification_state, isVerified: data.is_verified === true,
           status: data.status || 'published',
           timezone: data.timezone || 'UTC',
           bufferMinutes: data.buffer_minutes ?? 15,
@@ -190,94 +201,27 @@ export default function MentorProfile() {
     if (!mentor || !selectedService) return
     setSlotLoading(true)
 
-    const timezone = mentor.timezone || 'UTC'
-    const durationMin = selectedService.durationMinutes || 30
-    const bufferMin = mentor.bufferMinutes ?? 15
-    const advanceDays = mentor.advanceDays ?? 30
-    const minNoticeHours = mentor.minNoticeHours ?? 24
-
-    const rules: { weekday: number; startTime: string; endTime: string; enabled: boolean }[] =
-      Array.isArray(mentor.availability) ? mentor.availability.filter((r: any) => r.enabled) : []
-
-    if (rules.length === 0) {
-      setSlotData({ timezone, slots: [], durationMinutes: durationMin })
+    setSelectedSlot(null)
+    setSelectedDate(null)
+    const timezone = mentor.timezone
+    const durationMinutes = selectedService.durationMinutes
+    if (mentor.isDemo) {
+      setSlotData({ timezone, durationMinutes, slots: availableSlots(mentor, durationMinutes) })
       setSlotLoading(false)
       return
     }
-
-    const slots: { start: string; end: string }[] = []
-    const now = Date.now()
-    const minStart = now + minNoticeHours * 60 * 60 * 1000
-    const maxStart = now + advanceDays * 24 * 60 * 60 * 1000
-
-    for (let d = 0; d < advanceDays; d++) {
-      const day = new Date()
-      day.setHours(0, 0, 0, 0)
-      day.setDate(day.getDate() + d)
-      const weekday = day.getDay()
-      const dateStr = day.toISOString().slice(0, 10)
-
-      const dayRules = rules.filter(r => r.weekday === weekday)
-      for (const rule of dayRules) {
-        const [sh, sm] = rule.startTime.split(':').map(Number)
-        const [eh, em] = rule.endTime.split(':').map(Number)
-        let cursor = sh * 60 + sm
-        const endMinutes = eh * 60 + em
-
-        while (cursor + durationMin <= endMinutes) {
-          const startH = String(Math.floor(cursor / 60)).padStart(2, '0')
-          const startM = String(cursor % 60).padStart(2, '0')
-          const endMin = cursor + durationMin
-          const endH = String(Math.floor(endMin / 60)).padStart(2, '0')
-          const endMm = String(endMin % 60).padStart(2, '0')
-
-          const startIso = `${dateStr}T${startH}:${startM}:00`
-          const endIso = `${dateStr}T${endH}:${endMm}:00`
-
-          const toUtcMs = (dateTimeStr: string) => {
-            const tempDate = new Date(dateTimeStr + 'Z')
-            const formatter = new Intl.DateTimeFormat('en-US', {
-              timeZone: timezone,
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: false,
-            })
-            const parts = Object.fromEntries(
-              formatter.formatToParts(tempDate).map(p => [p.type, p.value]),
-            )
-            const localMs = Date.UTC(
-              Number(parts.year),
-              Number(parts.month) - 1,
-              Number(parts.day),
-              Number(parts.hour) % 24,
-              Number(parts.minute),
-              Number(parts.second),
-            )
-            const offset = localMs - tempDate.getTime()
-            return new Date(dateTimeStr + 'Z').getTime() - offset
-          }
-
-          const startMs = toUtcMs(startIso)
-          const endMs = toUtcMs(endIso)
-
-          if (startMs >= minStart && startMs <= maxStart) {
-            slots.push({
-              start: new Date(startMs).toISOString(),
-              end: new Date(endMs).toISOString(),
-            })
-          }
-
-          cursor += durationMin + bufferMin
-        }
-      }
-    }
-
-    setSlotData({ timezone, slots, durationMinutes: durationMin })
-    setSlotLoading(false)
+    const controller = new AbortController()
+    const query = new URLSearchParams({ mentorSlug: mentor.slug, serviceId: selectedService.id || selectedService.title })
+    fetch('/api/book?' + query, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw Error()
+        const { slots, priceCents } = await response.json()
+        if (!controller.signal.aborted) setQuotedPrice(priceCents)
+        if (!controller.signal.aborted) setSlotData({ timezone, durationMinutes, slots })
+      })
+      .catch(() => { if (!controller.signal.aborted) setSlotData(null) })
+      .finally(() => { if (!controller.signal.aborted) setSlotLoading(false) })
+    return () => controller.abort()
   }, [mentor, selectedService])
 
   if (loading) {
@@ -293,13 +237,20 @@ export default function MentorProfile() {
   if (!mentor) return null
 
   const isDemo = Boolean(mentor.isDemo)
-  const isVerified = !isDemo && mentor.status === 'published'
+  const priceFor = (service: MentorService) => isDemo
+    ? formatPriceLabel(service.priceCents, service.currency)
+    : formatPriceLabel(
+        selectedService?.id === service.id && quotedPrice !== null
+          ? quotedPrice
+          : service.priceCents,
+        service.currency,
+      )
+  const isVerified = !isDemo && mentor.isVerified === true
   const hasRealReviews =
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
 
-  const availableDates = new Set(slotData?.slots.map(s => s.start.slice(0, 10)) ?? [])
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
+  const availableDates = new Set(slotData?.slots.map(s => s.day) ?? [])
+  const today = dayKey(new Date().toISOString(), mentor.timezone)
 
   const calYear = calMonth.getFullYear()
   const calMon = calMonth.getMonth()
@@ -307,15 +258,15 @@ export default function MentorProfile() {
   const daysInMonth = new Date(calYear, calMon + 1, 0).getDate()
 
   const slotsForDate = selectedDate
-    ? slotData?.slots.filter(s => s.start.startsWith(selectedDate)) ?? []
+    ? slotData?.slots.filter(s => s.day === selectedDate) ?? []
     : []
 
   function formatTime(iso: string) {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString([], { timeZone: slotData?.timezone, hour: '2-digit', minute: '2-digit' })
   }
 
   function handleBook() {
-    if (!selectedService || !selectedSlot) return
+    if (!mentor || !selectedService || !selectedSlot) return
     if (isDemo) {
       setDemoBookingConfirm(true)
       return
@@ -324,7 +275,7 @@ export default function MentorProfile() {
       navigate(`/login?next=/mentor/${slug}`)
       return
     }
-    navigate(`/mentor/${slug}/book`, {
+    navigate(`/mentor/${mentor.slug}/book`, {
       state: { service: selectedService, startAt: selectedSlot, timezone: slotData?.timezone },
     })
   }
@@ -507,9 +458,9 @@ export default function MentorProfile() {
                 Services Offered
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {mentor.services.map((srv, idx) => {
-                  const active = selectedService?.id === srv.id || (!srv.id && idx === 0 && !selectedService)
-                  const priceLabel = formatPriceLabel(srv.priceCents, srv.currency)
+                {mentor.services.map(srv => {
+                  const active = selectedService === srv
+                  const priceLabel = priceFor(srv)
                   return (
                     <button
                       key={srv.id || srv.title}
@@ -643,7 +594,7 @@ export default function MentorProfile() {
             ) : !slotData || slotData.slots.length === 0 ? (
               <div className="rounded-2xl bg-white border border-warm-grey p-8 text-center">
                 <Calendar className="h-8 w-8 text-muted mx-auto mb-2.5" aria-hidden="true" />
-                <p className="text-sm font-medium text-ink">No availability configured yet.</p>
+                <p className="text-sm font-medium text-ink">{slotData ? 'No open slots right now.' : 'Could not load availability. Please refresh.'}</p>
                 <p className="mt-1 text-xs text-secondary">
                   This mentor has not opened booking windows for the selected period.
                 </p>
@@ -693,9 +644,9 @@ export default function MentorProfile() {
                     const dayNum = i + 1
                     const dateStr = `${calYear}-${String(calMon + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`
                     const isAvail = availableDates.has(dateStr)
-                    const isPast = new Date(dateStr) < today
+                    const isPast = dateStr < today
                     const isSelected = selectedDate === dateStr
-                    const isToday = new Date().toISOString().slice(0, 10) === dateStr
+                    const isToday = today === dateStr
 
                     return (
                       <button
@@ -767,8 +718,8 @@ export default function MentorProfile() {
                 {selectedService && (
                   <p className="text-center text-xs text-secondary mt-3">
                     {selectedService.durationMinutes} min session
-                    {formatPriceLabel(selectedService.priceCents, selectedService.currency)
-                      ? ` · ${formatPriceLabel(selectedService.priceCents, selectedService.currency)}`
+                    {priceFor(selectedService)
+                      ? ` · ${priceFor(selectedService)}`
                       : ''}
                   </p>
                 )}

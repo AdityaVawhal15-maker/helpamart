@@ -53,6 +53,10 @@ export type Mentor = {
   education: string[]
   companies: string[]
   achievements: string[]
+  updatedAt?: string
+  reviewRequestedAt?: string | null
+  verificationState?: 'draft' | 'submitted' | 'under_review' | 'changes_requested' | 'approved' | 'rejected' | 'suspended'
+  isVerified?: boolean
   status: 'draft' | 'published' | 'paused'
   timezone: string
   bufferMinutes: number
@@ -78,6 +82,7 @@ export type Booking = {
   endAt: string
   timezone: string
   status: string
+  cashfreeOrderId?: string
   paymentStatus: string
   priceCents: number
   currency: string

@@ -2,6 +2,7 @@
 import type { LocaleTranslation } from './en'
 
 const kn: LocaleTranslation = {
+  booking: { confirmTitle: 'ನಿಮ್ಮ ಸೆಷನ್ ದೃಢೀಕರಿಸಿ', confirmSub: 'ಬುಕ್ ಮಾಡುವ ಮೊದಲು ಕೆಳಗಿನ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.' },
   nav: {
     findMentor: 'ಮಾರ್ಗದರ್ಶಕರನ್ನು ಹುಡುಕಿ',
     signIn: 'ಸೈನ್ ಇನ್ ಮಾಡಿ',

@@ -16,6 +16,7 @@ const NAV = [
 export default function Dashboard() {
   const { user, loading, logout } = useAuth()
   const navigate = useNavigate()
+  const [totals, setTotals] = useState({ upcoming: 0, completed: 0 })
   const [upcoming, setUpcoming] = useState<Booking[]>([])
 
   useEffect(() => {
@@ -24,18 +25,24 @@ export default function Dashboard() {
       navigate('/login?next=/dashboard')
       return
     }
+    let active = true
     async function fetchUpcoming() {
       if (!user) return
       try {
         const now = new Date().toISOString()
-        const { data } = await supabase
-          .from('bookings')
-          .select('*, mentors(name, slug)')
+        const [{ data, count, error }, completed] = await Promise.all([supabase
+          .from('hm_bookings')
+          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,timezone,status,payment_status,price_cents,currency,meet_link,mentors:hm_mentors(name,slug)', { count: 'exact' })
           .eq('mentee_id', user.id)
           .eq('status', 'confirmed')
           .gte('start_at', now)
           .order('start_at', { ascending: true })
-          .limit(3)
+          .limit(3),
+          supabase.from('hm_bookings').select('id', { head: true, count: 'exact' })
+            .eq('mentee_id', user.id).eq('status', 'completed'),
+        ])
+        if (!active || error || completed.error) return
+        setTotals({ upcoming: count ?? 0, completed: completed.count ?? 0 })
         const mapped: Booking[] = (data || []).map((row: any) => ({
           id: row.id,
           mentorId: row.mentor_id,
@@ -60,6 +67,7 @@ export default function Dashboard() {
       } catch {}
     }
     fetchUpcoming()
+    return () => { active = false }
   }, [user, loading, navigate])
 
   if (loading) {
@@ -129,8 +137,8 @@ export default function Dashboard() {
             {/* Quick stats */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-8">
               {[
-                { label: 'Upcoming Sessions', value: upcoming.length, link: '/dashboard/bookings' },
-                { label: 'Sessions Completed', value: 0, link: '/dashboard/bookings' },
+                { label: 'Upcoming Sessions', value: totals.upcoming, link: '/dashboard/bookings' },
+                { label: 'Sessions Completed', value: totals.completed, link: '/dashboard/bookings' },
                 { label: 'Mentors Explored', value: 0, link: '/find-mentor' },
               ].map(stat => (
                 <Link key={stat.label} to={stat.link} className="bg-white rounded-2xl border border-grey-soft p-5 hover:border-gold/30 transition-all group">

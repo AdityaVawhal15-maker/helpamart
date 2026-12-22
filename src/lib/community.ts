@@ -6,9 +6,9 @@
  * Security comes from Supabase RLS policies, not API middleware.
  *
  * Tables:
- * - public.community_posts (id, author_id, category, title, body, likes_count, created_at, updated_at)
- * - public.community_replies (id, post_id, author_id, body, created_at, updated_at)
- * - public.community_likes (id, post_id, user_id, created_at) - UNIQUE(post_id, user_id)
+ * - public.hm_community_posts (id, author_id, category, title, body, likes_count, created_at, updated_at)
+ * - public.hm_community_replies (id, post_id, author_id, body, created_at, updated_at)
+ * - public.hm_community_likes (id, post_id, user_id, created_at) - UNIQUE(post_id, user_id)
  */
 
 import { supabase } from './supabase'
@@ -55,15 +55,15 @@ export async function getCommunityPosts(options?: {
     const currentUserId = session?.user?.id
 
     let query = supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .select(
         `id, title, body, category, author_id, likes_count, created_at, updated_at,
-         author:profiles(id, full_name, avatar_url),
-         replies:community_replies(id)`,
+         author:hm_profiles(id, full_name, avatar_url),
+         replies:hm_community_replies(id)`,
         { count: 'exact' }
       )
       .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1)
+      .range(offset, offset + Math.min(80,Math.max(1,limit)) - 1)
 
     // Filter by category
     if (category && category !== 'All') {
@@ -72,7 +72,7 @@ export async function getCommunityPosts(options?: {
 
     // Filter by search
     if (search && search.trim()) {
-      const searchTerm = `%${search.trim()}%`
+      const searchTerm = `%${search.trim().replace(/[^\p{L}\p{N} -]/gu,' ').slice(0,100)}%`
       query = query.or(`title.ilike.${searchTerm},body.ilike.${searchTerm}`)
     }
 
@@ -85,7 +85,7 @@ export async function getCommunityPosts(options?: {
     if (currentUserId && posts && posts.length > 0) {
       const postIds = posts.map(p => p.id)
       const { data: likes, error: likesError } = await supabase
-        .from('community_likes')
+        .from('hm_community_likes')
         .select('post_id')
         .eq('user_id', currentUserId)
         .in('post_id', postIds)
@@ -127,10 +127,10 @@ export async function getCommunityPost(postId: string): Promise<CommunityPost | 
     const currentUserId = session?.user?.id
 
     const { data: post, error } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .select(
         `id, title, body, category, author_id, likes_count, created_at, updated_at,
-         author:profiles(id, full_name, avatar_url)`
+         author:hm_profiles(id, full_name, avatar_url)`
       )
       .eq('id', postId)
       .single()
@@ -142,7 +142,7 @@ export async function getCommunityPost(postId: string): Promise<CommunityPost | 
     let likedByMe = false
     if (currentUserId) {
       const { data: likes } = await supabase
-        .from('community_likes')
+        .from('hm_community_likes')
         .select('id')
         .eq('post_id', postId)
         .eq('user_id', currentUserId)
@@ -153,7 +153,7 @@ export async function getCommunityPost(postId: string): Promise<CommunityPost | 
 
     // Get reply count
     const { count: replyCount } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .select('id', { count: 'exact' })
       .eq('post_id', postId)
 
@@ -201,7 +201,7 @@ export async function createCommunityPost(input: {
 
     // Insert post (RLS ensures author_id = current user)
     const { data: post, error } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .insert({
         author_id: userId,
         category: input.category.trim(),
@@ -210,7 +210,7 @@ export async function createCommunityPost(input: {
         likes_count: 0,
       })
       .select(`id, title, body, category, author_id, likes_count, created_at, updated_at,
-               author:profiles(id, full_name, avatar_url)`)
+               author:hm_profiles(id, full_name, avatar_url)`)
       .single()
 
     if (error) throw error
@@ -250,7 +250,7 @@ export async function updateCommunityPost(
 
     // RLS will ensure only the author can update
     const { data: post, error } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .update({
         ...(input.category && { category: input.category.trim() }),
         ...(input.title && { title: input.title.trim() }),
@@ -259,14 +259,14 @@ export async function updateCommunityPost(
       })
       .eq('id', postId)
       .select(`id, title, body, category, author_id, likes_count, created_at, updated_at,
-               author:profiles(id, full_name, avatar_url)`)
+               author:hm_profiles(id, full_name, avatar_url)`)
       .single()
 
     if (error) throw error
 
     // Get reply count
     const { count: replyCount } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .select('id', { count: 'exact' })
       .eq('post_id', postId)
 
@@ -302,9 +302,9 @@ export async function deleteCommunityPost(postId: string): Promise<void> {
 
     // RLS will ensure only the author can delete
     const { error } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .delete()
-      .eq('id', postId)
+      .eq('id', postId).select('id').single()
 
     if (error) throw error
   } catch (err) {
@@ -320,9 +320,9 @@ export async function deleteCommunityPost(postId: string): Promise<void> {
 export async function getCommunityReplies(postId: string): Promise<CommunityReply[]> {
   try {
     const { data: replies, error } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .select(`id, post_id, author_id, body, created_at, updated_at,
-               author:profiles(id, full_name, avatar_url)`)
+               author:hm_profiles(id, full_name, avatar_url)`)
       .eq('post_id', postId)
       .order('created_at', { ascending: true })
 
@@ -361,14 +361,14 @@ export async function createCommunityReply(
 
     // Insert reply (RLS ensures author_id = current user)
     const { data: reply, error } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .insert({
         post_id: postId,
         author_id: session.user.id,
         body: body.trim(),
       })
       .select(`id, post_id, author_id, body, created_at, updated_at,
-               author:profiles(id, full_name, avatar_url)`)
+               author:hm_profiles(id, full_name, avatar_url)`)
       .single()
 
     if (error) throw error
@@ -405,14 +405,14 @@ export async function updateCommunityReply(
     if (!body?.trim()) throw new Error('Reply cannot be empty')
 
     const { data: reply, error } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .update({
         body: body.trim(),
         updated_at: new Date().toISOString(),
       })
       .eq('id', replyId)
       .select(`id, post_id, author_id, body, created_at, updated_at,
-               author:profiles(id, full_name, avatar_url)`)
+               author:hm_profiles(id, full_name, avatar_url)`)
       .single()
 
     if (error) throw error
@@ -444,9 +444,9 @@ export async function deleteCommunityReply(replyId: string): Promise<void> {
     }
 
     const { error } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .delete()
-      .eq('id', replyId)
+      .eq('id', replyId).select('id').single()
 
     if (error) throw error
   } catch (err) {
@@ -470,7 +470,7 @@ export async function toggleCommunityLike(postId: string): Promise<boolean> {
 
     // Check if already liked
     const { data: existing, error: checkError } = await supabase
-      .from('community_likes')
+      .from('hm_community_likes')
       .select('id')
       .eq('post_id', postId)
       .eq('user_id', userId)
@@ -481,17 +481,17 @@ export async function toggleCommunityLike(postId: string): Promise<boolean> {
     if (existing && existing.length > 0) {
       // Unlike
       const { error: deleteError } = await supabase
-        .from('community_likes')
+        .from('hm_community_likes')
         .delete()
         .eq('post_id', postId)
-        .eq('user_id', userId)
+        .eq('user_id', userId).select('id').single()
 
       if (deleteError) throw deleteError
       return false // Now unliked
     } else {
       // Like
       const { error: insertError } = await supabase
-        .from('community_likes')
+        .from('hm_community_likes')
         .insert({
           post_id: postId,
           user_id: userId,
@@ -517,16 +517,16 @@ export async function getCommunityStats(): Promise<{
 }> {
   try {
     const { count: postCount } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .select('id', { count: 'exact' })
 
     const { count: replyCount } = await supabase
-      .from('community_replies')
+      .from('hm_community_replies')
       .select('id', { count: 'exact' })
 
     // Get unique authors
     const { data: uniqueAuthors } = await supabase
-      .from('community_posts')
+      .from('hm_community_posts')
       .select('author_id')
 
     const userCount = new Set(uniqueAuthors?.map(p => p.author_id) || []).size

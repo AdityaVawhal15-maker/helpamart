@@ -1,5 +1,8 @@
-import { lazy, Suspense, useEffect } from 'react'
-import { Routes, Route, Link, useLocation } from 'react-router-dom'
+import { pageMetadata } from '@/lib/publicPages'
+import { clearGoogleDestination, googleDestination } from '@/lib/supabase'
+import AccountSecurity, { Protected } from '@/pages/AccountSecurity'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Routes, Route, Link, Navigate, useLocation } from 'react-router-dom'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import { ToastProvider } from '@/components/ui/Toast'
@@ -28,6 +31,7 @@ const MentorBookings = lazy(() => import('@/pages/mentor-dashboard/MentorBooking
 const MentorAvailability = lazy(() => import('@/pages/mentor-dashboard/MentorAvailability'))
 const MentorServices = lazy(() => import('@/pages/mentor-dashboard/MentorServices'))
 const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
+const MentorReview = lazy(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
 const Udaan30 = lazy(() => import('@/pages/Udaan30'))
 const UdaanPaymentResult = lazy(() => import('@/pages/UdaanPaymentResult'))
@@ -54,6 +58,13 @@ function PageLoader() {
   )
 }
 
+function DashboardEntry() {
+  const [next] = useState(googleDestination)
+  const { pathname, search, hash } = useLocation()
+  useEffect(clearGoogleDestination, [])
+  return next === '/dashboard' || next === pathname + search + hash ? <Dashboard /> : <Navigate replace to={next} />
+}
+
 function ScrollRestoration() {
   const { pathname } = useLocation()
   useEffect(() => {
@@ -64,6 +75,25 @@ function ScrollRestoration() {
 
 export default function App() {
   const { pathname } = useLocation()
+  useEffect(() => {
+    const {url, title} = pageMetadata(pathname)
+    document.title = title
+    for (const property of ['og:title','twitter:title']) {
+      document.querySelector('meta[property="'+property+'"],meta[name="'+property+'"]')?.setAttribute('content', title)
+    }
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]') ?? document.createElement('link')
+    const social = document.querySelector<HTMLMetaElement>('meta[property="og:url"]') ?? document.createElement('meta')
+    if (url) {
+      canonical.rel = 'canonical'
+      canonical.href = url
+      social.setAttribute('property','og:url')
+      social.content = url
+      document.head.append(canonical,social)
+    } else {
+      canonical.remove()
+      social.remove()
+    }
+  }, [pathname])
   const isBare = BARE_PAGES.some(p => pathname.startsWith(p))
   const isHeroPage = HERO_PAGES.includes(pathname)
 
@@ -86,18 +116,20 @@ export default function App() {
           <Route path="/become-a-mentor" element={<BecomeMentor />} />
           <Route path="/offer-help" element={<OfferHelp />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/recover" element={<AccountSecurity />} />
+          <Route path="/password" element={<AccountSecurity />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/dashboard/bookings" element={<DashboardBookings />} />
-          <Route path="/dashboard/profile" element={<DashboardProfile />} />
-          <Route path="/dashboard/settings" element={<DashboardSettings />} />
-          <Route path="/mentor-dashboard" element={<MentorDashboard />} />
-          <Route path="/mentor-dashboard/bookings" element={<MentorBookings />} />
-          <Route path="/mentor-dashboard/availability" element={<MentorAvailability />} />
-          <Route path="/mentor-dashboard/services" element={<MentorServices />} />
-          <Route path="/mentor-dashboard/profile" element={<MentorProfileEdit />} />
-          <Route path="/admin/meet" element={<AdminMeet />} />
-          <Route path="/admin" element={<AdminMeet />} />
+          <Route path="/dashboard" element={<Protected><DashboardEntry /></Protected>} />
+          <Route path="/dashboard/bookings" element={<Protected><DashboardBookings /></Protected>} />
+          <Route path="/dashboard/profile" element={<Protected><DashboardProfile /></Protected>} />
+          <Route path="/dashboard/settings" element={<Protected><DashboardSettings /></Protected>} />
+          <Route path="/mentor-dashboard" element={<Protected><MentorDashboard /></Protected>} />
+          <Route path="/mentor-dashboard/bookings" element={<Protected><MentorBookings /></Protected>} />
+          <Route path="/mentor-dashboard/availability" element={<Protected><MentorAvailability /></Protected>} />
+          <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
+          <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
+          <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
+          <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
           <Route path="/about" element={<About />} />

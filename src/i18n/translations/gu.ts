@@ -2,6 +2,7 @@
 import type { LocaleTranslation } from './en'
 
 const gu: LocaleTranslation = {
+  booking: { confirmTitle: 'તમારા સત્રની પુષ્ટિ કરો', confirmSub: 'બુકિંગ કરતાં પહેલાં નીચેની વિગતો તપાસો.' },
   nav: {
     findMentor: 'મેન્ટર શોધો',
     signIn: 'સાઇન ઇન કરો',

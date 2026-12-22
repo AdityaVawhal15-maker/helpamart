@@ -33,7 +33,7 @@ export function NotificationBell() {
     async function loadNotifications() {
       try {
         const { data, error } = await supabase
-          .from('notifications')
+          .from('hm_notifications')
           .select('*')
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
@@ -57,7 +57,7 @@ export function NotificationBell() {
     const interval = setInterval(async () => {
       try {
         const { data, error } = await supabase
-          .from('notifications')
+          .from('hm_notifications')
           .select('*')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
@@ -77,7 +77,7 @@ export function NotificationBell() {
       .channel(`notifications:user_id=eq.${userId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+        { event: 'INSERT', schema: 'public', table: 'hm_notifications', filter: `user_id=eq.${userId}` },
         (payload: any) => {
           const newNotif = payload.new as Notification
           setNotifications(prev => (prev.some(n => n.id === newNotif.id) ? prev : [newNotif, ...prev]))
@@ -85,7 +85,7 @@ export function NotificationBell() {
       )
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+        { event: 'UPDATE', schema: 'public', table: 'hm_notifications', filter: `user_id=eq.${userId}` },
         (payload: any) => {
           const updated = payload.new as Notification
           setNotifications(prev => prev.map(n => (n.id === updated.id ? updated : n)))
@@ -111,7 +111,9 @@ export function NotificationBell() {
 
   async function markAsRead(notificationId: string) {
     try {
-      await supabase.from('notifications').update({ read: true }).eq('id', notificationId)
+      const {error}=await supabase.from('hm_notifications').update({ read: true }).eq('id', notificationId).select('id').single()
+      if(error) throw error
+      setNotifications(prev=>prev.map(n=>n.id===notificationId?{...n,read:true}:n))
     } catch (err) {
       console.error('[NotificationBell] mark as read error:', err)
     }
@@ -177,7 +179,9 @@ export function NotificationBell() {
                       onClick={() => {
                         if (!notif.read) markAsRead(notif.id)
                         if (notif.link?.startsWith('https://meet.google.com/')) {
-                          window.open(notif.link, '_blank')
+                          window.open(notif.link, '_blank','noopener,noreferrer')
+                        } else if (notif.link && /^\/(admin|mentor-dashboard|dashboard|become-a-mentor)(\/|$)/.test(notif.link)) {
+                          window.location.assign(notif.link)
                         }
                       }}
                     >

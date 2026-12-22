@@ -23,3 +23,12 @@ data/uploads/*
 # Supabase CLI temp files
 supabase/.temp/
 .temp/
+
+# Local backups and encryption material
+*.dump
+*.cms
+*.cms.sha256
+*.pgpass
+*.pem
+*.p12
+.vercel

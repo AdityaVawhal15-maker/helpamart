@@ -1,7 +1,59 @@
 {
+  "redirects": [
+    {
+      "source": "/:path((?!api(?:/|$)).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.helpamart.com"
+        }
+      ],
+      "destination": "https://helpamart.com/:path",
+      "permanent": false
+    },
+    {
+      "source": "/:path((?!api(?:/|$)).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "helpamart.vercel.app"
+        }
+      ],
+      "destination": "https://helpamart.com/:path",
+      "permanent": false
+    }
+  ],
   "rewrites": [
-    { "source": "/api/(.+)", "destination": "/api/$1" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/(.+)",
+      "destination": "/api/$1"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/:page(find-mentor|how-it-works|stories|pricing|become-a-mentor|offer-help|udaan-30|community|about|contact|help|terms|privacy)",
+      "destination": "/:page.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/app.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/:section(admin|dashboard|mentor-dashboard|api|login|signup|recover|password|booking-payment-result|udaan-payment-result)/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    }
   ]
 }
-

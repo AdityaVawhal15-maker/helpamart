@@ -6,14 +6,14 @@ import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 
 const PRICING_FAQ: FaqItem[] = [
   {
-    question: 'Why is the first 1:1 session with a mentor ₹0?',
+    question: 'How is 1:1 mentorship pricing decided?',
     answer:
-      'Trust starts with a real conversation. Your introductory session lets you test rapport, ask focused questions, and make sure the mentor is genuinely right for your goals before spending anything.',
+      'Each mentor sets transparent INR pricing for their own sessions based on duration and format. You always see the exact fee on the mentor profile before selecting a time slot.',
   },
   {
     question: 'Are there monthly membership fees or hidden platform charges?',
     answer:
-      'No subscriptions required. You only pay when booking a paid follow-up session (₹99 or mentor-configured pricing shown clearly before checkout) or enrolling in Udaan 30.',
+      'No subscriptions required. You only pay when booking a 1:1 mentorship session (mentor-configured INR pricing shown clearly before checkout) or enrolling in Udaan 30.',
   },
   {
     question: 'Does it cost anything to join Helpamart as a mentor?',
@@ -38,14 +38,14 @@ export default function Pricing() {
             Transparent Pricing
           </span>
           <h1 className="text-editorial-xl text-ink mb-5">
-            Start free.{' '}
+            Pay per session.{' '}
             <span className="italic-serif font-normal text-lavender-deep">
-              Pay only when you go deeper.
+              Always clear upfront.
             </span>
           </h1>
           <p className="text-editorial-body text-secondary max-w-2xl">
-            No lock-in retainers or surprise subscriptions. Your first introductory session with a
-            mentor is ₹0; follow-up sessions stay accessible.
+            No lock-in retainers or surprise subscriptions. Each mentor configures straightforward INR
+            pricing for their 1:1 sessions, visible before you book.
           </p>
         </motion.div>
       </section>
@@ -53,28 +53,28 @@ export default function Pricing() {
       {/* Main Comparison Block */}
       <section className="max-w-6xl mx-auto px-5 sm:px-8 pb-20">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-          {/* Card 1: First Session Free */}
+          {/* Card 1: Mentor-Configured 1:1 */}
           <div className="bg-ink text-white rounded-3xl p-8 sm:p-9 flex flex-col justify-between">
             <div>
               <span className="inline-flex items-center rounded-full bg-lime px-3.5 py-1 text-xs font-bold uppercase tracking-[0.14em] text-ink mb-6">
-                First 1:1 Session
+                1:1 Mentorship
               </span>
-              <p className="text-5xl sm:text-6xl font-display font-bold tracking-tight text-white mb-3">
-                ₹0
+              <p className="text-4xl sm:text-5xl font-display font-bold tracking-tight text-white mb-3">
+                Mentor-set
               </p>
-              <h2 className="text-card-title text-white mb-3">Introductory Conversation</h2>
+              <h2 className="text-card-title text-white mb-3">Tailored Session Formats</h2>
               <p className="text-white/75 text-sm sm:text-base leading-relaxed mb-6">
-                Your first session with a mentor is complimentary so you can verify fit, discuss
-                your situation, and get immediate direction.
+                Explore mentors across domains with transparent INR fees tailored to each session
+                length, portfolio critique, or interview simulation.
               </p>
               <ul className="space-y-3 text-sm text-white/85">
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-lime shrink-0 mt-0.5" />
-                  <span>Direct 1:1 call + meeting details</span>
+                  <span>Direct 1:1 call + Google Meet link</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-lime shrink-0 mt-0.5" />
-                  <span>No credit card required to explore</span>
+                  <span>Zero subscriptions or platform retainers</span>
                 </li>
               </ul>
             </div>
@@ -86,19 +86,19 @@ export default function Pricing() {
             </div>
           </div>
 
-          {/* Card 2: Follow-up Sessions */}
+          {/* Card 2: Accessible Follow-up & 1:1 Sessions */}
           <div className="bg-white border border-warm-grey rounded-3xl p-8 sm:p-9 flex flex-col justify-between shadow-[var(--shadow-soft)]">
             <div>
               <span className="inline-flex items-center rounded-full bg-lavender px-3.5 py-1 text-xs font-bold uppercase tracking-[0.14em] text-ink mb-6">
-                Follow-Up Sessions
+                Pay-Per-Session
               </span>
               <p className="text-5xl sm:text-6xl font-display font-bold tracking-tight text-ink mb-3">
-                ₹99
+                ₹99+
               </p>
-              <h2 className="text-card-title text-ink mb-3">Continued Guidance</h2>
+              <h2 className="text-card-title text-ink mb-3">Focused Guidance</h2>
               <p className="text-secondary text-sm sm:text-base leading-relaxed mb-6">
-                Every subsequent session with that mentor stays straightforward — go deeper on mock
-                interviews, reviews, or long-term strategy.
+                Book individual 1:1 conversations, mock interviews, portfolio reviews, or strategy
+                sessions without recurring commitments.
               </p>
               <ul className="space-y-3 text-sm text-ink/80">
                 <li className="flex items-start gap-2.5">

@@ -96,7 +96,7 @@ export function MentorOverlay({
                       <span className="rounded-full bg-[#F3E6D7] px-2 py-0.5 text-[10px] font-semibold text-[#211D25] border border-[#E5D7C8] shrink-0">
                         Preview
                       </span>
-                    ) : activeMentor.status === 'published' ? (
+                    ) : activeMentor.isVerified === true ? (
                       <span className="rounded-full bg-[#E4FF3B] px-2 py-0.5 text-[10px] font-bold text-[#211D25] border border-[#211D25]/15 shrink-0">
                         Verified
                       </span>

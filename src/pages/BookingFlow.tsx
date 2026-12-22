@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
@@ -23,7 +24,6 @@ type BookingResult = {
   status: string
   priceCents: number
   currency: string
-  isFirstSession: boolean
   startAt: string
   endAt: string
   mentorName: string
@@ -32,9 +32,8 @@ type BookingResult = {
 
 type Step = 'confirm' | 'payment' | 'processing' | 'done'
 
-// Format ₹ or Free
+// Format ₹ (always paid, never free)
 function formatPrice(priceCents: number, currency = 'INR') {
-  if (priceCents === 0) return 'Free'
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
   if (currency === 'USD') return `$${amount}`
@@ -51,13 +50,13 @@ export default function BookingFlow() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { t } = useI18n()
+  const { t, language } = useI18n()
 
   const [step, setStep] = useState<Step>('confirm')
-  const [booking, setBooking] = useState<BookingResult | null>(null)
-  const [isFirstSession, setIsFirstSession] = useState<boolean | null>(null)
+  const [booking, _setBooking] = useState<BookingResult | null>(null)
   const [checkingPrice, setCheckingPrice] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [phone,setPhone]=useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [mentorLanguages, setMentorLanguages] = useState<string[]>([])
   const [sessionLanguage, setSessionLanguage] = useState<string>('English')
@@ -65,16 +64,17 @@ export default function BookingFlow() {
   useEffect(() => {
     if (!slug) return
     supabase
-      .from('mentors')
+      .from('hm_mentors')
       .select('languages')
-      .eq('slug', slug)
+      .eq('slug', slug).is('archived_at', null)
       .maybeSingle()
       .then(({ data }) => {
         if (data?.languages && Array.isArray(data.languages) && data.languages.length > 0) {
           setMentorLanguages(data.languages)
           const studentPref = user?.preferredMentorshipLanguages?.[0]
-          if (studentPref && data.languages.some((l: string) => l.toLowerCase() === studentPref.toLowerCase())) {
-            setSessionLanguage(studentPref)
+          const preferredName = studentPref && (LANGUAGE_BY_CODE[studentPref]?.english ?? studentPref)
+          if (preferredName && data.languages.includes(preferredName)) {
+            setSessionLanguage(preferredName!)
           } else {
             setSessionLanguage(data.languages[0])
           }
@@ -82,9 +82,33 @@ export default function BookingFlow() {
       })
   }, [slug, user])
 
+  useEffect(() => {
+    let cancelled = false
+    async function checkSessionCount() {
+      try {
+        if (!slug || !state?.service?.id) {
+          if (!cancelled) setCheckingPrice(false)
+          return
+        }
+        const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}&serviceId=${encodeURIComponent(state.service.id)}`)
+        if (res.ok) {
+          await res.json()
+          if (!cancelled) setCheckingPrice(false)
+          return
+        }
+        if (!cancelled) setCheckingPrice(false)
+      } catch {
+        if (!cancelled) setCheckingPrice(false)
+      } finally {
+        if (!cancelled) setCheckingPrice(false)
+      }
+    }
+    checkSessionCount()
+    return () => { cancelled = true }
+  }, [slug])
+
   if (!state?.service || !state?.startAt) {
-    navigate(`/mentor/${slug}`, { replace: true })
-    return null
+    return <Navigate to={`/mentor/${slug}`} replace />
   }
 
   const { service, startAt, timezone } = state
@@ -92,53 +116,20 @@ export default function BookingFlow() {
   const end = new Date(start.getTime() + service.durationMinutes * 60 * 1000)
 
   function formatDate(d: Date) {
-    return d.toLocaleDateString('en-IN', {
+    return d.toLocaleDateString(language + '-IN', {
       weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
       timeZone: timezone,
     })
   }
   function formatTime(d: Date) {
-    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+    return d.toLocaleTimeString(language + '-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
   }
 
-  // Determine first-session-free status from server (authoritative per-mentor tracking)
-  useEffect(() => {
-    let cancelled = false
-
-    async function checkSessionCount() {
-      try {
-        if (!slug) {
-          if (!cancelled) setCheckingPrice(false)
-          return
-        }
-        const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}`)
-        if (res.ok) {
-          const data = await res.json()
-          if (!cancelled) {
-            const isFirst = Boolean(data.isFirstSession)
-            setIsFirstSession(isFirst)
-            console.log('[BOOKING] Mentor authoritative first session check: isFirst=', isFirst)
-          }
-          return
-        }
-        if (!cancelled) setIsFirstSession(false)
-      } catch (err) {
-        console.error('[BOOKING] Session count error:', err)
-        if (!cancelled) setIsFirstSession(false)
-      } finally {
-        if (!cancelled) setCheckingPrice(false)
-      }
-    }
-
-    checkSessionCount()
-    return () => { cancelled = true }
-  }, [slug])
-
-  const displayPriceCents = isFirstSession === true ? 0 : (service.priceCents ?? 9900)
+  const displayPriceCents = service.priceCents
   const displayCurrency = service.currency || 'INR'
 
   async function confirmBooking() {
-    if (submitting) return
+    if (submitting || !import.meta.env.HELPAMART_SANDBOX) return
     if (!user) { navigate(`/login?next=/mentor/${slug}`); return }
 
     setSubmitting(true)
@@ -149,76 +140,18 @@ export default function BookingFlow() {
       const token = sessionData?.session?.access_token
       if (!token) throw new Error('Session expired. Please sign in again.')
 
-      // FLOW A: FREE FIRST SESSION
-      if (displayPriceCents === 0) {
-        console.log('[BOOKING] Free session flow - calling /api/book directly')
-        
-        const res = await fetch(`${API_BASE}/api/book`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-            'X-Idempotency-Key': idempotencyKey,
-          },
-          body: JSON.stringify({
-            mentorSlug: slug,
-            serviceId: service.id,
-            startAt,
-            timezone,
-            sessionLanguage,
-          }),
-        })
-
-        const json = await res.json().catch(() => ({}))
-
-        if (!res.ok) {
-          const errData = json as { error?: string; code?: string }
-          if (errData?.code === 'FREE_SESSION_ALREADY_CLAIMED') {
-            setIsFirstSession(false)
-            setStep('confirm')
-            setSubmitting(false)
-            toast('The first free session for this mentor has been claimed. Every subsequent session with this mentor is ₹99.', 'error')
-            return
-          }
-          throw new Error(errData.error || 'Failed to create free booking. Please try again.')
-        }
-
-        const result = json as { booking: BookingResult }
-        const meetUrl = result?.booking?.meetUrl || result?.booking?.meetLink
-        if (!result?.booking?.id || !meetUrl) {
-          throw new Error('Google Meet room could not be created. Please try again.')
-        }
-
-        if (result?.booking?.id && sessionLanguage) {
-          try {
-            await supabase
-              .from('bookings')
-              .update({ session_language: sessionLanguage })
-              .eq('id', result.booking.id)
-          } catch (e) {
-            console.warn('[BOOKING] session_language update note:', e)
-          }
-        }
-
-        console.log('[BOOKING] Free booking created successfully:', result.booking.id)
-        setBooking({ ...result.booking, meetLink: meetUrl, meetUrl, sessionLanguage })
-        setStep('done')
-        return
-      }
-
-      // FLOW B: PAID SESSION (CASHFREE)
-      console.log('[BOOKING] Paid session flow - calling /api/cashfree to init order')
-      
+      // Every session is paid — Cashfree flow only
       const res = await fetch(`${API_BASE}/api/cashfree`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
+          'X-Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          action: 'init-paid-booking',
+          action: 'init-paid-booking', phone, expectedPriceCents: displayPriceCents,
           mentorSlug: slug,
-          serviceId: service.id,
+          serviceId: service.id || service.title,
           startAt,
           timezone,
           sessionLanguage,
@@ -229,13 +162,6 @@ export default function BookingFlow() {
 
       if (!res.ok) {
         const errData = json as { error?: string; code?: string }
-        if (errData?.code === 'FIRST_SESSION_FREE') {
-          setIsFirstSession(true)
-          setStep('confirm')
-          setSubmitting(false)
-          toast('Your first session with this mentor is free. You can confirm your booking without payment.', 'success')
-          return
-        }
         throw new Error(errData.error || 'Failed to initiate payment. Please try again.')
       }
 
@@ -246,16 +172,15 @@ export default function BookingFlow() {
         cashfree_environment?: string
       }
 
-      console.log('[BOOKING] Cashfree order initialized:', order_id)
-
-      // Store for Cashfree component
+      if (json.resume) {
+        navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
+        return
+      }
+      if (cashfree_environment !== 'sandbox' || json.amount_cents !== displayPriceCents) throw Error('Payments are unavailable.')
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
-      if (cashfree_environment) {
-        sessionStorage.setItem('cashfreeEnvironment', cashfree_environment)
-      }
-
+      sessionStorage.setItem('cashfreeEnvironment', cashfree_environment)
       setStep('payment')
     } catch (err: unknown) {
       const msg = (err as Error).message || 'Booking failed. Please try again.'
@@ -324,44 +249,13 @@ export default function BookingFlow() {
               paymentSessionId={sessionStorage.getItem('cashfreePaymentSessionId') || ''}
               amount={displayPriceCents}
               currency={displayCurrency}
-              environment={(sessionStorage.getItem('cashfreeEnvironment') as 'sandbox' | 'production') || 'sandbox'}
-              onSuccess={async () => {
-                const paidOrderId = sessionStorage.getItem('cashfreeOrderId') || ''
-                // Clear transient session storage markers once payment verified
+              environment={(sessionStorage.getItem('cashfreeEnvironment') || 'sandbox') as 'sandbox' | 'production'}
+              onSuccess={({ orderId }) => {
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
                 sessionStorage.removeItem('cashfreePaymentSessionId')
                 sessionStorage.removeItem('cashfreeEnvironment')
-                
-                // Finalize paid booking (generates Google Meet room idempotently)
-                try {
-                  const { data: sessionData } = await supabase.auth.getSession()
-                  const token = sessionData?.session?.access_token
-                  if (!token) throw new Error('Session expired')
-
-                  const res = await fetch(`${API_BASE}/api/book-finalize`, {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      'Authorization': `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({ bookingId }),
-                  })
-
-                  const json = await res.json().catch(() => ({}))
-                  if (!res.ok) throw new Error(json.error || 'Failed to finalize booking')
-
-                  const result = json as { booking: BookingResult }
-                  setBooking(result.booking)
-                  setStep('done')
-                } catch (err) {
-                  toast((err as Error).message || 'Failed to finalize booking', 'error')
-                  if (paidOrderId) {
-                    navigate(`/booking-payment-result?order_id=${encodeURIComponent(paidOrderId)}`)
-                    return
-                  }
-                  setStep('confirm')
-                }
+                navigate('/booking-payment-result?order_id=' + encodeURIComponent(orderId))
               }}
               onError={(error: string) => {
                 toast(error, 'error')
@@ -371,12 +265,14 @@ export default function BookingFlow() {
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
                 sessionStorage.removeItem('cashfreePaymentSessionId')
+                sessionStorage.removeItem('cashfreeEnvironment')
               }}
               onRetry={() => {
                 setStep('confirm')
                 sessionStorage.removeItem('pendingBookingId')
                 sessionStorage.removeItem('cashfreeOrderId')
                 sessionStorage.removeItem('cashfreePaymentSessionId')
+                sessionStorage.removeItem('cashfreeEnvironment')
               }}
             />
 
@@ -404,9 +300,6 @@ export default function BookingFlow() {
           transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
           className="max-w-md w-full bg-white rounded-3xl shadow-[0_20px_60px_rgba(7,26,53,0.12)] p-8 text-center relative overflow-hidden"
         >
-          {/* Premium confetti burst — soft gold particles (FREE only) */}
-          {booking.isFirstSession && <ConfettiBurst />}
-
           <div className="relative z-10">
             <BookingSuccessDisplay
               mentorName={booking.mentorName}
@@ -416,7 +309,6 @@ export default function BookingFlow() {
               meetUrl={meetUrl}
               priceCents={booking.priceCents}
               currency={booking.currency}
-              isFirstSession={booking.isFirstSession}
             />
           </div>
         </motion.div>
@@ -442,8 +334,8 @@ export default function BookingFlow() {
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
           className="bg-white rounded-3xl shadow-soft p-8"
         >
-          <h1 className="text-display-md font-display text-navy mb-1">{t('booking.title')}</h1>
-          <p className="text-grey text-sm mb-8">{t('booking.subtitle')}</p>
+          <h1 className="text-display-md font-display text-navy mb-1">{t('booking.confirmTitle')}</h1>
+          <p className="text-grey text-sm mb-8">{t('booking.confirmSub')}</p>
 
           <div className="bg-ivory-light rounded-2xl p-5 space-y-4 mb-8">
             <div>
@@ -486,22 +378,16 @@ export default function BookingFlow() {
             <div className="flex justify-between items-center">
               <div>
                 <p className="text-xs text-secondary font-medium uppercase tracking-wider">{t('booking.total')}</p>
-                {isFirstSession === true ? (
-                  <p className="text-[0.6875rem] font-semibold text-lavender-deep mt-0.5">{t('booking.firstFreeNote')}</p>
-                ) : (
-                  <p className="text-[0.6875rem] text-secondary mt-0.5">{t('booking.subsequentNote')}</p>
-                )}
+                <p className="text-lg font-bold text-ink">
+                  {formatPrice(displayPriceCents, displayCurrency)}
+                </p>
               </div>
               {checkingPrice ? (
                 <div className="flex items-center gap-1.5 text-secondary text-sm">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   {t('booking.calculating')}
                 </div>
-              ) : (
-                <p className="text-lg font-bold text-ink">
-                  {formatPrice(displayPriceCents, displayCurrency)}
-                </p>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -511,67 +397,19 @@ export default function BookingFlow() {
             </p>
           </div>
 
+          {!import.meta.env.HELPAMART_SANDBOX ? <p role="status">Payments are temporarily unavailable.</p> : <label className="field-label mb-4">Payment phone number
+            <input className="field-input" type="tel" autoComplete="tel-national" maxLength={10} placeholder="10 digits" value={phone}
+              onChange={e=>setPhone(e.target.value.replace(/\D/g,''))}/>
+          </label>}
           <button
             onClick={confirmBooking}
-            disabled={step === 'processing' || submitting || checkingPrice}
+            disabled={!import.meta.env.HELPAMART_SANDBOX || step === 'processing' || submitting || checkingPrice || phone.length!==10}
             className="btn-ink w-full disabled:opacity-60"
           >
-            {step === 'processing' ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t('booking.confirming')}
-              </>
-            ) : (
-              t('booking.confirmBtn')
-            )}
+            {step === 'processing' ? t('booking.confirming') : t('booking.confirmBtn')}
           </button>
         </motion.div>
       </div>
     </div>
-  )
-}
-
-// ─── Premium celebration: soft gold confetti burst ────────────────────────────
-// Uses Framer Motion to animate a small number of minimal gold/cream particles
-// that burst outward for ~1 second on the booking success screen.
-// Deliberately subtle — no childish colors, no full-screen takeover.
-function ConfettiBurst() {
-  const particles = Array.from({ length: 18 }, (_, i) => ({
-    id: i,
-    // Alternate between Helpamart lime, lavender, and ink
-    color: i % 3 === 0 ? '#C9EE8B' : i % 3 === 1 ? '#DCD6F5' : '#151515',
-    angle: (360 / 18) * i,
-    distance: 60 + (i % 4) * 20,
-    size: i % 3 === 0 ? 6 : 4,
-    delay: (i % 5) * 0.04,
-    shape: i % 2 === 0 ? 'circle' : 'rect',
-  }))
-
-  return (
-    <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden">
-      <AnimatePresence>
-        {particles.map(p => {
-          const rad = (p.angle * Math.PI) / 180
-          const x = Math.cos(rad) * p.distance
-          const y = Math.sin(rad) * p.distance
-          return (
-            <motion.div
-              key={p.id}
-              initial={{ opacity: 0, x: 0, y: 0, scale: 0 }}
-              animate={{ opacity: [0, 1, 1, 0], x, y, scale: [0, 1, 1, 0.5] }}
-              transition={{ duration: 1.1, delay: p.delay, ease: 'easeOut' }}
-              style={{
-                position: 'absolute',
-                width: p.size,
-                height: p.shape === 'rect' ? p.size * 2 : p.size,
-                borderRadius: p.shape === 'circle' ? '50%' : 2,
-                backgroundColor: p.color,
-                opacity: 0.7,
-              }}
-            />
-          )
-        })}
-      </AnimatePresence>
-    </div>
-  )
-}
+    )
+  }

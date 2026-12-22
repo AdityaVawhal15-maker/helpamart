@@ -1,3 +1,4 @@
+import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -71,7 +72,7 @@ export default function MentorBookings() {
     }, 10000)
 
     // Subscribe to realtime booking changes for this mentor
-    console.log('[MentorBookings] Subscribing to realtime for mentor:', mentorId)
+
     const channel = supabase
       .channel(`bookings:mentor_id=eq.${mentorId}`)
       .on(
@@ -79,11 +80,11 @@ export default function MentorBookings() {
         {
           event: '*', // Listen to INSERT, UPDATE, DELETE
           schema: 'public',
-          table: 'bookings',
+          table: 'hm_bookings',
           filter: `mentor_id=eq.${mentorId}`,
         },
-        async (payload: any) => {
-          console.log('[MentorBookings] Realtime event:', payload.eventType, 'booking:', payload.new?.id || payload.old?.id)
+        async () => {
+
           // Reload all bookings on any change to keep state consistent
           try {
             const updated = await getMentorBookings(mentorId)
@@ -95,9 +96,7 @@ export default function MentorBookings() {
           }
         }
       )
-      .subscribe((status) => {
-        console.log('[MentorBookings] Realtime subscription status:', status)
-      })
+      .subscribe()
 
     return () => {
       cancelled = true
@@ -164,7 +163,7 @@ export default function MentorBookings() {
                 const now = new Date()
                 const isPast = end ? end < now : start < now
                 const isCompleted = b.status === 'completed'
-                const canMarkComplete = !isCompleted && (b.status === 'confirmed' || b.status === 'pending') && isPast
+                const canMarkComplete = !isCompleted && b.status === 'confirmed' && isPast
                 
                 return (
                   <div key={b.id} className="bg-white rounded-2xl border border-grey-soft p-5">
@@ -177,7 +176,7 @@ export default function MentorBookings() {
                         <div className="flex items-start justify-between gap-2 flex-wrap">
                           <div>
                             <p className="font-semibold text-navy">{b.serviceTitle || 'Session'}</p>
-                            <p className="text-sm text-grey mt-0.5">with {b.menteeName}</p>
+                            <p className="text-sm text-grey mt-0.5">with {b.menteeName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}</p>
                           </div>
                           <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
                             {b.status}
@@ -193,7 +192,7 @@ export default function MentorBookings() {
                       </div>
                     </div>
                     <div className="mt-4 pt-4 border-t border-grey-soft flex flex-wrap items-center gap-2">
-                      {b.meetLink && (
+                      {b.status === 'confirmed' && b.meetLink && (
                         <a
                           href={b.meetLink}
                           target="_blank"

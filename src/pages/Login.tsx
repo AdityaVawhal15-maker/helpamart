@@ -1,3 +1,4 @@
+import { returnPath } from '@/lib/returnPath'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -11,7 +12,7 @@ export default function Login() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { user, loading: authLoading, syncSupabaseSession } = useAuth()
-  const next = params.get('next') || '/dashboard'
+  const next = returnPath(params.get('next'))
 
   const [email, setEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -200,6 +201,9 @@ export default function Login() {
                 <h1 className="text-display-md font-display text-ink mb-1.5">Welcome back.</h1>
                 <p className="text-secondary text-sm mb-7">Sign in to your Helpamart account.</p>
 
+                <div className="flex justify-between text-sm underline mb-4">
+                  <Link to="/password">Use password</Link><Link to="/recover">Forgot password?</Link>
+                </div>
                 {/* Google Sign In Button */}
                 <button
                   type="button"
@@ -255,7 +259,7 @@ export default function Login() {
                       {error.includes('sign up') && (
                         <div className="mt-1">
                           <Link
-                            to={`/signup${next !== '/dashboard' ? `?next=${next}` : ''}`}
+                            to={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`}
                             className="font-bold underline text-ink hover:opacity-80"
                           >
                             Go to Sign Up &rarr;
@@ -425,7 +429,7 @@ export default function Login() {
           <p className="text-center text-sm text-secondary mt-8">
             Don&apos;t have an account?{' '}
             <Link
-              to={`/signup${next !== '/dashboard' ? `?next=${next}` : ''}`}
+              to={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`}
               className="text-ink font-semibold underline underline-offset-4 hover:text-lavender-deep transition-colors"
             >
               Sign up

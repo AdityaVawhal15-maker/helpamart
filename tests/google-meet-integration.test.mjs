@@ -12,7 +12,10 @@ import {
 } from '../api/_googleMeet.ts'
 
 function createMockDb(initialRows = []) {
-  const rows = initialRows.map((row) => ({ ...row }))
+  // PostgREST returns SQL NULL for selected nullable columns without values.
+  const rows = initialRows.map(row => ({
+    access_token: null, expiry: null, refresh_token: null, account_email: null, ...row,
+  }))
   const updates = []
   let queryError = null
 
@@ -23,7 +26,7 @@ function createMockDb(initialRows = []) {
       queryError = message ? { message } : null
     },
     from(table) {
-      assert.equal(table, 'google_service_connections')
+      assert.equal(table, 'hm_google_service_connections')
       return {
         select() {
           let filteredKeys = null
@@ -44,17 +47,17 @@ function createMockDb(initialRows = []) {
           return chain
         },
         update(payload) {
-          return {
-            in(col, vals) {
-              updates.push({ col, vals, payload: { ...payload } })
-              for (const row of rows) {
-                if (!vals || vals.includes(row[col])) {
-                  Object.assign(row, payload)
-                }
-              }
-              return Promise.resolve({ data: null, error: null })
+          let matched = rows
+          const chain = {
+            eq(col, val) { matched = matched.filter(r => r[col] === val); return chain },
+            select() { return chain },
+            async maybeSingle() {
+              updates.push({ payload: { ...payload } })
+              for (const row of matched) Object.assign(row, payload)
+              return { data: matched[0], error: null }
             },
           }
+          return chain
         },
       }
     },
@@ -459,7 +462,7 @@ test('8. Meet API disabled, permission denied, malformed meetingUri, and URL val
   )
 })
 
-test('9a. Bounded retry recovers from transient 429 / 503 / network errors without leaking secrets to logs', async () => {
+test('9a. Bounded retry recovers from transient 429 responses without leaking secrets to logs', async () => {
   const secretClient = 'SUPER_SECRET_CLIENT_VALUE'
   const secretRefresh = 'SUPER_SECRET_REFRESH_TOKEN_VALUE'
   const secretAccess = 'SUPER_SECRET_ACCESS_TOKEN_VALUE'
@@ -501,8 +504,8 @@ test('9a. Bounded retry recovers from transient 429 / 503 / network errors witho
           })
         }
         meetCalls++
-        if (meetCalls === 1) throw new Error('ECONNRESET')
-        if (meetCalls === 2) return jsonResponse(503, { error: { status: 'UNAVAILABLE', message: 'Backend down' } })
+        if (meetCalls === 1) return jsonResponse(429, {})
+        if (meetCalls === 2) return jsonResponse(429, {})
         return jsonResponse(200, {
           name: 'spaces/retry-ok',
           meetingUri: 'https://meet.google.com/mno-pqrs-tuv',
@@ -556,22 +559,22 @@ test('9b. Exhausting retries on persistent 429 or 503 throws MEET_TRANSIENT_FAIL
 test('10a. resolveMeetRedirectUri uses GOOGLE_MEET_REDIRECT_URI or APP_URL and ignores legacy calendar redirect env var', () => {
   assert.equal(
     resolveMeetRedirectUri({
-      GOOGLE_MEET_REDIRECT_URI: 'https://www.helpamart.com/api/admin-meet-callback',
+      GOOGLE_MEET_REDIRECT_URI: 'https://helpamart.com/api/admin-meet-callback',
       APP_URL: 'https://ignored.example.com',
-      GOOGLE_CALENDAR_REDIRECT_URI: 'https://www.helpamart.com/api/admin-calendar-callback',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://helpamart.com/api/admin-calendar-callback',
     }),
-    'https://www.helpamart.com/api/admin-meet-callback',
+    'https://helpamart.com/api/admin-meet-callback',
   )
 
   assert.equal(
     resolveMeetRedirectUri({
-      APP_URL: 'https://www.helpamart.com/',
-      GOOGLE_CALENDAR_REDIRECT_URI: 'https://www.helpamart.com/api/admin-calendar-callback',
+      APP_URL: 'https://helpamart.com/',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://helpamart.com/api/admin-calendar-callback',
     }),
-    'https://www.helpamart.com/api/admin-meet-callback',
+    'https://helpamart.com/api/admin-meet-callback',
   )
 
-  assert.equal(resolveMeetRedirectUri({}), 'https://www.helpamart.com/api/admin-meet-callback')
+  assert.equal(resolveMeetRedirectUri({}), 'https://helpamart.com/api/admin-meet-callback')
 })
 
 test('10b. Timezone consistency: Asia/Calcutta and Asia/Kolkata produce identical IST booking slot displays', () => {
@@ -591,4 +594,80 @@ test('10b. Timezone consistency: Asia/Calcutta and Asia/Kolkata produce identica
 
   assert.equal(calcutta, kolkata)
   assert.ok(calcutta.toLowerCase().includes('5:30 pm'))
+})
+
+import { issueState, validState } from '../api/_meetState.ts'
+import { isAdmin } from '../api/_auth.ts'
+
+test('admin authority excludes profile fields and user metadata', () => {
+  const user = { id: 'student', user_metadata: { role: 'admin' }, app_metadata: {} }
+  assert.equal(isAdmin(user, 'other'), false)
+  assert.equal(isAdmin(user, 'student'), false)
+  assert.equal(isAdmin({ ...user, app_metadata: { role: 'admin' } }, ''), true)
+})
+
+test('Meet callback requires signed unexpired state bound to the initiating browser', () => {
+  const now = Date.now()
+  const { state, cookie } = issueState('fixture', now)
+  assert.ok(validState(state, cookie, 'fixture', now))
+  for (const args of [[state, 'other', 'fixture'], [state, cookie, 'rotated'], [state, cookie, undefined],
+    [state + 'a', cookie, 'fixture'], [state, cookie, 'fixture', now - 1], [state, cookie, 'fixture', now + 600000]]) {
+    assert.equal(validState(...args), false)
+  }
+})
+
+test('an invalid organizer row cannot be mistaken for a connected grant', async () => {
+  const db = createMockDb([{
+    key: 'helpamart_meet', status: 'connected', updated_at: new Date().toISOString(),
+    refresh_token: { unexpected: true }, account_email: 'fixture@example.invalid',
+  }])
+  const result = await resolveCentralMeetCredentials(db, {env: {
+    GOOGLE_CLIENT_ID: 'fixture', GOOGLE_CLIENT_SECRET: 'fixture',
+    GOOGLE_MEET_ORGANIZER_EMAIL: 'fixture@example.invalid',
+  }})
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'DB_LOOKUP_ERROR')
+  assert.equal(db._updates.length, 0)
+})
+
+test('malformed OAuth tokens cannot be cached or used to create a room', async () => {
+  for (const payload of [{access_token: 42}, {access_token: ' '}, {access_token: 'test', scope: []},
+    {access_token: 'test', refresh_token: {}}]) {
+    const db = createMockDb()
+    let requests = 0
+    await assert.rejects(createGoogleMeetRoomWithRecovery({
+      clientId: 'fixture', clientSecret: 'fixture', refreshToken: 'fixture', source: 'db',
+    }, db, {fetchImpl: async url => {
+      requests++
+      assert.equal(String(url), 'https://oauth2.googleapis.com/token')
+      return jsonResponse(200, payload)
+    }}), e => e instanceof GoogleMeetError && e.code === 'MEET_INVALID_RESPONSE')
+    assert.equal(requests, 1)
+    assert.equal(db._updates.length, 0)
+  }
+})
+
+test('a truncated successful Meet response retains the uncertain booking claim', async () => {
+  let attempts = 0
+  await assert.rejects(createGoogleMeetRoomWithRecovery({cachedAccessToken: 'fixture'}, undefined, {
+    fetchImpl: async () => {
+      attempts++
+      return new Response(new ReadableStream({ start(c) { c.error(Error('interrupted')) } }))
+    },
+  }), e => e instanceof GoogleMeetError && e.uncertainCreation && e.code === 'MEET_INVALID_RESPONSE')
+  assert.equal(attempts, 1)
+})
+
+test('ambiguous Meet creation failures never replay the POST', async () => {
+  for (const status of [0, 503]) {
+    let calls = 0
+    await assert.rejects(createGoogleMeetRoomWithRecovery({ cachedAccessToken: 'fixture' }, undefined, {
+      retryDelaysMs: [0, 0], fetchImpl: async () => {
+        calls++
+        if (!status) throw Error('connection lost')
+        return jsonResponse(status, {})
+      },
+    }))
+    assert.equal(calls, 1)
+  }
 })

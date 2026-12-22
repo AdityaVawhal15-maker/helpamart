@@ -1,3 +1,5 @@
+import CredentialUpload from '@/components/ui/CredentialUpload'
+import { validService } from '@/lib/mentorDraft'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -29,6 +31,8 @@ import { ease } from '@/lib/motion'
 
 type AvailRule = { weekday: number; startTime: string; endTime: string; enabled: boolean }
 type Service = {
+  id?: string
+  active?: boolean
   title: string
   description: string
   durationMinutes: number
@@ -64,16 +68,7 @@ const DEFAULT_AVAIL: AvailRule[] = [
   { weekday: 0, startTime: '10:00', endTime: '14:00', enabled: false },
 ]
 
-const DEFAULT_SERVICES: Service[] = [
-  {
-    title: '1:1 Mentorship Conversation',
-    description: 'A focused conversation to work through challenges, decisions, and practical next steps.',
-    durationMinutes: 45,
-    priceCents: 9900,
-    currency: 'INR',
-    format: 'online',
-  },
-]
+const DEFAULT_SERVICES: Service[] = []
 
 const EXPERTISE_AREAS = [
   'Career and professional growth',
@@ -111,25 +106,25 @@ const SERVICE_TEMPLATES = [
   {
     title: '1:1 Mentorship Conversation',
     durationMinutes: 45,
-    defaultPrice: 99,
+    defaultPrice: 0,
     description: 'Focused 1:1 guidance on your challenges, direction, and practical next steps.',
   },
   {
     title: 'Portfolio or Resume Review',
     durationMinutes: 30,
-    defaultPrice: 149,
+    defaultPrice: 0,
     description: 'Actionable critique to make your work and narrative clear and compelling.',
   },
   {
     title: 'Mock Interview & Feedback',
     durationMinutes: 60,
-    defaultPrice: 299,
+    defaultPrice: 0,
     description: 'Realistic interview simulation with structured, candid feedback.',
   },
   {
     title: 'Strategy & Idea Sounding Board',
     durationMinutes: 45,
-    defaultPrice: 199,
+    defaultPrice: 0,
     description: 'Pressure-test early startup hypotheses, study roadmaps, or career pivots.',
   },
 ]
@@ -145,7 +140,15 @@ export function formatPrice(priceCents: number, currency: string = 'INR') {
 }
 
 export default function BecomeMentor() {
+  const { user, loading } = useAuth()
+  if (loading) return <main className="py-32 text-center">Loading…</main>
+  return <Onboarding key={user?.id ?? 'guest'} />
+}
+
+function Onboarding() {
   const { user, mentor, loading: authLoading, refresh, saveMentorProfile } = useAuth()
+  const draftKey = DRAFT_STORAGE_KEY + ':' + (user?.id ?? 'guest')
+  const [ready, setReady] = useState(false)
   const navigate = useNavigate()
   const { toast } = useToast()
 
@@ -154,13 +157,17 @@ export default function BecomeMentor() {
   const [publishing, setPublishing] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [submitMode, setSubmitMode] = useState<'live' | 'prototype' | null>(null)
+  const [uploading,setUploading]=useState(false)
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
+  const hydratedRevisionRef = useRef<string | null>(null)
 
   // Step 1 — Basic Information
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
+  const [linkedinUrl,setLinkedinUrl]=useState(mentor?.linkedinUrl || '')
+  const [websiteUrl,setWebsiteUrl]=useState(mentor?.websiteUrl || '')
   const [photoUrl, setPhotoUrl] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
   const [company, setCompany] = useState('')
@@ -189,11 +196,13 @@ export default function BecomeMentor() {
   // Load saved local draft on mount
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
+      const raw = localStorage.getItem(draftKey)
       if (!raw) return
       const draft = JSON.parse(raw)
       if (draft.fullName) setFullName(draft.fullName)
-      if (draft.email) setEmail(draft.email)
+      if (!user && draft.email) setEmail(draft.email)
+      if (typeof draft.linkedinUrl==='string') setLinkedinUrl(draft.linkedinUrl)
+      if (typeof draft.websiteUrl==='string') setWebsiteUrl(draft.websiteUrl)
       if (draft.photoUrl) setPhotoUrl(draft.photoUrl)
       if (draft.roleTitle) setRoleTitle(draft.roleTitle)
       if (draft.company) setCompany(draft.company)
@@ -214,16 +223,24 @@ export default function BecomeMentor() {
       }
     } catch {
       // ignore invalid draft
-    }
+    } finally { setReady(true) }
   }, [])
 
-  // Hydrate from authenticated user / existing mentor record
+  // Hydrate from authenticated user / existing mentor record once local draft check completes
   useEffect(() => {
+    if (!ready) return
     if (user) {
       if (user.name && !fullName) setFullName(user.name)
-      if (user.email && !email) setEmail(user.email)
+      if (user.email) setEmail(user.email)
     }
-    if (mentor) {
+    const revisionKey = mentor ? `${mentor.id}:${mentor.updatedAt || ''}` : null
+    if (mentor && revisionKey && hydratedRevisionRef.current !== revisionKey) {
+      hydratedRevisionRef.current = revisionKey
+      // Keep a failed write on reload without allowing another account's draft to win.
+      try {
+        const local=JSON.parse(localStorage.getItem(draftKey) || '{}')
+        if (mentor.updatedAt && local.revision===mentor.updatedAt) return
+      } catch { /* hydrate from the server instead */ }
       if (mentor.photoUrl) setPhotoUrl(mentor.photoUrl)
       if (mentor.name) setFullName(mentor.name)
       if (mentor.role) setRoleTitle(mentor.role)
@@ -247,6 +264,7 @@ export default function BecomeMentor() {
       if (mentor.services?.length) {
         setServices(
           mentor.services.map(s => ({
+            ...s,
             title: s.title,
             description: s.description || '',
             durationMinutes: s.durationMinutes,
@@ -257,17 +275,19 @@ export default function BecomeMentor() {
         )
       }
     }
-  }, [mentor, user])
+  }, [ready, mentor, user])
 
   // Persist local draft automatically as user edits
   useEffect(() => {
+    if (!ready || submitMode) return
     try {
       localStorage.setItem(
-        DRAFT_STORAGE_KEY,
+        draftKey,
         JSON.stringify({
+          revision:mentor?.updatedAt,
           fullName,
           email,
-          photoUrl,
+          photoUrl, linkedinUrl, websiteUrl,
           roleTitle,
           company,
           location,
@@ -289,7 +309,7 @@ export default function BecomeMentor() {
       // ignore storage quota errors
     }
   }, [
-    fullName,
+    ready, submitMode, draftKey, mentor?.updatedAt, fullName, linkedinUrl, websiteUrl,
     email,
     photoUrl,
     roleTitle,
@@ -336,6 +356,9 @@ export default function BecomeMentor() {
         errors.roleTitle = 'Please enter a professional headline or current role.'
       }
     } else if (stepIndex === 1) {
+      if ([linkedinUrl,websiteUrl].some(value=>value && (!URL.canParse(value) || new URL(value).protocol!=='https:' || value.length>500))) {
+        errors.links='Use a valid HTTPS address for each professional link.'
+      }
       if (categories.length === 0) {
         errors.categories = 'Select at least one area of expertise.'
       }
@@ -346,10 +369,14 @@ export default function BecomeMentor() {
         errors.intro = 'Write a short introduction so mentees know how you can help.'
       }
     } else if (stepIndex === 2) {
-      if (services.length === 0 || !services.some(s => s.title.trim())) {
-        errors.services = 'Include at least one mentorship service with a title.'
+      if (!services.length || !services.every(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }))) {
+        errors.services = 'Each service needs a title, duration (15–180 min) and a price greater than ₹0.'
       }
-      if (!availability.some(r => r.enabled)) {
+      const paidActive = services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }) && s.active !== false)
+      if (!paidActive) {
+        errors.services = 'Add at least one active paid service before submitting.'
+      }
+      if (!availability.some(r => r.enabled) || availability.some(r => r.enabled && (!r.startTime || r.startTime >= r.endTime))) {
         errors.availability = 'Enable at least one weekly availability window.'
       }
     }
@@ -363,38 +390,20 @@ export default function BecomeMentor() {
   }
 
   async function saveAndContinue() {
-    if (!validateStep(step)) return
+    if (saving || !validateStep(step)) return
 
     if (user) {
       setSaving(true)
       try {
-        await saveMentorProfile({
-          name: fullName.trim(),
-          role: roleTitle.trim(),
-          company: company.trim(),
-          location: location.trim(),
-          intro: intro.trim(),
-          about: about.trim(),
-          photoUrl: photoUrl || null,
-          languages,
-          languageDetails: languageEntries,
-          yearsExperience: yearsExp,
-          education,
-          companies,
-          timezone,
-          categories,
-          skills,
-          availability,
-          services: services.map(s => ({
-            title: s.title.trim(),
-            description: s.description.trim(),
-            durationMinutes: s.durationMinutes,
-            priceCents: s.priceCents,
-            currency: s.currency,
-            format: s.format,
-          })),
-        })
-        await refresh()
+        if (step === 0) {
+          await saveMentorProfile({ name: fullName.trim(), languages, languageDetails: languageEntries, role: roleTitle.trim(),
+            company: company.trim(), location: location.trim(), ...(photoUrl ? { photoUrl } : {}) })
+        } else if (step === 1) {
+          await saveMentorProfile({ intro: intro.trim(), about: about.trim(), languages,
+            languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null, yearsExperience: yearsExp, education, companies, categories, skills })
+        } else if (step === 2) {
+          await saveMentorProfile({ timezone, availability, services })
+        }
       } catch (err: any) {
         toast(err?.message || 'Could not save progress to your account.', 'error')
         setSaving(false)
@@ -408,7 +417,7 @@ export default function BecomeMentor() {
   }
 
   async function handleSubmitProfile(asPrototype = false) {
-    if (!validateStep(0) || !validateStep(1) || !validateStep(2)) return
+    if (publishing || uploading || !validateStep(0) || !validateStep(1) || !validateStep(2)) return
 
     if (asPrototype || !user) {
       setSubmitMode('prototype')
@@ -425,9 +434,9 @@ export default function BecomeMentor() {
         location: location.trim(),
         intro: intro.trim(),
         about: about.trim(),
-        photoUrl: photoUrl || null,
+        ...(photoUrl ? { photoUrl } : {}),
         languages,
-        languageDetails: languageEntries,
+        languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null,
         yearsExperience: yearsExp,
         education,
         companies,
@@ -436,6 +445,7 @@ export default function BecomeMentor() {
         skills,
         availability,
         services: services.map(s => ({
+          ...s,
           title: s.title.trim(),
           description: s.description.trim(),
           durationMinutes: s.durationMinutes,
@@ -443,11 +453,11 @@ export default function BecomeMentor() {
           currency: s.currency,
           format: s.format,
         })),
-        status: 'published',
+        ...((!mentor || mentor.status === 'draft') ? { reviewRequestedAt: new Date().toISOString() } : {}),
       })
       await refresh()
-      localStorage.removeItem(DRAFT_STORAGE_KEY)
-      setPublishedSlug(saved.slug)
+      try { localStorage.removeItem(draftKey) } catch {}
+      setPublishedSlug(saved.status === 'published' ? saved.slug : null)
       setSubmitMode('live')
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err: any) {
@@ -466,7 +476,15 @@ export default function BecomeMentor() {
   }
 
   // ── Completion State ───────────────────────────────────────
+  if (!submitMode && mentor?.verificationState && ['submitted','under_review','rejected','suspended'].includes(mentor.verificationState)) {
+    return <main className="min-h-screen max-w-xl mx-auto py-32 px-6">
+      <h1 className="text-display-md">Mentor application</h1>
+      <p className="my-5">Your application is {mentor.verificationState.replaceAll('_',' ')}. Editing is currently locked.</p>
+      <button className="btn-outline" onClick={()=>navigate('/mentor-dashboard')}>Mentor dashboard</button>
+    </main>
+  }
   if (submitMode) {
+    const existing = mentor?.status === 'published' || mentor?.status === 'paused'
     return (
       <main id="main-content" className="min-h-screen bg-ivory py-16 px-4 sm:px-6 flex items-center justify-center">
         <motion.div
@@ -480,39 +498,39 @@ export default function BecomeMentor() {
           </div>
 
           <span className="inline-block rounded-full bg-lavender px-3 py-1 text-xs font-semibold text-ink mb-4">
-            {submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
+            {existing ? 'Profile Saved' : submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
           </span>
 
           <h1 className="text-display-md font-display text-ink mb-3">
             {submitMode === 'live'
-              ? 'Thank you for submitting your mentor profile.'
+              ? existing ? 'Your mentor profile has been updated.' : 'Thank you for submitting your mentor profile.'
               : 'Prototype submission complete.'}
           </h1>
 
           <p className="text-sm text-secondary leading-relaxed mb-6">
             {submitMode === 'live'
-              ? 'Your mentor profile details have been saved and submitted for publishing. You can manage your availability, services, and profile details anytime from your Mentor Dashboard.'
+              ? existing ? 'Your publishing status has stayed the same.' : 'Your mentor profile has been submitted for administrator review. Editing will reopen after approval or if a reviewer requests changes.'
               : 'This demonstrates the complete 5-step mentor registration experience. Your form details are saved locally on this browser; sign in to publish a live mentor profile to Helpamart.'}
           </p>
 
-          <div className="rounded-2xl bg-ivory border border-warm-grey p-4 mb-7 space-y-2 text-xs text-ink">
+          {!existing && <div className="rounded-2xl bg-ivory border border-warm-grey p-4 mb-7 space-y-2 text-xs text-ink">
             <p className="font-bold uppercase tracking-wider text-secondary">What happens next</p>
             <p>1. Your profile enters the Helpamart publishing and verification review workflow.</p>
             <p>2. Verification badges are granted only after review confirms applicable details.</p>
             <p>3. You remain in control of your session formats, pricing, and calendar availability.</p>
-          </div>
+          </div>}
 
           <div className="space-y-3">
-            {submitMode === 'live' && publishedSlug ? (
+            {submitMode === 'live' ? (
               <>
-                <button
+                {publishedSlug && <button
                   type="button"
                   onClick={() => navigate(`/mentor/${publishedSlug}`)}
                   className="btn-ink w-full"
                 >
                   View Public Mentor Profile
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => navigate('/mentor-dashboard')}
@@ -691,6 +709,7 @@ export default function BecomeMentor() {
                       </label>
                       <input
                         id="mentor-email"
+                        readOnly={!!user?.email}
                         type="email"
                         required
                         autoComplete="email"
@@ -804,6 +823,11 @@ export default function BecomeMentor() {
             )}
 
             {/* STEP 3: YOUR MENTORSHIP SERVICES & AVAILABILITY */}
+            {step===1 && <div className="mt-6 p-6 bg-white rounded-3xl border border-warm-grey space-y-3">
+              <label className="field-label">LinkedIn profile (optional)<input type="url" className="field-input" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
+              <label className="field-label">Professional website (optional)<input type="url" className="field-input" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value.trim())}/></label>
+              {fieldErrors.links && <p role="alert">{fieldErrors.links}</p>}
+            </div>}
             {step === 2 && (
               <StepServicesAndAvailability
                 refProp={stepHeadingRef}
@@ -848,6 +872,12 @@ export default function BecomeMentor() {
               />
             )}
 
+            <>{step===4 && user && mentor && mentor.status==='draft' &&
+              <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>}</>
+            {step===3 && <div className="mt-4 text-sm break-words">
+              {(linkedinUrl || websiteUrl) && <p>{[linkedinUrl,websiteUrl].filter(Boolean).join(' · ')}</p>}
+              {languageEntries.map(l=><p key={l.code}>{l.code} · {l.proficiency} · {l.mode}</p>)}
+            </div>}
             {/* STEP 5: SUBMIT */}
             {step === 4 && (
               <StepSubmit
@@ -859,7 +889,7 @@ export default function BecomeMentor() {
                 services={services}
                 availability={availability}
                 isSignedIn={Boolean(user)}
-                publishing={publishing}
+                publishing={publishing || uploading}
                 onSubmitLive={() => handleSubmitProfile(false)}
                 onSubmitPrototype={() => handleSubmitProfile(true)}
                 onBack={() => setStep(3)}
@@ -874,7 +904,7 @@ export default function BecomeMentor() {
             <button
               type="button"
               onClick={() => setStep(s => Math.max(0, s - 1))}
-              disabled={step === 0}
+              disabled={step === 0 || saving}
               enterKeyHint="previous"
               className="btn-outline disabled:opacity-35 disabled:cursor-not-allowed"
             >
@@ -1271,7 +1301,7 @@ function StepServicesAndAvailability({
         title: '',
         description: '',
         durationMinutes: 45,
-        priceCents: 9900,
+        priceCents: 0,
         currency: 'INR',
         format: 'online',
       },
@@ -1285,7 +1315,7 @@ function StepServicesAndAvailability({
         title: tpl.title,
         description: tpl.description,
         durationMinutes: tpl.durationMinutes,
-        priceCents: tpl.defaultPrice * 100,
+        priceCents: 0,
         currency: 'INR',
         format: 'online',
       },
@@ -1331,7 +1361,7 @@ function StepServicesAndAvailability({
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{tpl.title}</span>
               <span className="text-secondary">
-                ({tpl.durationMinutes}m · ₹{tpl.defaultPrice})
+                ({tpl.durationMinutes}m · set your price)
               </span>
             </button>
           ))}
@@ -1799,7 +1829,7 @@ function StepSubmit({
   const checks = [
     { label: 'Basic information', detail: `${fullName} · ${roleTitle}`, done: Boolean(fullName && roleTitle) },
     { label: 'Expertise & languages', detail: `${categories.length} areas selected`, done: categories.length > 0 },
-    { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 },
+    { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 && services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents })) },
   ]
   const ready = checks.every(c => c.done)
 

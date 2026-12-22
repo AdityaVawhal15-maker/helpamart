@@ -1,0 +1,2 @@
+set role anon;
+select id,slug,name,role,company,photo_url,languages,services from public.hm_mentors where status='published' order by published_at desc limit 20;

@@ -1,3 +1,4 @@
+import { CashfreeCheckout } from '@/components/ui/CashfreeCheckout'
 /**
  * HELPAMART — /booking-payment-result
  *
@@ -41,11 +42,16 @@ export default function BookingPaymentResult() {
   const { user, loading: authLoading } = useAuth()
   const [state, setState] = useState<PaymentState>('loading')
   const [booking, setBooking] = useState<BookingDetails | null>(null)
+  const [resumeId, setResumeId] = useState('')
+  const [checkout, setCheckout] = useState<{booking_id:string; amount_cents:number; order_id:string; payment_session_id:string; cashfree_environment:'sandbox' | 'production'} | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
   const orderId = searchParams.get('order_id')
 
   useEffect(() => {
+    setCheckout(null)
+    setResumeId('')
+    setBooking(null)
     if (!orderId) {
       setState('error')
       setErrorMsg('Missing order ID')
@@ -65,12 +71,14 @@ export default function BookingPaymentResult() {
       return
     }
 
+    let active = true
     const verifyAndFinalize = async () => {
       setState('verifying')
 
       try {
         // Get fresh session token
         const { data: { session } } = await supabase.auth.getSession()
+        if (!active) return
         if (!session?.access_token) {
           setState('error')
           setErrorMsg('Your session has expired. Please sign in again.')
@@ -78,7 +86,6 @@ export default function BookingPaymentResult() {
         }
 
         // Step 1: Call backend to verify payment with Cashfree
-        console.log('[PAYMENT-RESULT] Verifying payment for order:', orderId, 'user:', user.id)
 
         const verifyRes = await fetch('/api/cashfree-verify-payment', {
           method: 'POST',
@@ -89,30 +96,30 @@ export default function BookingPaymentResult() {
           body: JSON.stringify({ orderId }),
         })
 
+        if (!active) return
         if (!verifyRes.ok) {
           const errorData = await verifyRes.json().catch(() => ({}))
           const msg = (errorData as any).error || 'Failed to verify payment'
-          console.error('[PAYMENT-RESULT] Verification failed:', verifyRes.status, msg)
-          
+
           // If 401, session might have expired, show retry option
           if (verifyRes.status === 401) {
             setState('error')
             setErrorMsg('Session expired. Please refresh the page to try again.')
             return
           }
-          
+
           setState('error')
           setErrorMsg(msg)
           return
         }
 
         const verifyData = await verifyRes.json()
-        console.log('[PAYMENT-RESULT] Verification result:', verifyData.paymentStatus)
+        if (!active) return
+        setResumeId(verifyData.canResume ? verifyData.bookingId : '')
 
         if (verifyData.paymentStatus === 'completed') {
           // If booking already has a Meet link (e.g. from prior finalization or recovery), display success immediately
           if (verifyData.meetLink) {
-            console.log('[PAYMENT-RESULT] Booking already finalized with meetLink:', verifyData.meetLink)
             setBooking({
               id: verifyData.bookingId,
               mentorName: verifyData.mentorName,
@@ -129,7 +136,6 @@ export default function BookingPaymentResult() {
           }
 
           // Step 2: Call book-finalize to complete the flow
-          console.log('[PAYMENT-RESULT] Payment verified, finalizing booking:', verifyData.bookingId)
 
           const finalizeRes = await fetch('/api/book-finalize', {
             method: 'POST',
@@ -140,17 +146,17 @@ export default function BookingPaymentResult() {
             body: JSON.stringify({ bookingId: verifyData.bookingId }),
           })
 
+          if (!active) return
           if (!finalizeRes.ok) {
             const errorData = await finalizeRes.json().catch(() => ({}))
             const msg = (errorData as any).error || 'Failed to finalize booking'
-            console.error('[PAYMENT-RESULT] Finalization failed:', msg)
             setState('error')
             setErrorMsg(msg)
             return
           }
 
           const finalizeData = await finalizeRes.json()
-          console.log('[PAYMENT-RESULT] Booking finalized:', finalizeData.booking)
+          if (!active) return
 
           // Display success with booking details
           setBooking({
@@ -167,26 +173,53 @@ export default function BookingPaymentResult() {
 
           setState('success')
         } else if (verifyData.paymentStatus === 'failed') {
-          console.error('[PAYMENT-RESULT] Payment failed')
           setState('failed')
           setErrorMsg(verifyData.error || 'Payment was not successful')
         } else if (verifyData.paymentStatus === 'pending') {
-          console.log('[PAYMENT-RESULT] Payment still pending')
           setState('pending')
           setErrorMsg(
             'Payment is still being processed. It may take a few minutes. Check your email for confirmation.',
           )
         }
       } catch (err: any) {
+        if (!active) return
         const msg = err?.message || 'An unexpected error occurred'
-        console.error('[PAYMENT-RESULT] Error:', msg)
         setState('error')
         setErrorMsg(msg)
       }
     }
 
-    verifyAndFinalize()
-  }, [orderId, user, authLoading])
+    void verifyAndFinalize()
+    return () => { active = false }
+  }, [orderId, user?.id, authLoading])
+
+  async function resume() {
+    if (!resumeId) return
+    setState('verifying')
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw Error()
+      const response = await fetch('/api/cashfree', {
+        method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+session.access_token},
+        body: JSON.stringify({action:'create-order',bookingId:resumeId}),
+      })
+      const result = await response.json()
+      if (!response.ok || result.order_id !== orderId) throw Error()
+      if (result.resume) return window.location.reload()
+      if (!result.payment_session_id) throw Error()
+      setCheckout(result)
+    } catch {
+      setState('error')
+      setErrorMsg('Could not resume this order. Check payment status before trying again.')
+    }
+  }
+
+  if (checkout && user) return <main className="max-w-md mx-auto py-32">
+    <CashfreeCheckout bookingId={checkout.booking_id} orderId={checkout.order_id}
+      paymentSessionId={checkout.payment_session_id} environment={checkout.cashfree_environment}
+      amount={checkout.amount_cents} currency="INR" onSuccess={() => window.location.reload()}
+      onCancel={() => window.location.reload()} />
+  </main>
 
   return (
     <div className="min-h-screen bg-ivory flex items-center justify-center p-6 py-24">
@@ -264,6 +297,7 @@ export default function BookingPaymentResult() {
               >
                 Check Status Again
               </Button>
+              {resumeId && <Button variant="secondary" onClick={resume} className="w-full">Resume existing checkout</Button>}
               <Button
                 onClick={() => navigate('/')}
                 variant="secondary"

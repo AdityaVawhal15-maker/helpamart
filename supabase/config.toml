@@ -1,6 +1,7 @@
 # Supabase project configuration for helpamart.com
+project_id = "evprwbxuwrmevnutrfpj"
 # Generated for Supabase CLI — used only for migrations and local dev tooling.
-# The browser-side publishable key is in .env (VITE_SUPABASE_PUBLISHABLE_KEY).
+# The browser-side publishable key is in .env.local (VITE_SUPABASE_PUBLISHABLE_KEY).
 # The service-role key must NEVER be committed here.
 
 [api]
@@ -14,7 +15,7 @@ max_rows = 1000
 [db]
 port = 54322
 shadow_port = 54320
-major_version = 15
+major_version = 17
 
 [studio]
 enabled = true
@@ -26,7 +27,11 @@ port = 54324
 
 [auth]
 enabled = true
-site_url = "https://www.helpamart.com"
-additional_redirect_urls = ["http://localhost:5173", "https://helpamart.com"]
+site_url = "https://helpamart.com"
+# Local configuration only. Preserve existing approved hosted entries during transition.
+additional_redirect_urls = [
+  "http://localhost:5173/dashboard", "http://localhost:5173/recover",
+  "https://helpamart.com/dashboard", "https://helpamart.com/recover"
+]
 jwt_expiry = 3600
 enable_signup = true

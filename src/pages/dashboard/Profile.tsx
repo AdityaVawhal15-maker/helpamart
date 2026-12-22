@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Loader2 } from 'lucide-react'
-import { api } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/Toast'
 import { PhotoCropUpload } from '@/components/ui/PhotoCropUpload'
@@ -33,9 +32,6 @@ export default function DashboardProfile() {
     setSaving(true)
     try {
       await updateUserProfile({ name: name.trim(), photoUrl: photoUrl || undefined })
-      try {
-        await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ name: name.trim(), photoUrl: photoUrl || null }) })
-      } catch {}
       await refresh()
       toast('Profile updated.', 'success')
     } catch (e: unknown) {

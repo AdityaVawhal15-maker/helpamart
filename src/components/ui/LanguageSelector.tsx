@@ -1,3 +1,6 @@
+import { useAuth } from '@/context/AuthContext'
+import { useToast } from './Toast'
+import { supabase } from '@/lib/supabase'
 import { useEffect, useRef, useState } from 'react'
 import { Globe, ChevronDown, Check, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -16,6 +19,8 @@ export function LanguageSelector({
   align = 'right',
   showLabelOnMobile = false,
 }: LanguageSelectorProps = {}) {
+  const { user } = useAuth()
+  const { toast } = useToast()
   const { language, setLanguage, t } = useI18n()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -83,10 +88,14 @@ export function LanguageSelector({
     item?.scrollIntoView({ block: 'nearest' })
   }, [focused])
 
-  function selectLanguage(code: string) {
+  async function selectLanguage(code: string) {
     setLanguage(code)
     setOpen(false)
     setSearch('')
+    if (user) {
+      const { error } = await supabase.from('hm_profiles').update({ ui_language: code }).eq('id', user.id).select('id').single()
+      if (error) toast('Language changed on this device. Could not save your account preference.', 'error')
+    }
   }
 
   const triggerLabel = current.code === 'en' ? 'EN' : current.code.toUpperCase().slice(0, 2)

@@ -57,7 +57,7 @@ export function CashfreeCheckout({
   orderId,
   paymentSessionId,
   amount,
-  environment = 'sandbox',
+  environment,
   onSuccess,
   onError,
   onCancel,
@@ -68,27 +68,27 @@ export function CashfreeCheckout({
   const [paymentFailed, setPaymentFailed] = useState(false)
   const scriptLoadedRef = useRef(false)
   const checkoutOpenedRef = useRef(false)
+  const available = import.meta.env.HELPAMART_SANDBOX && environment === 'sandbox'
 
   // Load Cashfree checkout script (correct URL: v3/cashfree.js)
   useEffect(() => {
-    if (scriptLoadedRef.current) return
+    if (!available || scriptLoadedRef.current) return
 
     const script = document.createElement('script')
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'  // Updated to correct URL
     script.async = true
     script.onload = () => {
       scriptLoadedRef.current = true
-      console.log('[CASHFREE] Script loaded, initializing checkout')
       openCheckout()
     }
     script.onerror = () => {
-      console.error('[CASHFREE] Failed to load script')
       setError('Failed to load payment service. Please try again.')
       onError?.('Failed to load payment service')
     }
     document.body.appendChild(script)
 
     return () => {
+      script.onload = script.onerror = null
       if (document.body.contains(script)) {
         document.body.removeChild(script)
       }
@@ -97,13 +97,9 @@ export function CashfreeCheckout({
 
   // Open Cashfree Hosted Checkout using the payment_session_id from init-paid-booking
   const openCheckout = async () => {
-    if (checkoutOpenedRef.current) return
+    if (!available || checkoutOpenedRef.current) return
     checkoutOpenedRef.current = true
 
-    console.log('[CASHFREE] Opening checkout')
-    console.log('[CASHFREE]   bookingId:', bookingId)
-    console.log('[CASHFREE]   orderId:', orderId)
-    console.log('[CASHFREE]   paymentSessionId:', paymentSessionId.slice(0, 20) + '...')
 
     if (!window.Cashfree) {
       setError('Payment service not available. Please refresh and try again.')
@@ -112,23 +108,15 @@ export function CashfreeCheckout({
     }
 
     try {
-      // Initialize Cashfree SDK with environment-aware mode
-      const mode = environment === 'production' ? 'production' : 'sandbox'
-      console.log('[CASHFREE] Initializing SDK with mode:', mode)
-      
-      const cashfree = window.Cashfree({
-        mode: mode,
-      })
+      const cashfree = window.Cashfree({ mode: 'sandbox' })
 
-      console.log('[CASHFREE] SDK initialized, opening hosted checkout')
 
       // Open hosted checkout with payment_session_id
-      const result = await cashfree.checkout({
+      await cashfree.checkout({
         paymentSessionId: paymentSessionId,
         redirectTarget: '_self',
       })
 
-      console.log('[CASHFREE] Checkout returned:', result)
 
       // After checkout completes, verify the payment
       // Give Cashfree a moment to process
@@ -137,7 +125,6 @@ export function CashfreeCheckout({
       }, 1000)
     } catch (err: any) {
       const msg = err?.message || 'Payment checkout error'
-      console.error('[CASHFREE] Checkout error:', msg, err)
       setError(msg)
       onCancel?.()
     }
@@ -149,7 +136,6 @@ export function CashfreeCheckout({
 
     setVerifying(true)
     setError(null)
-    console.log('[CASHFREE] Verifying payment for order:', orderId)
 
     try {
       // Get Supabase session
@@ -158,7 +144,6 @@ export function CashfreeCheckout({
         throw new Error('Your session has expired. Please sign in again.')
       }
 
-      console.log('[CASHFREE] Got Supabase session, calling verify-payment endpoint')
 
       const response = await fetch('/api/cashfree', {
         method: 'POST',
@@ -179,26 +164,20 @@ export function CashfreeCheckout({
       }
 
       const result = await response.json()
-      console.log('[CASHFREE] Verification result:', result)
 
       if (result.payment_status === 'completed') {
-        console.log('[CASHFREE] Payment verified successfully')
         setPaymentFailed(false)
         onSuccess?.({ bookingId, orderId })
       } else if (result.payment_status === 'failed') {
-        console.error('[CASHFREE] Payment failed:', result.error)
         setPaymentFailed(true)
         setError('Payment failed. ' + (result.error || 'Please try again.'))
         onError?.(result.error || 'Payment failed')
       } else {
-        // Still pending - will be confirmed by webhook
-        console.log('[CASHFREE] Payment pending, webhook will confirm')
         setPaymentFailed(false)
-        onSuccess?.({ bookingId, orderId })
+        setError('Payment pending. Check status before paying again.')
       }
     } catch (err: any) {
       const msg = err?.message || 'Failed to verify payment'
-      console.error('[CASHFREE] Verification error:', msg)
       setError(msg)
       onError?.(msg)
     } finally {
@@ -216,6 +195,7 @@ export function CashfreeCheckout({
     onRetry?.()
   }
 
+  if (!available) return <p role="status">Payments are temporarily unavailable. Check any previous payment before retrying.</p>
   return (
     <div className="cashfree-checkout space-y-4">
       <div className="bg-lavender/45 border border-lavender-deep/20 rounded-2xl p-4">
@@ -224,7 +204,7 @@ export function CashfreeCheckout({
           <span className="font-bold text-lg text-ink">₹{amountInRupees}</span>
         </p>
         <p className="text-xs text-secondary mt-1.5">
-          Secure payment via Cashfree {environment === 'production' ? '(Live)' : '(Test)'}
+          Secure payment via Cashfree (Test)
         </p>
       </div>
 

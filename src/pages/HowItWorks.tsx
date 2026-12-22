@@ -47,7 +47,7 @@ const MENTEE_STEPS = [
     icon: FileCheck2,
     title: 'Complete booking and payment',
     description:
-      'Your first introductory session with a mentor is ₹0. If a session fee applies, transparent pricing is shown upfront.',
+      'Transparent INR session pricing set by your mentor is shown clearly before checkout.',
   },
   {
     step: '06',

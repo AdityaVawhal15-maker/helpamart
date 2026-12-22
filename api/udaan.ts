@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto'
 /**
  * HELPAMART — POST /api/udaan
  *
@@ -21,105 +22,42 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { createClient } from '@supabase/supabase-js'
-import { sendUdaanEnrollmentNotification } from './_udaanEmail.js'
+import { serverDb as adminSupabase } from './_auth.js'
+import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
+import { settleUdaan } from './_settle.js'
 
 // ─── Fixed Constants ──────────────────────────────────────────────────────────
 const UDAAN_PRICE_RUPEES = 149
 const UDAAN_PRICE_CENTS = 14900
 const UDAAN_CURRENCY = 'INR'
-const UDAAN_DURATION_DAYS = 30
+
 
 // ─── Supabase admin client (service-role — server only) ──────────────────────
-function adminSupabase() {
-  const url = process.env.SUPABASE_URL!
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
-  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.')
-  return createClient(url, key, { auth: { persistSession: false } })
-}
+
 
 // ─── Optional Supabase JWT verification ───────────────────────────────────────
 async function extractUserId(authHeader: string | undefined): Promise<string | null> {
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
   if (!token) return null
 
-  try {
-    const url = process.env.SUPABASE_URL!
-    const anonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-    const res = await fetch(`${url}/auth/v1/user`, {
-      headers: { Authorization: `Bearer ${token}`, apikey: anonKey },
-    })
-    if (!res.ok) return null
-    const user = (await res.json()) as { id?: string }
-    return user?.id || null
-  } catch {
-    return null
-  }
-}
-
-// ─── Cashfree API helper (environment-aware) ──────────────────────────────────
-async function cashfreeRequest(
-  endpoint: string,
-  body?: Record<string, any>,
-  method: string = 'POST',
-): Promise<any> {
-  const appId = process.env.CASHFREE_APP_ID
-  const secretKey = process.env.CASHFREE_SECRET_KEY
-  const environment = process.env.CASHFREE_ENVIRONMENT || 'sandbox'
-
-  if (!appId || !secretKey) {
-    console.error('[UDAAN-CASHFREE] CRITICAL: CASHFREE_APP_ID or CASHFREE_SECRET_KEY not set')
-    throw new Error('Payment service not configured.')
-  }
-
-  const baseUrl = environment === 'production'
-    ? 'https://api.cashfree.com'
-    : 'https://sandbox.cashfree.com'
-
-  const url = `${baseUrl}/pg${endpoint}`
-
-  const headers: Record<string, string> = {
-    'x-client-id': appId,
-    'x-client-secret': secretKey,
-    'x-api-version': '2025-01-01',
-    'Accept': 'application/json',
-  }
-
-  if (method === 'POST' && body) {
-    headers['Content-Type'] = 'application/json'
-  }
-
-  const fetchOptions: RequestInit = {
-    method,
-    headers,
-  }
-
-  if (method === 'POST' && body) {
-    fetchOptions.body = JSON.stringify(body)
-  }
-
-  console.log(`[UDAAN-CASHFREE] ${method} ${url}`)
-
-  const res = await fetch(url, fetchOptions)
-  const json = await res.json().catch(() => ({}))
-
-  if (!res.ok) {
-    const errorMsg = (json as any)?.message || (json as any)?.error || `HTTP ${res.status}`
-    console.error('[UDAAN-CASHFREE] API Error:', res.status, errorMsg, json)
-    throw new Error(`Cashfree error (${res.status}): ${errorMsg}`)
-  }
-
-  return json
+  const { data, error } = await adminSupabase().auth.getUser(token)
+  if (error || !data.user?.id) throw Error('Invalid session')
+  return data.user.id
 }
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || 'https://www.helpamart.com')
+  res.setHeader('Access-Control-Allow-Origin', process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com'))
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
+  if (!sandboxPaymentsAllowed()) {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(503).json({ error: 'Payments are unavailable. If you already paid, contact support before retrying.' })
+  }
 
+  res.setHeader('Cache-Control', 'no-store')
   const { action } = (req.body || {}) as { action?: string }
 
   // ────────────────────────────────────────────────────────────────────────
@@ -141,13 +79,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
         return res.status(400).json({ error: 'Please enter your full name.' })
       }
-      if (!email || typeof email !== 'string' || !email.includes('@')) {
+      if (typeof email !== 'string' || email.length > 120 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email.trim())) {
         return res.status(400).json({ error: 'Please enter a valid email address.' })
       }
-      if (!journey || typeof journey !== 'string') {
+      if (typeof journey !== 'string' || journey.trim().length<2 ||
+          [phone,customGoal,experienceLevel,communicationPreference,availabilityPreference].some(v=>v!=null && typeof v!=='string') ||
+          (phone && !/^[+0-9 ()-]{7,20}$/.test(phone))) {
         return res.status(400).json({ error: 'Please select a mentorship journey.' })
       }
 
+      if(typeof phone!=='string' || !/^(?:91)?[0-9]{10}$/.test(phone.replace(/\D/g,'')))
+        return res.status(400).json({error:'A valid phone number is required for payment.'})
+      paymentConfiguration()
+      if(process.env.HELPAMART_OPERATIONS==='enabled') {
+        const secret=process.env.ADMIN_SECRET
+        if(!secret) throw Error()
+        const bucket='udaan:'+createHmac('sha256',secret).update(email.trim().toLowerCase()).digest('hex')
+        const limit=await adminSupabase().rpc('hm_take_request',{bucket,ceiling:4})
+        if(limit.error) throw limit.error
+        if(!limit.data) return res.status(429).json({error:'Please wait before retrying.'})
+      }
       const trimmedName = fullName.trim().slice(0, 100)
       const trimmedEmail = email.trim().toLowerCase().slice(0, 120)
       const trimmedPhone = phone ? phone.trim().slice(0, 20) : null
@@ -161,8 +112,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const db = adminSupabase()
 
       // Check for active enrollment within 30 days
-      const { data: existingActive } = await db
-        .from('udaan_enrollments')
+      const { data: existingActive, error: lookupError } = await db
+        .from('hm_udaan_enrollments')
         .select('id, journey, ends_at, payment_status, enrollment_status')
         .eq('email', trimmedEmail)
         .eq('payment_status', 'completed')
@@ -170,15 +121,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .gt('ends_at', new Date().toISOString())
         .maybeSingle()
 
+      if (lookupError) throw lookupError
       if (existingActive) {
         return res.status(400).json({
-          error: `You already have an active Udaan 30 enrollment (${existingActive.journey}) ending on ${new Date(existingActive.ends_at).toLocaleDateString('en-IN')}.`,
+          error: 'Please contact support to check an existing enrollment.',
         })
       }
 
-      // Insert pending enrollment record
+      const orderId = 'UDAAN-' + crypto.randomUUID()
+      // Store the association before talking to the gateway.
       const { data: enrollment, error: insertErr } = await db
-        .from('udaan_enrollments')
+        .from('hm_udaan_enrollments')
         .insert({
           user_id: userId,
           full_name: trimmedName,
@@ -194,23 +147,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           payment_status: 'pending',
           enrollment_status: 'pending',
           payment_provider: 'cashfree',
+          cashfree_order_id: orderId,
         })
         .select()
         .single()
 
       if (insertErr || !enrollment) {
-        console.error('[UDAAN] Insert enrollment error:', insertErr)
-        return res.status(500).json({ error: 'Could not create enrollment record. Please try again.' })
+          return res.status(500).json({ error: 'Could not create enrollment record. Please try again.' })
       }
 
-      // Generate unique Cashfree Order ID
-      const orderId = `UDAAN-${enrollment.id.slice(0, 8).toUpperCase()}-${Date.now()}`
-
       // Create Cashfree Order
-      const appUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://www.helpamart.com')
-      const sanitizedPhone = trimmedPhone && trimmedPhone.replace(/\D/g, '').length >= 10
-        ? trimmedPhone.replace(/\D/g, '').slice(-10)
-        : '9999999999'
+      const appUrl = process.env.APP_URL || (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://helpamart.com')
+      const sanitizedPhone = phone.replace(/\D/g, '').slice(-10)
 
       const orderBody = {
         order_id: orderId,
@@ -233,19 +181,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
       }
 
-      console.log('[UDAAN] Creating Cashfree order:', orderId, 'for:', trimmedEmail)
-      const orderResponse = await cashfreeRequest('/orders', orderBody, 'POST')
+      const orderResponse = await cashfree('/orders', orderBody)
 
-      if (!orderResponse?.payment_session_id) {
-        console.error('[UDAAN] No payment_session_id returned from Cashfree:', orderResponse)
-        return res.status(500).json({ error: 'Payment gateway did not provide a payment session.' })
+      if (orderResponse.order_id !== orderId || !orderResponse.payment_session_id) {
+          return res.status(500).json({ error: 'Payment gateway did not provide a payment session.' })
       }
-
-      // Update enrollment with cashfree_order_id
-      await db
-        .from('udaan_enrollments')
-        .update({ cashfree_order_id: orderId })
-        .eq('id', enrollment.id)
 
       const cashfreeEnvironment = process.env.CASHFREE_ENVIRONMENT || 'sandbox'
 
@@ -257,197 +197,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         amount: UDAAN_PRICE_RUPEES,
         currency: UDAAN_CURRENCY,
       })
-    } catch (err: any) {
-      console.error('[UDAAN] init-order error:', err)
-      return res.status(500).json({ error: err.message || 'Failed to start payment.' })
+    } catch {
+      return res.status(500).json({ error: 'Failed to start payment. Please retry.' })
     }
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // ACTION: verify-payment
-  // ────────────────────────────────────────────────────────────────────────
-  if (action === 'verify-payment') {
+  if (action === 'verify-payment' || action === 'get-enrollment') {
+    const orderId = req.body?.orderId
+    if (!validOrderId(orderId) || !orderId.startsWith('UDAAN-')) return res.status(400).end()
     try {
-      const { orderId } = req.body || {}
-      if (!orderId || typeof orderId !== 'string') {
-        return res.status(400).json({ error: 'Missing order ID.' })
-      }
-
       const db = adminSupabase()
-
-      // Look up enrollment
-      const { data: enrollment, error: fetchErr } = await db
-        .from('udaan_enrollments')
-        .select('*')
-        .eq('cashfree_order_id', orderId)
-        .maybeSingle()
-
-      if (fetchErr || !enrollment) {
-        console.error('[UDAAN] Enrollment not found for order:', orderId, fetchErr)
-        return res.status(404).json({ error: 'Enrollment record not found for this order.' })
-      }
-
-      // If already marked completed, return idempotent success
-      if (enrollment.payment_status === 'completed' && enrollment.enrollment_status === 'active') {
-        return res.status(200).json({
-          verified: true,
-          payment_status: 'completed',
-          enrollment: {
-            id: enrollment.id,
-            fullName: enrollment.full_name,
-            email: enrollment.email,
-            journey: enrollment.journey,
-            startsAt: enrollment.starts_at,
-            endsAt: enrollment.ends_at,
-            orderId: enrollment.cashfree_order_id,
-          },
-        })
-      }
-
-      // Query Cashfree API for order payments
-      console.log('[UDAAN] Querying Cashfree payments for order:', orderId)
-      const paymentsResponse = await cashfreeRequest(`/orders/${orderId}/payments`, undefined, 'GET')
-      const payments = Array.isArray(paymentsResponse)
-        ? paymentsResponse
-        : Array.isArray(paymentsResponse?.data)
-        ? paymentsResponse.data
-        : []
-
-      console.log('[UDAAN] Cashfree payments count:', payments.length)
-
-      const successfulPayment = payments.find((p: any) => {
-        const s = (p.payment_status || '').toUpperCase()
-        return s === 'SUCCESS' || s === 'SETTLED' || s === 'AUTHORIZED' || s === 'CHARGED'
-      })
-
-      if (successfulPayment) {
-        const now = new Date()
-        const ends = new Date(now.getTime() + UDAAN_DURATION_DAYS * 24 * 60 * 60 * 1000)
-
-        // Mark enrollment active and completed
-        const { data: updated, error: updateErr } = await db
-          .from('udaan_enrollments')
-          .update({
-            payment_status: 'completed',
-            enrollment_status: 'active',
-            cashfree_payment_id: successfulPayment.cf_payment_id || null,
-            paid_at: now.toISOString(),
-            starts_at: now.toISOString(),
-            ends_at: ends.toISOString(),
-          })
-          .eq('id', enrollment.id)
-          .select()
-          .single()
-
-        if (updateErr) {
-          console.error('[UDAAN] Failed to update enrollment after payment:', updateErr)
-          return res.status(500).json({ error: 'Failed to update enrollment record.' })
-        }
-
-        // Try to trigger team notification if notification table exists
-        try {
-          if (enrollment.user_id) {
-            await db.from('notifications').insert({
-              user_id: enrollment.user_id,
-              type: 'udaan_enrollment_confirmed',
-              title: 'Udaan 30 Confirmed!',
-              message: `Your 30-day mentorship for ${enrollment.journey} is confirmed. Our team will reach out soon!`,
-              data: { enrollment_id: enrollment.id, journey: enrollment.journey },
-            })
-          }
-        } catch {
-          // Non-blocking notification fallback
-        }
-
-        console.log('[UDAAN] Successfully activated enrollment:', enrollment.id)
-
-        // Dispatch confirmation and team notification emails to hello@helpamart.com
-        await sendUdaanEnrollmentNotification(updated, db)
-
-        return res.status(200).json({
-          verified: true,
-          payment_status: 'completed',
-          enrollment: {
-            id: updated.id,
-            fullName: updated.full_name,
-            email: updated.email,
-            journey: updated.journey,
-            startsAt: updated.starts_at,
-            endsAt: updated.ends_at,
-            orderId: updated.cashfree_order_id,
-          },
-        })
-      }
-
-      // Check for failed payment
-      const failedPayment = payments.find((p: any) => {
-        const s = (p.payment_status || '').toUpperCase()
-        return s === 'FAILED' || s === 'CANCELLED' || s === 'USER_DROPPED' || s === 'DECLINED'
-      })
-
-      if (failedPayment) {
-        await db
-          .from('udaan_enrollments')
-          .update({ payment_status: 'failed' })
-          .eq('id', enrollment.id)
-
-        return res.status(200).json({
-          verified: false,
-          payment_status: 'failed',
-          message: 'Payment was cancelled or failed.',
-        })
-      }
-
-      // Otherwise payment is pending
-      return res.status(200).json({
-        verified: false,
-        payment_status: 'pending',
-        message: 'Payment is being processed by Cashfree.',
-      })
-    } catch (err: any) {
-      console.error('[UDAAN] verify-payment error:', err)
-      return res.status(500).json({ error: err.message || 'Payment verification failed.' })
+      const owner = await extractUserId(req.headers.authorization)
+      const { data, error } = await db.from('hm_udaan_enrollments').select('user_id')
+        .eq('cashfree_order_id', orderId).maybeSingle()
+      if (error) throw error
+      if (!data || (data.user_id && data.user_id !== owner)) return res.status(404).json({ error: 'Sign in to the original account to view this enrollment.' })
+      const row = action === 'verify-payment' ? await settleUdaan(db, orderId)
+        : (await db.from('hm_udaan_enrollments').select('*').eq('cashfree_order_id', orderId).single()).data
+      if (!row) throw Error()
+      // Guest checkouts return only a receipt. Never disclose personal details by order reference.
+      return res.json({ verified: row.payment_status === 'completed', payment_status: row.payment_status,
+        enrollment: { orderId, startsAt: row.starts_at, endsAt: row.ends_at,
+          ...(owner && owner === row.user_id ? { journey: row.journey, email: row.email, fullName: row.full_name } : {}) } })
+    } catch {
+      return res.status(503).json({ error: 'Please retry verification. Do not pay again.' })
     }
   }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // ACTION: get-enrollment
-  // ────────────────────────────────────────────────────────────────────────
-  if (action === 'get-enrollment') {
-    try {
-      const { orderId } = req.body || {}
-      if (!orderId || typeof orderId !== 'string') {
-        return res.status(400).json({ error: 'Missing order ID.' })
-      }
-
-      const db = adminSupabase()
-      const { data: enrollment, error } = await db
-        .from('udaan_enrollments')
-        .select('id, full_name, email, journey, starts_at, ends_at, payment_status, enrollment_status, cashfree_order_id')
-        .eq('cashfree_order_id', orderId)
-        .maybeSingle()
-
-      if (error || !enrollment) {
-        return res.status(404).json({ error: 'Enrollment not found.' })
-      }
-
-      return res.status(200).json({
-        enrollment: {
-          id: enrollment.id,
-          fullName: enrollment.full_name,
-          email: enrollment.email,
-          journey: enrollment.journey,
-          startsAt: enrollment.starts_at,
-          endsAt: enrollment.ends_at,
-          paymentStatus: enrollment.payment_status,
-          enrollmentStatus: enrollment.enrollment_status,
-          orderId: enrollment.cashfree_order_id,
-        },
-      })
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Error fetching enrollment.' })
-    }
-  }
-
-  return res.status(400).json({ error: `Unknown action: ${action}` })
+  return res.status(400).end()
 }

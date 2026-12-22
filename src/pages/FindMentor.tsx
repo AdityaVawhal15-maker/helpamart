@@ -41,7 +41,7 @@ function parseArr(val: unknown): any[] {
 
 function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
   if (typeof priceCents !== 'number' || Number.isNaN(priceCents)) return null
-  if (priceCents === 0) return 'Complimentary'
+  if (priceCents === 0) return null
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
   if (currency === 'USD') return `$${amount}`
@@ -52,6 +52,8 @@ function formatConfiguredPrice(priceCents: number | null | undefined, currency =
 
 export default function FindMentor() {
   const [params, setParams] = useSearchParams()
+  const [offset,setOffset]=useState(0)
+  const [hasMore,setHasMore]=useState(false)
   const [liveMentors, setLiveMentors] = useState<Mentor[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
@@ -88,10 +90,11 @@ export default function FindMentor() {
     async function fetchMentors() {
       try {
         const { data, error } = await supabase
-          .from('mentors')
+          .from('hm_mentors')
           .select('*')
           .eq('status', 'published')
-          .order('updated_at', { ascending: false })
+          .is('archived_at', null)
+           .order('published_at', { ascending: false }).order('id').range(offset,offset+59)
 
         if (cancelled) return
 
@@ -129,6 +132,7 @@ export default function FindMentor() {
             education: parseArr(row.education),
             companies: parseArr(row.companies),
             achievements: parseArr(row.achievements),
+            verificationState: row.verification_state, isVerified: row.is_verified === true,
             status: row.status || 'published',
             timezone: row.timezone || 'UTC',
             bufferMinutes: row.buffer_minutes ?? 15,
@@ -145,7 +149,8 @@ export default function FindMentor() {
           }
         })
 
-        setLiveMentors(mapped)
+        setHasMore(mapped.length===60)
+        setLiveMentors(old=>offset?[...old,...mapped.filter(item=>!old.some(x=>x.id===item.id))]:mapped)
       } catch (err: any) {
         if (cancelled) return
         console.error('[FindMentor] Unexpected error:', err)
@@ -160,7 +165,7 @@ export default function FindMentor() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [offset])
 
   const usingDemoProfiles = !loading && (liveMentors.length === 0 || previewDemo)
   const sourceMentors = usingDemoProfiles ? DEMO_MENTORS : liveMentors
@@ -517,6 +522,7 @@ export default function FindMentor() {
             ))}
           </motion.div>
         )}
+        {hasMore && !loading && !fetchError && <button className="btn-outline mt-6" onClick={()=>setOffset(n=>n+60)}>Load more mentors</button>}
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -639,8 +645,11 @@ export default function FindMentor() {
 
 function DiscoveryMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
   const isDemo = Boolean(mentor.isDemo)
-  const isVerified = !isDemo && mentor.status === 'published'
-  const configuredPrice = formatConfiguredPrice(
+  const isVerified = !isDemo && mentor.isVerified === true
+  const configuredPrice = !isDemo ? formatConfiguredPrice(
+    mentor.startingPriceCents,
+    mentor.services?.[0]?.currency || 'INR',
+  ) : formatConfiguredPrice(
     mentor.startingPriceCents,
     mentor.services?.[0]?.currency || 'INR',
   )
