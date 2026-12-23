@@ -28,29 +28,24 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: '#f8f5f0',
+            background: '#FAF7F0',
             fontFamily: 'Inter, system-ui, sans-serif',
             padding: '2rem',
           }}
         >
           <div style={{ textAlign: 'center', maxWidth: '480px' }}>
-            <p
-              style={{
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                color: '#b77a22',
-                marginBottom: '1rem',
-              }}
-            >
-              HELPAMART
-            </p>
+            <img
+              src="/brand/helpamart-monogram.svg"
+              alt="Helpamart"
+              width={44}
+              height={43}
+              style={{ height: '44px', width: 'auto', display: 'block', margin: '0 auto 1rem' }}
+            />
             <h1
               style={{
                 fontSize: '1.75rem',
                 fontWeight: 700,
-                color: '#071a35',
+                color: '#151515',
                 marginBottom: '0.75rem',
                 lineHeight: 1.3,
               }}
@@ -63,7 +58,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             <button
               onClick={() => window.location.reload()}
               style={{
-                background: '#071a35',
+                background: '#151515',
                 color: 'white',
                 border: 'none',
                 borderRadius: '0.75rem',

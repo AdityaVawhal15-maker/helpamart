@@ -55,9 +55,20 @@ const BARE_PAGES = ['/login', '/signup']
 function PageLoader() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-ivory">
-      <div className="flex flex-col items-center gap-4">
-        <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
-        <span className="text-sm text-secondary font-medium tracking-wide">Loading…</span>
+      <div className="flex flex-col items-center gap-6">
+        <img
+          src="/brand/helpamart-monogram.svg"
+          alt="Helpamart"
+          width={44}
+          height={43}
+          className="h-11 w-auto"
+          draggable={false}
+          decoding="async"
+        />
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+          <span className="text-sm text-secondary font-medium tracking-wide">Loading…</span>
+        </div>
       </div>
     </div>
   )
