@@ -78,9 +78,11 @@ In your [Vercel Dashboard](https://vercel.com) under **Settings** → **Environm
 | `SUPABASE_ANON_KEY` | Supabase anon key |
 | `SMTP_HOST` | Hostinger SMTP host (e.g. `smtp.hostinger.com`) |
 | `SMTP_PORT` | `465` (SSL) or `587` (TLS) |
-| `SMTP_USER` | Email username (e.g. `guidance@helpamart.com`) |
+| `SMTP_USER` | Email username (e.g. `hello@helpamart.com`) |
 | `SMTP_PASS` | Email password |
-| `SMTP_FROM` | `HELPAMART <guidance@helpamart.com>` |
+| `SMTP_FROM` | `HELPAMART <hello@helpamart.com>` |
+| `CONTACT_NOTIFICATION_EMAIL` | Server-only private inbox for Contact Us enquiries (never expose in client code) |
+| `CAREERS_NOTIFICATION_EMAIL` | Server-only private inbox for Careers applications (never expose in client code) |
 | `APP_URL` | `https://www.helpamart.com` |
 
 ---

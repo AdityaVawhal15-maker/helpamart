@@ -31,7 +31,7 @@ test('every sitemap route has an apex canonical, real app route and compiled HTM
   const pages=new RegExp('^/'+rewrite.source.slice('/:page'.length)+'$')
   for(const path of publicPages.keys()) {
     assert.ok(app.includes('path="'+path+'"'))
-    if(path!=='/') assert.ok(pages.test(path))
+    if(path!=='/') assert.ok(pages.test(path) || routing.rewrites.some(r=>r.source===path && r.destination===path+'.html'))
     assert.equal(pageMetadata(path).url,apex+path)
   }
   assert.equal(pageMetadata('/mentor/sample').url,apex+'/mentor/sample')

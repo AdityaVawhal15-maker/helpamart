@@ -25,6 +25,18 @@
   ],
   "rewrites": [
     {
+      "source": "/api/careers",
+      "destination": "/api/health?route=careers"
+    },
+    {
+      "source": "/api/contact",
+      "destination": "/api/health?route=contact"
+    },
+    {
+      "source": "/api/admin-careers",
+      "destination": "/api/admin-mentors?view=careers"
+    },
+    {
       "source": "/api/(.+)",
       "destination": "/api/$1"
     },
@@ -33,8 +45,24 @@
       "destination": "/index.html"
     },
     {
-      "source": "/:page(find-mentor|how-it-works|stories|pricing|become-a-mentor|offer-help|udaan-30|community|about|contact|help|terms|privacy)",
+      "source": "/:page(find-mentor|how-it-works|stories|pricing|become-a-mentor|offer-help|udaan-30|community|about|contact|help|terms|privacy|careers)",
       "destination": "/:page.html"
+    },
+    {
+      "source": "/careers/jobs",
+      "destination": "/careers/jobs.html"
+    },
+    {
+      "source": "/careers/jobs/:slug",
+      "destination": "/detail.html"
+    },
+    {
+      "source": "/mentor/:slug",
+      "destination": "/detail.html"
+    },
+    {
+      "source": "/community/:slug",
+      "destination": "/detail.html"
     },
     {
       "source": "/(.*)",
@@ -44,6 +72,28 @@
   "headers": [
     {
       "source": "/:section(admin|dashboard|mentor-dashboard|api|login|signup|recover|password|booking-payment-result|udaan-payment-result)/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    },
+    {
+      "source": "/careers/jobs/:slug/apply",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/mentor/:slug/book",
       "headers": [
         {
           "key": "X-Robots-Tag",

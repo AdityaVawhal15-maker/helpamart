@@ -1,3 +1,4 @@
+import { setPageSeo } from '@/lib/seo'
 import { pageMetadata } from '@/lib/publicPages'
 import { clearGoogleDestination, googleDestination } from '@/lib/supabase'
 import AccountSecurity, { Protected } from '@/pages/AccountSecurity'
@@ -33,6 +34,11 @@ const MentorServices = lazy(() => import('@/pages/mentor-dashboard/MentorService
 const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
 const MentorReview = lazy(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
+const AdminCareers = lazy(() => import('@/pages/admin/AdminCareers'))
+const CareersLanding = lazy(() => import('@/pages/careers/CareersLanding'))
+const CareersJobs = lazy(() => import('@/pages/careers/CareersJobs'))
+const CareerJobDetail = lazy(() => import('@/pages/careers/CareerJobDetail'))
+const CareerApply = lazy(() => import('@/pages/careers/CareerApply'))
 const Udaan30 = lazy(() => import('@/pages/Udaan30'))
 const UdaanPaymentResult = lazy(() => import('@/pages/UdaanPaymentResult'))
 const About = lazy(() => import('@/pages/About'))
@@ -50,9 +56,20 @@ const BARE_PAGES = ['/login', '/signup']
 function PageLoader() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-ivory">
-      <div className="flex flex-col items-center gap-4">
-        <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
-        <span className="text-sm text-secondary font-medium tracking-wide">Loading…</span>
+      <div className="flex flex-col items-center gap-6">
+        <img
+          src="/brand/helpamart-monogram.svg"
+          alt="Helpamart"
+          width={44}
+          height={43}
+          className="h-11 w-auto"
+          draggable={false}
+          decoding="async"
+        />
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+          <span className="text-sm text-secondary font-medium tracking-wide">Loading…</span>
+        </div>
       </div>
     </div>
   )
@@ -76,23 +93,8 @@ function ScrollRestoration() {
 export default function App() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const {url, title} = pageMetadata(pathname)
-    document.title = title
-    for (const property of ['og:title','twitter:title']) {
-      document.querySelector('meta[property="'+property+'"],meta[name="'+property+'"]')?.setAttribute('content', title)
-    }
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]') ?? document.createElement('link')
-    const social = document.querySelector<HTMLMetaElement>('meta[property="og:url"]') ?? document.createElement('meta')
-    if (url) {
-      canonical.rel = 'canonical'
-      canonical.href = url
-      social.setAttribute('property','og:url')
-      social.content = url
-      document.head.append(canonical,social)
-    } else {
-      canonical.remove()
-      social.remove()
-    }
+    const { url, ...metadata } = pageMetadata(pathname)
+    setPageSeo({ ...metadata, canonicalUrl: url })
   }, [pathname])
   const isBare = BARE_PAGES.some(p => pathname.startsWith(p))
   const isHeroPage = HERO_PAGES.includes(pathname)
@@ -129,7 +131,12 @@ export default function App() {
           <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
           <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
           <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
+          <Route path="/admin/careers" element={<Protected admin><AdminCareers /></Protected>} />
           <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />
+          <Route path="/careers" element={<CareersLanding />} />
+          <Route path="/careers/jobs" element={<CareersJobs />} />
+          <Route path="/careers/jobs/:slug" element={<CareerJobDetail />} />
+          <Route path="/careers/jobs/:slug/apply" element={<CareerApply />} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
           <Route path="/about" element={<About />} />

@@ -43,6 +43,11 @@ const EXPLORE_ITEMS = [
     to: '/pricing',
   },
   {
+    title: 'Careers at Helpamart',
+    desc: 'Explore Founding Interns opportunities and help build mentorship for India.',
+    to: '/careers',
+  },
+  {
     title: 'Help & Support',
     desc: 'Answers on bookings, mentor publishing, Udaan 30, and support.',
     to: '/help',
@@ -181,7 +186,7 @@ export default function Navbar({ transparent = false }: Props) {
   }
 
   const isTransparent = transparent && !scrolled && !mobileOpen && !exploreOpen
-  const isExploreRoute = ['/how-it-works', '/stories', '/community', '/about', '/pricing', '/help'].some(p =>
+  const isExploreRoute = ['/how-it-works', '/stories', '/community', '/about', '/pricing', '/careers', '/help'].some(p =>
     pathname.startsWith(p),
   )
 

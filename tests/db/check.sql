@@ -228,4 +228,53 @@ do $$ begin
  assert not exists(select from storage.objects where bucket_id='mentor-credentials');
  assert (select count(*)=1 from public.hm_mentors);
  assert (select count(*)=1 from public.hm_community_posts);
+ -- Careers RLS: departments readable, draft jobs hidden, applications/events/emails/resumes denied
+ assert (select count(*)=10 from public.hm_career_departments);
+ assert (select count(*)=0 from public.hm_career_jobs);
+ begin perform * from public.hm_career_applications; raise exception 'anon career apps'; exception when insufficient_privilege then null; end;
+ begin perform * from public.hm_career_application_events; raise exception 'anon career events'; exception when insufficient_privilege then null; end;
+ begin perform * from public.hm_career_email_queue; raise exception 'anon career email queue'; exception when insufficient_privilege then null; end;
+ assert not exists(select from storage.objects where bucket_id='career-resumes');
+end $$;
+set role authenticated;
+set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002';
+do $$ begin
+ assert (select count(*)=10 from public.hm_career_departments);
+ assert (select count(*)=0 from public.hm_career_jobs);
+ begin perform * from public.hm_career_applications; raise exception 'auth career apps'; exception when insufficient_privilege then null; end;
+ begin perform * from public.hm_career_email_queue; raise exception 'auth career email queue'; exception when insufficient_privilege then null; end;
+end $$;
+set role service_role;
+do $$ declare j uuid; a1 uuid; begin
+ assert public.hm_careers_ready();
+ assert (select count(*)=22 and bool_and(status='draft') from public.hm_career_jobs);
+ select id into strict j from public.hm_career_jobs where slug='frontend-developer-intern';
+ insert into public.hm_career_applications(
+  application_ref,job_id,job_slug,job_title,department_name,idempotency_key,
+  full_name,email,email_normalized,city,education_status,relevant_skills,availability,
+  why_helpamart,role_question_prompt,role_question_answer,
+  resume_object_path,resume_original_name,resume_size_bytes,resume_sha256,
+  unpaid_acknowledged,privacy_acknowledged
+ ) values (
+  'HM-INT-2026-TEST1',j,'frontend-developer-intern','Frontend Developer Intern','Engineering & Technology','idem-test-1',
+  'Test Applicant','  Applicant@Example.INVALID  ','','Pune','Undergraduate','React, TS','15 hrs/week',
+  'I care about mentorship.','Prompt','Answer',
+  'quarantined/test1.pdf','resume.pdf',1024,repeat('a',64),true,true
+ ) returning id into a1;
+ assert (select email='Applicant@Example.INVALID' and email_normalized='applicant@example.invalid' from public.hm_career_applications where id=a1);
+ begin
+  insert into public.hm_career_applications(
+   application_ref,job_id,job_slug,job_title,department_name,idempotency_key,
+   full_name,email,email_normalized,city,education_status,relevant_skills,availability,
+   why_helpamart,role_question_prompt,role_question_answer,
+   resume_object_path,resume_original_name,resume_size_bytes,resume_sha256,
+   unpaid_acknowledged,privacy_acknowledged
+  ) values (
+   'HM-INT-2026-TEST2',j,'frontend-developer-intern','Frontend Developer Intern','Engineering & Technology','idem-test-2',
+   'Test Applicant','applicant@example.invalid','','Pune','Undergraduate','React, TS','15 hrs/week',
+   'Duplicate.','Prompt','Answer',
+   'quarantined/test2.pdf','resume2.pdf',1024,repeat('b',64),true,true
+  );
+  raise exception 'duplicate active application allowed';
+ exception when unique_violation then null; end;
 end $$;

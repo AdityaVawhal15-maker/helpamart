@@ -2,8 +2,12 @@ import type {VercelRequest,VercelResponse} from '@vercel/node'
 import {timingSafeEqual} from 'node:crypto'
 import {serverDb} from './_auth.js'
 import {processJobs} from './_operations.js'
+import {handleContactEnquiry, handlePublicCareers} from './_careers.js'
 
 export default async function handler(req:VercelRequest,res:VercelResponse) {
+  const route=typeof req.query?.route==='string'?req.query.route:''
+  if(route==='careers') return await handlePublicCareers(req,res)
+  if(route==='contact') return await handleContactEnquiry(req,res)
   res.setHeader('Cache-Control','no-store')
   const requestId=crypto.randomUUID()
   const url='https://evprwbxuwrmevnutrfpj.supabase.co'
