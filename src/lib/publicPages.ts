@@ -1,21 +1,21 @@
 export const productionOrigin = 'https://helpamart.com'
 
 export const publicPages = new Map([
-  ['/', 'Helpamart — Your next breakthrough could begin with one conversation'],
-  ['/find-mentor', 'Find a mentor'],
+  ['/', 'Helpamart — Guidance That Changes Lives'],
+  ['/find-mentor', 'Find a Mentor'],
   ['/how-it-works', 'How mentorship works'],
   ['/stories', 'Mentorship stories'],
   ['/pricing', 'Session pricing'],
-  ['/become-a-mentor', 'Become a mentor'],
+  ['/become-a-mentor', 'Become a Mentor'],
   ['/offer-help', 'Offer help'],
-  ['/udaan-30', 'Udaan 30 mentorship'],
+  ['/udaan-30', 'Udaan 30'],
   ['/community', 'Mentorship community'],
-  ['/about', 'About Helpamart'],
-  ['/contact', 'Contact Helpamart'],
+  ['/about', 'About Helpamart | Our Mission and Vision'.replace(' | Helpamart','')],
+  ['/contact', 'Contact Us'],
   ['/help', 'Help and support'],
   ['/terms', 'Terms and conditions'],
   ['/privacy', 'Privacy policy'],
-  ['/careers', 'Careers at Helpamart | Explore Internship Opportunities'],
+  ['/careers', 'Careers at Helpamart | Explore Opportunities'.replace(' | Helpamart','')],
 ])
 
 export function pageMetadata(pathname: string) {
@@ -35,7 +35,7 @@ export function pageMetadata(pathname: string) {
   }
   const detail = /^\/(mentor|community)\/[a-zA-Z0-9_-]+$/.test(path) && path !== '/mentor/me'
   return {
-    title: title ? (path === '/' ? title : title + ' | Helpamart') : 'Helpamart',
+    title: title ? (path === '/' || title.includes('|') ? title : title + ' | Helpamart') : 'Helpamart',
     url: title || detail ? productionOrigin + path : null,
   }
 }
