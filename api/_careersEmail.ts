@@ -329,6 +329,62 @@ export function buildContactEnquiryEmail(data: ContactEnquiryEmailData) {
   return { subject, html, text }
 }
 
+export function buildContactAcknowledgementEmail(data: ContactEnquiryEmailData) {
+  const firstName = sanitizeHeaderValue(data.name.trim().split(/\s+/)[0] || 'there', 60)
+  const safeTopic = sanitizeHeaderValue(data.topic, 80)
+  const subject = "We've received your message | Helpamart"
+
+  const text = [
+    `Hi ${firstName},`,
+    '',
+    'Thank you for reaching out to Helpamart. This is a confirmation that your message has reached our team.',
+    '',
+    `Reference ID: ${data.referenceId}`,
+    `Topic: ${safeTopic}`,
+    '',
+    'Your message:',
+    data.message,
+    '',
+    'A member of the Helpamart team will review your note and respond as soon as possible, usually within 2 working days.',
+    '',
+    'You can reply directly to this email, or write to hello@helpamart.com at any time.',
+    '',
+    'Warm regards,',
+    'Helpamart Team',
+    'https://helpamart.com',
+  ].join('\n')
+
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:24px 16px;background:#FAF7F0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#151515;">
+  <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #EAE7E0;border-radius:16px;overflow:hidden;">
+    <div style="background:#151515;padding:26px 28px;color:#FFFFFF;">
+      <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#DCD6F5;">Helpamart</p>
+      <h1 style="margin:0;font-size:21px;font-weight:600;">We&#39;ve received your message</h1>
+    </div>
+    <div style="padding:28px;font-size:15px;line-height:1.65;color:#151515;">
+      <p style="margin:0 0 16px;">Hi ${escapeHtml(firstName)},</p>
+      <p style="margin:0 0 16px;">Thank you for reaching out to Helpamart. This is a confirmation that your message has reached our team.</p>
+      <div style="margin:0 0 20px;padding:16px 18px;background:#FAF7F0;border:1px solid #EAE7E0;border-radius:12px;font-size:14px;">
+        <p style="margin:0 0 6px;"><span style="color:#5E5B56;">Reference ID:</span> <strong>${escapeHtml(data.referenceId)}</strong></p>
+        <p style="margin:0;"><span style="color:#5E5B56;">Topic:</span> <strong>${escapeHtml(safeTopic)}</strong></p>
+      </div>
+      <div style="margin:0 0 20px;padding:16px 18px;background:#FAF7F0;border:1px solid #EAE7E0;border-radius:12px;">
+        <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#5E5B56;">Your message</p>
+        <p style="margin:0;font-size:14px;line-height:1.6;white-space:pre-wrap;color:#151515;">${escapeHtml(data.message)}</p>
+      </div>
+      <p style="margin:0 0 16px;">A member of the Helpamart team will review your note and respond as soon as possible, usually within 2 working days.</p>
+      <p style="margin:0 0 20px;font-size:14px;">You can reply directly to this email, or write to <a href="mailto:hello@helpamart.com" style="color:#151515;font-weight:600;text-decoration:underline;">hello@helpamart.com</a> at any time.</p>
+      <p style="margin:0;font-size:14px;">Warm regards,<br><strong>Helpamart Team</strong><br><a href="https://helpamart.com" style="color:#5E5B56;text-decoration:none;">https://helpamart.com</a></p>
+    </div>
+  </div>
+</body>
+</html>`
+
+  return { subject, html, text }
+}
+
 export async function dispatchCareerAndApplicantEmails(opts: {
   db: SupabaseClient
   applicationId: string
@@ -435,12 +491,14 @@ export async function dispatchContactEnquiryEmail(opts: {
   data: ContactEnquiryEmailData
   db?: SupabaseClient | null
   env?: Record<string, string | undefined>
-}): Promise<{ sent: boolean; queued: boolean }> {
+}): Promise<{ sent: boolean; queued: boolean; acknowledged: boolean }> {
   const env = opts.env ?? process.env
   const transporter = getTransporter()
   const privateInbox = resolvePrivateInbox('contact', env)
   const from = resolveFromAddress('Helpamart Enquiries', env)
 
+  // 1. Internal delivery to the private notification inbox (never exposed publicly).
+  let sent = false
   if (transporter && privateInbox) {
     try {
       const msg = buildContactEnquiryEmail(opts.data)
@@ -452,12 +510,36 @@ export async function dispatchContactEnquiryEmail(opts: {
         html: msg.html,
         text: msg.text,
       })
-      return { sent: true, queued: false }
+      sent = true
     } catch {
-      // fall through to queue attempt
+      sent = false
     }
   }
 
+  // 2. Visitor acknowledgement, sent only once the enquiry is safely delivered.
+  //    Uses the public Helpamart sender/reply identity, never the private inbox.
+  let acknowledged = false
+  if (sent && transporter && isSafeEmailAddress(opts.data.email)) {
+    try {
+      const ack = buildContactAcknowledgementEmail(opts.data)
+      await transporter.sendMail({
+        from,
+        to: sanitizeHeaderValue(opts.data.email, 160),
+        replyTo: 'hello@helpamart.com',
+        subject: ack.subject,
+        html: ack.html,
+        text: ack.text,
+      })
+      acknowledged = true
+    } catch {
+      // Non-fatal: the enquiry reached the team even if the courtesy copy failed.
+      acknowledged = false
+    }
+  }
+
+  if (sent) return { sent: true, queued: false, acknowledged }
+
+  // 3. Preserve the enquiry for recovery if SMTP delivery was not possible.
   if (opts.db) {
     try {
       await opts.db.from('hm_career_email_queue').insert({
@@ -472,11 +554,11 @@ export async function dispatchContactEnquiryEmail(opts: {
         attempts: 1,
         last_error: privateInbox ? 'smtp_unavailable' : 'inbox_not_configured',
       })
-      return { sent: false, queued: true }
+      return { sent: false, queued: true, acknowledged }
     } catch {
-      return { sent: false, queued: false }
+      return { sent: false, queued: false, acknowledged }
     }
   }
 
-  return { sent: false, queued: false }
+  return { sent: false, queued: false, acknowledged }
 }

@@ -54,11 +54,11 @@ SUPABASE_ANON_KEY=eyJhbGc...
 GOOGLE_CLIENT_ID=xxxxxxxxxxxxxxx.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=GOCSP...
 GOOGLE_MEET_REDIRECT_URI=https://www.helpamart.com/api/admin-meet-callback
-SMTP_HOST=hostinger.com (or your mail server)
-SMTP_USER=your-email@helpamart.com
+SMTP_HOST=smtp.hostinger.com
+SMTP_USER=hello@helpamart.com
 SMTP_PASS=your-password
 SMTP_PORT=587
-SMTP_FROM=HELPAMART <guidance@helpamart.com>
+SMTP_FROM=HELPAMART <hello@helpamart.com>
 APP_URL=https://www.helpamart.com
 ```
 
