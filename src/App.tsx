@@ -33,6 +33,11 @@ const MentorServices = lazy(() => import('@/pages/mentor-dashboard/MentorService
 const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
 const MentorReview = lazy(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
+const AdminCareers = lazy(() => import('@/pages/admin/AdminCareers'))
+const CareersLanding = lazy(() => import('@/pages/careers/CareersLanding'))
+const CareersJobs = lazy(() => import('@/pages/careers/CareersJobs'))
+const CareerJobDetail = lazy(() => import('@/pages/careers/CareerJobDetail'))
+const CareerApply = lazy(() => import('@/pages/careers/CareerApply'))
 const Udaan30 = lazy(() => import('@/pages/Udaan30'))
 const UdaanPaymentResult = lazy(() => import('@/pages/UdaanPaymentResult'))
 const About = lazy(() => import('@/pages/About'))
@@ -129,7 +134,12 @@ export default function App() {
           <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
           <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
           <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
+          <Route path="/admin/careers" element={<Protected admin><AdminCareers /></Protected>} />
           <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />
+          <Route path="/careers" element={<CareersLanding />} />
+          <Route path="/careers/jobs" element={<CareersJobs />} />
+          <Route path="/careers/jobs/:slug" element={<CareerJobDetail />} />
+          <Route path="/careers/jobs/:slug/apply" element={<CareerApply />} />
           <Route path="/udaan-30" element={<Udaan30 />} />
           <Route path="/udaan-payment-result" element={<UdaanPaymentResult />} />
           <Route path="/about" element={<About />} />

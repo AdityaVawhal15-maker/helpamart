@@ -63,7 +63,7 @@ export default function MentorReview() {
   }
   return <main className="mx-auto min-h-screen max-w-3xl px-6 py-32">
     <Operations/>
-    <Link to="/admin/meet" className="underline">Google Meet setup</Link>
+    <div className="flex flex-wrap gap-5"><Link to="/admin/meet" className="underline">Google Meet setup</Link><Link to="/admin/careers" className="underline">Careers administration</Link></div>
     <h1 className="text-display-md font-display my-6">Mentor applications</h1>
     <select className="field-input" aria-label="Application status" value={filter} onChange={e=>{changeFilter(e.target.value);setOffset(0);setDocs({});setMessage('')}}>
       {['submitted','under_review','changes_requested','approved','rejected','suspended'].map(f=><option key={f} value={f}>{f.replaceAll('_',' ')}</option>)}

@@ -11,5 +11,6 @@ Disallow: /password
 Disallow: /booking-payment-result
 Disallow: /udaan-payment-result
 Disallow: /mentor/*/book
+Disallow: /careers/jobs/*/apply
 
 Sitemap: https://helpamart.com/sitemap.xml
