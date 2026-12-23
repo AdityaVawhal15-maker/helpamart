@@ -411,9 +411,8 @@ export async function dispatchCareerAndApplicantEmails(opts: {
 
   // Queue helper for retry safety if SMTP or inbox config is temporarily unavailable
   const queueJob = async (kind: CareerEmailKind, errorMsg: string) => {
-    queued = true
     try {
-      await opts.db.from('hm_career_email_queue').insert({
+      const { error: queueError } = await opts.db.from('hm_career_email_queue').insert({
         kind,
         reference_id: opts.data.applicationRef,
         application_id: opts.applicationId,
@@ -429,13 +428,24 @@ export async function dispatchCareerAndApplicantEmails(opts: {
         last_error: errorMsg.slice(0, 240),
         next_retry_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
       })
+      // Supabase resolves with { error } rather than throwing; a missing table must never be
+      // reported as a durable queue write.
+      if (queueError) throw queueError
+      queued = true
       await opts.db.from('hm_career_application_events').insert({
         application_id: opts.applicationId,
         event_type: 'email_queued',
         metadata: { kind },
       })
-    } catch {
-      // Do not fail a safely persisted application
+    } catch (error) {
+      // Do not fail a safely persisted application, but never swallow the queue failure.
+      console.error(
+        `[career:${opts.data.applicationRef}] could not persist ${kind} notification to retry queue: ${String(
+          (error as Error)?.message || '',
+        )
+          .replace(/\s+/g, ' ')
+          .slice(0, 160)}`,
+      )
     }
   }
 
@@ -562,7 +572,7 @@ export async function dispatchContactEnquiryEmail(opts: {
   // 2. Durably persist the enquiry for retry if the transport did not accept it.
   if (internalState !== 'sent' && opts.db) {
     try {
-      await opts.db.from('hm_career_email_queue').insert({
+      const { error: queueError } = await opts.db.from('hm_career_email_queue').insert({
         kind: 'contact_enquiry',
         reference_id: ref,
         payload: { referenceId: ref, topic: opts.data.topic, name: opts.data.name },
@@ -571,6 +581,9 @@ export async function dispatchContactEnquiryEmail(opts: {
         last_error: privateInbox ? 'smtp_not_accepted' : 'inbox_not_configured',
         next_retry_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
       })
+      // Supabase resolves with { error } rather than throwing; only treat the enquiry as
+      // safely persisted when the insert actually succeeded.
+      if (queueError) throw queueError
       internalState = 'queued'
     } catch (error) {
       console.error(
