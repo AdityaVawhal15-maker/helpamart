@@ -459,9 +459,9 @@ export async function handleContactEnquiry(req: VercelRequest, res: VercelRespon
     },
   })
 
-  // Report success only when the enquiry was actually delivered to the team.
-  // A queued-but-undelivered enquiry must never show a false confirmation.
-  if (!result.sent) {
+  // Report success only when the enquiry reached the team's inbox (accepted by the
+  // transport) or was durably persisted for retry. Never show a false confirmation.
+  if (!result.sent && !result.queued) {
     return res.status(503).json({
       error: 'Message delivery is temporarily unavailable. Please email hello@helpamart.com directly.',
     })
@@ -470,6 +470,7 @@ export async function handleContactEnquiry(req: VercelRequest, res: VercelRespon
   return res.status(200).json({
     saved: true,
     referenceId,
+    queued: result.queued,
     acknowledged: result.acknowledged,
   })
 }
