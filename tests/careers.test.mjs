@@ -60,7 +60,7 @@ test('1. Careers catalog contains all 10 departments and 22 roles strictly in dr
 })
 
 test('2. Private recruitment inbox never appears anywhere in client source, public assets, or HTML', () => {
-  const privateNeedle = ['ourhelpatrust', 'gmail.com'].join('@')
+  const privateNeedle = ['ourhelpatrust10', 'gmail.com'].join('@')
   function scan(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = `${dir}/${entry.name}`

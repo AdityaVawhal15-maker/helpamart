@@ -113,7 +113,7 @@ See `.env.example` for complete list. Required variables:
 
 - **Issues**: GitHub Issues on the production repository
 - **Contact**: hello@helpamart.com (public inquiry)
-- **Admin Email**: ourhelpatrust@gmail.com (private notifications)
+- **Admin Email**: ourhelpatrust10@gmail.com (private notifications)
 
 ## License
 
