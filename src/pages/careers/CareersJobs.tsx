@@ -6,7 +6,7 @@ import {
   type CareerDepartment,
   type CareerJob,
 } from '@/data/careersCatalog'
-import { fetchPublishedCareers, setPageSeo } from '@/lib/careersApi'
+import { fetchPublishedCareers } from '@/lib/careersApi'
 import { CompensationDisclosure } from '@/components/careers/CareersDisclosures'
 import '@/components/careers/careers.css'
 
@@ -22,23 +22,6 @@ export default function CareersJobs() {
   const [source, setSource] = useState<'live' | 'unavailable'>('live')
 
   useEffect(() => {
-    setPageSeo({
-      title: 'Open Internship Roles | Careers at Helpamart',
-      description:
-        'Browse open internship positions across Helpamart departments including Engineering, AI, Design, Marketing, Mentor Relations, Operations, and Research.',
-      canonicalUrl: 'https://helpamart.com/careers/jobs',
-      robots: 'index, follow',
-      jsonLd: {
-        '@context': 'https://schema.org',
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://helpamart.com/' },
-          { '@type': 'ListItem', position: 2, name: 'Careers', item: 'https://helpamart.com/careers' },
-          { '@type': 'ListItem', position: 3, name: 'Open Roles', item: 'https://helpamart.com/careers/jobs' },
-        ],
-      },
-    })
-
     let active = true
     fetchPublishedCareers().then(res => {
       if (!active) return

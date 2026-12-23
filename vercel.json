@@ -53,6 +53,18 @@
       "destination": "/careers/jobs.html"
     },
     {
+      "source": "/careers/jobs/:slug",
+      "destination": "/detail.html"
+    },
+    {
+      "source": "/mentor/:slug",
+      "destination": "/detail.html"
+    },
+    {
+      "source": "/community/:slug",
+      "destination": "/detail.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/app.html"
     }
@@ -77,6 +89,19 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/mentor/:slug/book",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
         }
       ]
     }

@@ -1,3 +1,4 @@
+import { roleMetadata } from '@/lib/jobSeo'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -31,26 +32,10 @@ export default function CareerJobDetail() {
             .slice(0, 3),
         )
         setState('ready')
-        setPageSeo({
-          title: `${detail.job.title} | Careers at Helpamart`,
-          description: detail.job.aboutRole.slice(0, 155),
-          canonicalUrl: `https://helpamart.com/careers/jobs/${detail.job.slug}`,
-          robots: detail.job.status === 'published' ? 'index, follow' : 'noindex, nofollow',
-          jsonLd: {
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://helpamart.com/' },
-              { '@type': 'ListItem', position: 2, name: 'Careers', item: 'https://helpamart.com/careers' },
-              { '@type': 'ListItem', position: 3, name: 'Open Roles', item: 'https://helpamart.com/careers/jobs' },
-              {
-                '@type': 'ListItem',
-                position: 4,
-                name: detail.job.title,
-                item: `https://helpamart.com/careers/jobs/${detail.job.slug}`,
-              },
-            ],
-          },
+        setPageSeo(roleMetadata(detail.job, COMPENSATION_DISCLOSURE_TEXT) ?? {
+          title: 'Role Closed | Careers at Helpamart',
+          description: 'This internship is closed. Browse current opportunities at Helpamart.',
+          robots: 'noindex, nofollow',
         })
       } else {
         setJob(null)

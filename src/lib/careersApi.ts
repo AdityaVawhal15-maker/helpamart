@@ -1,3 +1,4 @@
+import { isOpen } from './jobSeo'
 import {
   CAREER_DEPARTMENTS,
   PREPARED_CAREER_ROLES,
@@ -25,7 +26,7 @@ export async function fetchPublishedCareers(): Promise<CareersDirectoryPayload> 
     const data = (await res.json()) as { departments?: CareerDepartment[]; jobs?: CareerJob[] }
     return {
       departments: Array.isArray(data.departments) && data.departments.length > 0 ? data.departments : CAREER_DEPARTMENTS,
-      jobs: Array.isArray(data.jobs) ? data.jobs : [],
+      jobs: Array.isArray(data.jobs) ? data.jobs.filter(job => isOpen(job)) : [],
       source: 'live',
     }
   } catch {
@@ -48,7 +49,7 @@ export async function fetchPublishedRole(slug: string): Promise<{
     if (res.status === 404) return { job: null, source: 'not_found' }
     if (!res.ok) return { job: null, source: 'unavailable' }
     const data = (await res.json()) as { job?: CareerJob }
-    return data.job ? { job: data.job, source: 'live' } : { job: null, source: 'not_found' }
+    return data.job && data.job.slug === slug && (isOpen(data.job) || data.job.status === 'closed') ? { job: data.job, source: 'live' } : { job: null, source: 'not_found' }
   } catch {
     return { job: null, source: 'unavailable' }
   }
@@ -127,57 +128,4 @@ export async function submitCareerApplication(
   }
 }
 
-export function setPageSeo(opts: {
-  title: string
-  description: string
-  canonicalUrl?: string | null
-  robots?: 'index, follow' | 'noindex, nofollow'
-  jsonLd?: Record<string, unknown> | null
-}) {
-  document.title = opts.title
-  const setMeta = (selector: string, attr: 'name' | 'property', key: string, content: string) => {
-    let el = document.querySelector<HTMLMetaElement>(selector)
-    if (!el) {
-      el = document.createElement('meta')
-      el.setAttribute(attr, key)
-      document.head.appendChild(el)
-    }
-    el.setAttribute('content', content)
-  }
-
-  setMeta('meta[name="description"]', 'name', 'description', opts.description)
-  setMeta('meta[property="og:title"]', 'property', 'og:title', opts.title)
-  setMeta('meta[property="og:description"]', 'property', 'og:description', opts.description)
-  setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', opts.title)
-  setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', opts.description)
-
-  const robotsEl = document.querySelector<HTMLMetaElement>('meta[name="robots"]')
-  if (opts.robots) {
-    setMeta('meta[name="robots"]', 'name', 'robots', opts.robots)
-  } else if (robotsEl) {
-    robotsEl.remove()
-  }
-
-  const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
-  const ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]')
-  if (opts.canonicalUrl) {
-    const link = canonical ?? document.createElement('link')
-    link.rel = 'canonical'
-    link.href = opts.canonicalUrl
-    document.head.appendChild(link)
-    setMeta('meta[property="og:url"]', 'property', 'og:url', opts.canonicalUrl)
-  } else {
-    canonical?.remove()
-    ogUrl?.remove()
-  }
-
-  const existingLd = document.getElementById('hm-careers-jsonld')
-  if (existingLd) existingLd.remove()
-  if (opts.jsonLd) {
-    const script = document.createElement('script')
-    script.id = 'hm-careers-jsonld'
-    script.type = 'application/ld+json'
-    script.textContent = JSON.stringify(opts.jsonLd)
-    document.head.appendChild(script)
-  }
-}
+export { setPageSeo } from './seo'

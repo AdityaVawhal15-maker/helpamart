@@ -7,7 +7,7 @@ import {
   type CareerDepartment,
   type CareerJob,
 } from '@/data/careersCatalog'
-import { fetchPublishedCareers, setPageSeo } from '@/lib/careersApi'
+import { fetchPublishedCareers } from '@/lib/careersApi'
 import { CompensationDisclosure } from '@/components/careers/CareersDisclosures'
 import '@/components/careers/careers.css'
 
@@ -17,22 +17,6 @@ export default function CareersLanding() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    setPageSeo({
-      title: 'Careers at Helpamart | Explore Internship Opportunities',
-      description:
-        'Explore internship opportunities at Helpamart across technology, design, marketing, research and mentorship. Learn, contribute and grow with us.',
-      canonicalUrl: 'https://helpamart.com/careers',
-      robots: 'index, follow',
-      jsonLd: {
-        '@context': 'https://schema.org',
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://helpamart.com/' },
-          { '@type': 'ListItem', position: 2, name: 'Careers', item: 'https://helpamart.com/careers' },
-        ],
-      },
-    })
-
     let active = true
     fetchPublishedCareers().then(res => {
       if (!active) return
