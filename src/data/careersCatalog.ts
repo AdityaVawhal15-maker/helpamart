@@ -217,7 +217,8 @@ function makeRole(
   }
 }
 
-export const PREPARED_CAREER_ROLES: CareerJob[] = [
+// Keep draft templates out of public bundles when only the department list is used.
+export const PREPARED_CAREER_ROLES: CareerJob[] = /* @__PURE__ */ ((): CareerJob[] => [
   // 1. Engineering & Technology (3)
   makeRole({
     departmentSlug: 'engineering-technology',
@@ -1072,7 +1073,7 @@ export const PREPARED_CAREER_ROLES: CareerJob[] = [
     roleQuestion:
       'How would you research whether college students outside metro cities prefer short 1:1 calls or structured 30-day tracks—without asking leading questions?',
   }),
-]
+])()
 
 export function getDepartmentBySlug(slug: string): CareerDepartment | undefined {
   return CAREER_DEPARTMENTS.find(d => d.slug === slug)

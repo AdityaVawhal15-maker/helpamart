@@ -3,7 +3,9 @@ Allow: /
 Disallow: /admin
 Disallow: /mentor-dashboard
 Disallow: /dashboard
-Disallow: /api
+Disallow: /api/
+Allow: /api/careers$
+Allow: /api/careers?slug=
 Disallow: /login
 Disallow: /signup
 Disallow: /recover

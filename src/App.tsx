@@ -1,3 +1,4 @@
+import { setPageSeo } from '@/lib/seo'
 import { pageMetadata } from '@/lib/publicPages'
 import { clearGoogleDestination, googleDestination } from '@/lib/supabase'
 import AccountSecurity, { Protected } from '@/pages/AccountSecurity'
@@ -92,23 +93,8 @@ function ScrollRestoration() {
 export default function App() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const {url, title} = pageMetadata(pathname)
-    document.title = title
-    for (const property of ['og:title','twitter:title']) {
-      document.querySelector('meta[property="'+property+'"],meta[name="'+property+'"]')?.setAttribute('content', title)
-    }
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]') ?? document.createElement('link')
-    const social = document.querySelector<HTMLMetaElement>('meta[property="og:url"]') ?? document.createElement('meta')
-    if (url) {
-      canonical.rel = 'canonical'
-      canonical.href = url
-      social.setAttribute('property','og:url')
-      social.content = url
-      document.head.append(canonical,social)
-    } else {
-      canonical.remove()
-      social.remove()
-    }
+    const { url, ...metadata } = pageMetadata(pathname)
+    setPageSeo({ ...metadata, canonicalUrl: url })
   }, [pathname])
   const isBare = BARE_PAGES.some(p => pathname.startsWith(p))
   const isHeroPage = HERO_PAGES.includes(pathname)
