@@ -67,6 +67,16 @@ export function isSafeEmailAddress(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)
 }
 
+// Safe diagnostic mask: never print a full private recipient in logs.
+export function maskRecipient(address: string): string {
+  const clean = String(address ?? '').trim()
+  const at = clean.lastIndexOf('@')
+  if (at <= 0) return clean ? '***' : ''
+  const local = clean.slice(0, at)
+  const domain = clean.slice(at + 1)
+  return `${local.slice(0, 1)}${'*'.repeat(Math.max(local.length - 1, 1))}@${domain}`
+}
+
 function getTransporter() {
   const host = process.env.SMTP_HOST?.trim()
   const user = process.env.SMTP_USER?.trim()
@@ -287,8 +297,7 @@ export function buildApplicantConfirmationEmail(data: {
 
 export function buildContactEnquiryEmail(data: ContactEnquiryEmailData) {
   const safeTopic = sanitizeHeaderValue(data.topic, 80)
-  const safeName = sanitizeHeaderValue(data.name, 90)
-  const subject = `Helpamart Enquiry | ${safeTopic} | ${safeName}`
+  const subject = `New Helpamart Enquiry | ${sanitizeHeaderValue(data.referenceId, 64)}`
 
   const html = `<!doctype html>
 <html lang="en">
@@ -496,33 +505,89 @@ export async function dispatchContactEnquiryEmail(opts: {
   const transporter = getTransporter()
   const privateInbox = resolvePrivateInbox('contact', env)
   const from = resolveFromAddress('Helpamart Enquiries', env)
+  const ref = opts.data.referenceId
 
-  // 1. Internal delivery to the private notification inbox (never exposed publicly).
-  let sent = false
+  // Never fail silently: record exactly why the internal notification could not be attempted.
+  if (!transporter) {
+    console.error(`[contact:${ref}] SMTP transport unavailable — check SMTP_HOST/SMTP_USER/SMTP_PASS`)
+  } else if (!privateInbox) {
+    console.error(
+      `[contact:${ref}] No valid internal notification inbox — set CONTACT_NOTIFICATION_EMAIL (or CAREERS_NOTIFICATION_EMAIL) to the owner inbox`,
+    )
+  }
+
+  // 1. Internal owner notification FIRST. Transport acceptance alone is not proof of
+  //    delivery, so we also inspect accepted/rejected envelopes before reporting success.
+  let internalState: 'sent' | 'queued' | 'failed' = 'failed'
   if (transporter && privateInbox) {
-    try {
-      const msg = buildContactEnquiryEmail(opts.data)
-      await transporter.sendMail({
-        from,
-        to: privateInbox,
-        replyTo: isSafeEmailAddress(opts.data.email) ? sanitizeHeaderValue(opts.data.email, 160) : undefined,
-        subject: msg.subject,
-        html: msg.html,
-        text: msg.text,
-      })
-      sent = true
-    } catch {
-      sent = false
+    const msg = buildContactEnquiryEmail(opts.data)
+    const message = {
+      from,
+      to: privateInbox,
+      replyTo: isSafeEmailAddress(opts.data.email) ? sanitizeHeaderValue(opts.data.email, 160) : undefined,
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text,
+    }
+    for (let attempt = 1; attempt <= 2 && internalState !== 'sent'; attempt++) {
+      try {
+        const info = await transporter.sendMail(message)
+        const accepted = (info.accepted ?? []).map(String)
+        const rejected = (info.rejected ?? []).map(String)
+        const response = String(info.response ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+        console.info(
+          `[contact:${ref}] owner attempt=${attempt} to=${maskRecipient(privateInbox)} accepted=[${accepted
+            .map(maskRecipient)
+            .join(',')}] rejected=[${rejected.map(maskRecipient).join(',')}] response="${response}"`,
+        )
+        if (accepted.length > 0 && rejected.length === 0) {
+          internalState = 'sent'
+        } else {
+          console.error(
+            `[contact:${ref}] owner recipient not accepted (accepted=${accepted.length} rejected=${rejected.length})`,
+          )
+        }
+      } catch (error) {
+        const err = error as { code?: string; message?: string }
+        console.error(
+          `[contact:${ref}] owner attempt=${attempt} failed code=${err?.code || 'n/a'} message=${String(err?.message || '')
+            .replace(/\s+/g, ' ')
+            .slice(0, 160)}`,
+        )
+      }
+      if (internalState !== 'sent' && attempt < 2) await new Promise(resolve => setTimeout(resolve, 400))
     }
   }
 
-  // 2. Visitor acknowledgement, sent only once the enquiry is safely delivered.
-  //    Uses the public Helpamart sender/reply identity, never the private inbox.
+  // 2. Durably persist the enquiry for retry if the transport did not accept it.
+  if (internalState !== 'sent' && opts.db) {
+    try {
+      await opts.db.from('hm_career_email_queue').insert({
+        kind: 'contact_enquiry',
+        reference_id: ref,
+        payload: { referenceId: ref, topic: opts.data.topic, name: opts.data.name },
+        status: 'queued',
+        attempts: 1,
+        last_error: privateInbox ? 'smtp_not_accepted' : 'inbox_not_configured',
+        next_retry_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      })
+      internalState = 'queued'
+    } catch (error) {
+      console.error(
+        `[contact:${ref}] could not persist enquiry to retry queue: ${String((error as Error)?.message || '')
+          .replace(/\s+/g, ' ')
+          .slice(0, 160)}`,
+      )
+    }
+  }
+
+  // 3. Visitor acknowledgement — only after the owner notification was accepted by the
+  //    transport or safely persisted. Public sender/reply identity, never the private inbox.
   let acknowledged = false
-  if (sent && transporter && isSafeEmailAddress(opts.data.email)) {
+  if (internalState !== 'failed' && transporter && isSafeEmailAddress(opts.data.email)) {
     try {
       const ack = buildContactAcknowledgementEmail(opts.data)
-      await transporter.sendMail({
+      const info = await transporter.sendMail({
         from,
         to: sanitizeHeaderValue(opts.data.email, 160),
         replyTo: 'hello@helpamart.com',
@@ -530,35 +595,16 @@ export async function dispatchContactEnquiryEmail(opts: {
         html: ack.html,
         text: ack.text,
       })
-      acknowledged = true
-    } catch {
-      // Non-fatal: the enquiry reached the team even if the courtesy copy failed.
-      acknowledged = false
+      acknowledged = (info.rejected ?? []).length === 0
+      console.info(`[contact:${ref}] acknowledgement to=${maskRecipient(opts.data.email)} acknowledged=${acknowledged}`)
+    } catch (error) {
+      console.error(
+        `[contact:${ref}] acknowledgement failed: ${String((error as Error)?.message || '')
+          .replace(/\s+/g, ' ')
+          .slice(0, 160)}`,
+      )
     }
   }
 
-  if (sent) return { sent: true, queued: false, acknowledged }
-
-  // 3. Preserve the enquiry for recovery if SMTP delivery was not possible.
-  if (opts.db) {
-    try {
-      await opts.db.from('hm_career_email_queue').insert({
-        kind: 'contact_enquiry',
-        reference_id: opts.data.referenceId,
-        payload: {
-          referenceId: opts.data.referenceId,
-          topic: opts.data.topic,
-          name: opts.data.name,
-        },
-        status: 'queued',
-        attempts: 1,
-        last_error: privateInbox ? 'smtp_unavailable' : 'inbox_not_configured',
-      })
-      return { sent: false, queued: true, acknowledged }
-    } catch {
-      return { sent: false, queued: false, acknowledged }
-    }
-  }
-
-  return { sent: false, queued: false, acknowledged }
+  return { sent: internalState === 'sent', queued: internalState === 'queued', acknowledged }
 }
