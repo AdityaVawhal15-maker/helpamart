@@ -64,7 +64,7 @@ async function adminCareersRequest(path: string, body?: object) {
 
 export default function AdminCareers() {
   const { user, loading } = useAuth()
-  const [tab, setTab] = useState<'jobs' | 'applications'>('jobs')
+  const [tab, setTab] = useState<'jobs' | 'applications' | 'pipeline'>('jobs')
   const [jobs, setJobs] = useState<AdminJob[]>([])
   const [apps, setApps] = useState<AdminApp[]>([])
   const [search, setSearch] = useState('')
@@ -101,6 +101,9 @@ export default function AdminCareers() {
   }, [loading, user?.id, tab, roleFilter, sinceDate])
 
   async function updateJobStatus(id: string, status: 'draft' | 'published' | 'closed') {
+    if (status === 'published' && !window.confirm('Publish this internship role live on /careers/jobs? Confirm work mode, location, duration, and disclosures are verified.')) {
+      return
+    }
     setBusy(true)
     try {
       await adminCareersRequest('', { action: 'job.status', id, status })
@@ -113,6 +116,9 @@ export default function AdminCareers() {
   }
 
   async function updateAppStatus(id: string, status: string) {
+    if (['selected', 'rejected', 'withdrawn'].includes(status) && !window.confirm(`Change this candidate's status to "${status.replaceAll('_', ' ')}"?`)) {
+      return
+    }
     setBusy(true)
     try {
       await adminCareersRequest('', {
@@ -127,6 +133,27 @@ export default function AdminCareers() {
       setMessage((e as Error).message)
       setBusy(false)
     }
+  }
+
+  function exportApplicationsCsv() {
+    if (!apps.length) return
+    const csvCell = (val: unknown) => `"${String(val ?? '').replaceAll('"', '""')}"`
+    const headers = ['Reference', 'Name', 'Email', 'City', 'Role', 'Department', 'Status', 'Education', 'Availability', 'Submitted']
+    const lines = [
+      headers.map(csvCell).join(','),
+      ...apps.map(a =>
+        [a.application_ref, a.full_name, a.email, a.city, a.job_title, a.department_name, a.status, a.education_status, a.availability, a.created_at]
+          .map(csvCell)
+          .join(','),
+      ),
+    ]
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `helpamart-applications-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   async function saveNote(id: string) {
@@ -170,7 +197,7 @@ export default function AdminCareers() {
             Protected by administrator role and verified MFA. All selection decisions remain human-controlled.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setTab('jobs')}
@@ -185,7 +212,29 @@ export default function AdminCareers() {
           >
             Applications
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('pipeline')}
+            className={tab === 'pipeline' ? 'btn-ink' : 'btn-outline'}
+          >
+            Hiring Pipeline
+          </button>
         </div>
+      </div>
+
+      {/* Real-time Recruitment KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
+        {[
+          { label: 'Published Roles', value: jobs.filter(j => j.status === 'published').length },
+          { label: 'Draft Roles', value: jobs.filter(j => j.status === 'draft').length },
+          { label: 'Loaded Applications', value: apps.length },
+          { label: 'Shortlisted / Selected', value: apps.filter(a => ['shortlisted', 'interview_scheduled', 'selected'].includes(a.status)).length },
+        ].map(kpi => (
+          <div key={kpi.label} className="rounded-2xl bg-white border border-warm-grey p-4">
+            <p className="text-xs text-secondary">{kpi.label}</p>
+            <p className="text-2xl font-semibold text-ink mt-1 tabular-nums">{kpi.value}</p>
+          </div>
+        ))}
       </div>
 
       {message && (
@@ -232,9 +281,52 @@ export default function AdminCareers() {
             </div>
           ))}
         </div>
+      ) : tab === 'pipeline' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {APP_STATUSES.map(stage => {
+            const stageApps = apps.filter(a => a.status === stage)
+            return (
+              <section key={stage} className="rounded-2xl bg-white border border-warm-grey p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-warm-grey pb-2">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
+                    {stage.replaceAll('_', ' ')}
+                  </h2>
+                  <span className="rounded-full bg-ivory px-2.5 py-0.5 text-xs font-semibold text-ink tabular-nums">
+                    {stageApps.length}
+                  </span>
+                </div>
+                {stageApps.length === 0 ? (
+                  <p className="text-xs text-secondary py-3">No candidates in this stage.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {stageApps.map(app => (
+                      <div key={app.id} className="rounded-xl border border-warm-grey bg-ivory p-3 space-y-2">
+                        <div>
+                          <p className="text-sm font-semibold text-ink">{app.full_name}</p>
+                          <p className="text-xs text-secondary">{app.job_title}</p>
+                        </div>
+                        <select
+                          aria-label={`Move ${app.full_name}`}
+                          value={app.status}
+                          disabled={busy}
+                          onChange={e => updateAppStatus(app.id, e.target.value)}
+                          className="field-input !py-1.5 text-xs"
+                        >
+                          {APP_STATUSES.map(st => (
+                            <option key={st} value={st}>{st.replaceAll('_', ' ')}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
             <input
               type="search"
               placeholder="Search name, email, ref…"
@@ -251,6 +343,9 @@ export default function AdminCareers() {
             <input type="date" value={sinceDate} onChange={e => setSinceDate(e.target.value)} className="field-input" aria-label="Submitted since" />
             <button type="button" onClick={loadData} disabled={busy} className="btn-ink">
               Apply filters
+            </button>
+            <button type="button" onClick={exportApplicationsCsv} disabled={!apps.length} className="btn-outline">
+              Export CSV
             </button>
           </div>
 

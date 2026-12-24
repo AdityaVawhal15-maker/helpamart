@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Search } from 'lucide-react'
 import {
   CAREER_DEPARTMENTS,
@@ -13,13 +13,22 @@ import '@/components/careers/careers.css'
 const WORK_MODES = ['All Modes', 'Remote', 'Hybrid', 'On-site'] as const
 
 export default function CareersJobs() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [departments, setDepartments] = useState<CareerDepartment[]>(CAREER_DEPARTMENTS)
   const [jobs, setJobs] = useState<CareerJob[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedTeam, setSelectedTeam] = useState<string>('all')
-  const [selectedMode, setSelectedMode] = useState<string>('All Modes')
-  const [query, setQuery] = useState<string>('')
+  const [selectedTeam, setSelectedTeam] = useState<string>(() => searchParams.get('team') || 'all')
+  const [selectedMode, setSelectedMode] = useState<string>(() => searchParams.get('mode') || 'All Modes')
+  const [query, setQuery] = useState<string>(() => searchParams.get('q') || '')
   const [source, setSource] = useState<'live' | 'unavailable'>('live')
+
+  useEffect(() => {
+    const next = new URLSearchParams()
+    if (selectedTeam !== 'all') next.set('team', selectedTeam)
+    if (selectedMode !== 'All Modes') next.set('mode', selectedMode)
+    if (query.trim()) next.set('q', query.trim())
+    setSearchParams(next, { replace: true })
+  }, [selectedTeam, selectedMode, query, setSearchParams])
 
   useEffect(() => {
     let active = true

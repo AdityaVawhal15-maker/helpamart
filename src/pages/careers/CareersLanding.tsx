@@ -41,24 +41,24 @@ export default function CareersLanding() {
               CAREERS AT HELPAMART
             </p>
             <h1 className="font-display text-[clamp(2.5rem,1.4rem+3.4vw,4.75rem)] font-medium leading-[1.03] tracking-[-0.035em] text-ink text-balance">
-              Build the future of mentorship.
+              Your ambition. Real-world impact.
             </h1>
             <p className="mt-7 max-w-[54ch] text-[clamp(1.0625rem,1rem+0.25vw,1.25rem)] leading-[1.6] text-secondary">
-              We believe the right guidance can change the direction of someone&apos;s life.
-              Join us in making meaningful mentorship more accessible, personal and impactful.
+              Join a team building a future where meaningful guidance, opportunity and mentorship
+              are accessible to everyone.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-6">
               <Link to="/careers/jobs" className="btn-ink">
                 <span>Explore Open Roles</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-              <Link
-                to="/about"
+              <a
+                href="#life-at-helpamart"
                 className="inline-flex items-center gap-1.5 text-[0.9375rem] font-medium text-ink underline underline-offset-4 decoration-ink/30 hover:decoration-ink transition-colors"
               >
-                <span>Discover Our Mission</span>
+                <span>Discover Life at Helpamart</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              </a>
             </div>
           </div>
 
@@ -97,14 +97,17 @@ export default function CareersLanding() {
       </section>
 
       {/* Meaningful work. Real impact. */}
-      <section className="mx-auto max-w-[78rem] px-5 sm:px-8 lg:px-10 py-16 sm:py-24 border-b border-ink/12">
+      <section id="life-at-helpamart" className="mx-auto max-w-[78rem] px-5 sm:px-8 lg:px-10 py-16 sm:py-24 border-b border-ink/12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
           <div className="lg:col-span-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-3">
+              Life at Helpamart
+            </p>
             <h2 className="font-display text-[clamp(1.85rem,1.25rem+1.6vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.025em] text-ink">
               Meaningful work. Real impact.
             </h2>
           </div>
-          <div className="lg:col-span-7 space-y-5 text-[1.0625rem] leading-[1.7] text-secondary max-w-[60ch]">
+          <div className="lg:col-span-7 space-y-6 text-[1.0625rem] leading-[1.7] text-secondary max-w-[60ch]">
             <p>
               At Helpamart, we are building a platform where students can discover the right
               mentors, professionals can share their experience, and meaningful conversations can
@@ -114,7 +117,40 @@ export default function CareersLanding() {
               We welcome curious, responsible and ambitious people who want to learn, contribute
               and grow alongside an early-stage startup.
             </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+              {['Ownership', 'Curiosity', 'Empathy', 'Collaboration'].map(value => (
+                <div key={value} className="rounded-xl border border-ink/10 bg-white/70 px-3.5 py-3 text-center text-sm font-medium text-ink">
+                  {value}
+                </div>
+              ))}
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* How We Hire */}
+      <section className="mx-auto max-w-[78rem] px-5 sm:px-8 lg:px-10 py-14 sm:py-20 border-b border-ink/12">
+        <div className="max-w-xl mb-10">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-3">
+            How We Hire
+          </p>
+          <h2 className="font-display text-[clamp(1.75rem,1.2rem+1.4vw,2.4rem)] font-medium leading-[1.1] tracking-[-0.025em] text-ink">
+            Clear, respectful, human review.
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { step: '01', title: 'Apply directly', detail: 'Complete the role-specific 5-step application and attach a PDF resume—no account required.' },
+            { step: '02', title: 'Human review', detail: 'Our team reviews your answers, project context, and motivation—no opaque AI rejections.' },
+            { step: '03', title: 'Short conversation', detail: 'If shortlisted, we discuss your goals, collaboration style, and expectations openly.' },
+            { step: '04', title: 'Clear confirmation', detail: 'Scope, duration, work mode, and terms are shared clearly before anyone starts.' },
+          ].map(item => (
+            <div key={item.step} className="rounded-2xl border border-ink/10 bg-white p-5 space-y-2">
+              <p className="font-mono text-xs font-semibold text-secondary">{item.step}</p>
+              <h3 className="text-base font-semibold text-ink">{item.title}</h3>
+              <p className="text-sm text-secondary leading-relaxed">{item.detail}</p>
+            </div>
+          ))}
         </div>
       </section>
 
