@@ -14,7 +14,7 @@ import { ease } from '@/lib/motion'
 import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
 import { HeroExperience } from '@/components/home/hero/HeroExperience'
 import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
-import { GuidanceJourney } from '@/components/home/guidance/GuidanceJourney'
+import { MentorEffectSection } from '@/components/home/mentor-effect/MentorEffectSection'
 import { KnowledgeInMotion } from '@/components/home/KnowledgeInMotion'
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
@@ -369,9 +369,9 @@ export default function Home() {
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          2. STORYTELLING — IT STARTS WITH A QUESTION
+          2. THE MENTOR EFFECT — INTERACTIVE WORKSPACE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <GuidanceJourney />
+      <MentorEffectSection />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           3. FIND A MENTOR — DISCOVERY PREVIEW
