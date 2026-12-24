@@ -4,6 +4,7 @@ import {serverDb} from './_auth.js'
 import {processJobs} from './_operations.js'
 import {processEmailQueue} from './_emailService.js'
 import {handleContactEnquiry, handlePublicCareers} from './_careers.js'
+import {handlePublicCourses} from './_courses.js'
 import {handleResendWebhook} from './_resendWebhook.js'
 import {resolveEmailProvider} from './_emailService.js'
 
@@ -11,6 +12,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
   const route=typeof req.query?.route==='string'?req.query.route:''
   if(route==='careers') return await handlePublicCareers(req,res)
   if(route==='contact') return await handleContactEnquiry(req,res)
+  if(route==='courses') return await handlePublicCourses(req,res)
   if(route==='resend-webhook') return await handleResendWebhook(req,res)
   res.setHeader('Cache-Control','no-store')
   const requestId=crypto.randomUUID()

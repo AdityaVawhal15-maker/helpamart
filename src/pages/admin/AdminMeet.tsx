@@ -9,6 +9,7 @@ type StatusResponse = {
   lastMeeting?:string
   configured: boolean
   scopeVerified?: boolean
+  calendarScopeVerified?: boolean
   reason?: string
   detail?: string
   source?: string
@@ -101,7 +102,10 @@ export default function AdminMeet() {
                     Google Meet Connected
                   </h3>
                   <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
-                    Google accepted the offline grant. {status?.scopeVerified ? 'Meet permission verified.' : 'Check Meet permission before booking.'}
+                    Google accepted the offline grant. {status?.scopeVerified ? 'Meet permission verified.' : 'Check Meet permission before booking.'}{' '}
+                    {status?.calendarScopeVerified
+                      ? 'Calendar invite permission verified.'
+                      : 'Reconnect once to enable Google Calendar attendee invitations (calendar.events).'}
                   </p>
                 </div>
               </div>
@@ -113,9 +117,9 @@ export default function AdminMeet() {
                 <span>Connection details</span>
               </div>
               <ul className="list-disc list-inside space-y-1 text-grey pl-1">
-                <li>Direct REST API: <code className="text-navy font-mono">POST https://meet.googleapis.com/v2/spaces</code></li>
-                <li>Scope: <code className="text-navy font-mono">meetings.space.created</code></li>
-                <li>No Google Calendar dependencies or mentor calendar connections</li>
+                <li>Direct Meet API: <code className="text-navy font-mono">meetings.space.created</code></li>
+                <li>Calendar invites: <code className="text-navy font-mono">calendar.events</code> ({status?.calendarScopeVerified ? 'verified' : 'reconnect required'})</li>
+                <li>Callback URL: <code className="text-navy font-mono">https://helpamart.com/api/admin-meet-callback</code></li>
                 <li>Refresh token stored securely server-side</li>
               </ul>
             </div>

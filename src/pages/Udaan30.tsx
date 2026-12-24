@@ -2,20 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  AlertCircle,
   ArrowRight,
-  Calendar,
   Check,
   CheckCircle2,
   Compass,
-  Loader2,
-  Target,
-  Video,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 import { ease } from '@/lib/motion'
+import UdaanJourneyExperience from '@/components/udaan/UdaanJourneyExperience'
 
 declare global {
   interface Window {
@@ -30,6 +26,7 @@ export type JourneyType =
   | 'Business & Founders'
   | 'Creative Craft & Design'
   | 'Personal Goal Roadmap'
+  | 'Other — Create Your Own Direction'
 
 interface JourneyTrack {
   id: JourneyType
@@ -119,6 +116,19 @@ const JOURNEY_TRACKS: JourneyTrack[] = [
       { days: 'Days 25–30', label: 'Stronger Trajectory', detail: 'Review your 30-day progress and set your next horizon.' },
     ],
   },
+  {
+    id: 'Other — Create Your Own Direction',
+    title: 'Other — Create Your Own Direction',
+    subtitle: 'Your ambition, your terms',
+    tagline: 'Your ambition doesn’t have to fit into a category. Tell us what you want to achieve, and help us understand your unique direction.',
+    whoItsFor: 'Learners with interdisciplinary, creative, academic, professional, or personal goals.',
+    phases: [
+      { days: 'Days 01–07', label: 'Clarify Your Direction', detail: 'Articulate your custom goal, starting context, and key priorities.' },
+      { days: 'Days 08–16', label: 'Focused Action', detail: 'Work toward the specific milestone you defined with steady momentum.' },
+      { days: 'Days 17–24', label: 'Mid-Point Review', detail: 'Assess progress honestly and adjust based on real-world feedback.' },
+      { days: 'Days 25–30', label: 'Reflect & Continue', detail: 'Summarize outcomes and plan your next steps beyond Day 30.' },
+    ],
+  },
 ]
 
 const BENEFITS = [
@@ -154,7 +164,7 @@ const UDAAN_FAQS: FaqItem[] = [
   {
     question: 'What is the enrollment fee?',
     answer:
-      'Udaan 30 currently carries a one-time enrollment fee of ₹149 for the 30-day program, with no automatic renewal or recurring subscription charges.',
+      'Udaan 30 currently carries a one-time enrollment fee of ₹399 for the 30-day program, with no automatic renewal or recurring subscription charges.',
   },
   {
     question: 'Does Udaan 30 guarantee specific exam ranks, jobs, or outcomes?',
@@ -188,27 +198,12 @@ export default function Udaan30() {
   const { user } = useAuth()
 
   const [selectedJourney, setSelectedJourney] = useState<JourneyType>('Career & Growth')
-  const [customGoal, setCustomGoal] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
-  const [experienceLevel, setExperienceLevel] = useState('Beginner')
-  const [communicationPreference, setCommunicationPreference] = useState('Google Meet')
-  const [availabilityPreference, setAvailabilityPreference] = useState('Weekday Evenings')
-
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [prototypeConfirm, setPrototypeConfirm] = useState(false)
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null)
 
   const formRef = useRef<HTMLDivElement>(null)
   const journeyRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (user) {
-      if (user.name && !fullName) setFullName(user.name)
-      if (user.email && !email) setEmail(user.email)
-    }
-  }, [user, fullName, email])
 
   useEffect(() => {
     const jParam = searchParams.get('journey')
@@ -230,69 +225,51 @@ export default function Udaan30() {
   }
 
   const paymentsUnavailable = !import.meta.env.HELPAMART_SANDBOX
-  async function handleEnrollment(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleJourneySubmit(payload: {
+    journey: JourneyType
+    customGoal: string
+    experienceLevel: string
+    communicationPreference: string
+    availabilityPreference: string
+    fullName: string
+    email: string
+    phone: string
+  }) {
     if (paymentsUnavailable) return
     setErrorMsg(null)
-    setPrototypeConfirm(false)
-
-    if (!fullName.trim() || fullName.trim().length < 2) {
-      setErrorMsg('Please enter your full name.')
-      return
-    }
-    if (!email.trim() || !email.includes('@')) {
-      setErrorMsg('Please enter a valid email address.')
-      return
-    }
-    if (selectedJourney === 'Personal Goal Roadmap' && !customGoal.trim()) {
-      setErrorMsg('Please describe your 30-day goal.')
-      return
-    }
-
+    setSubmittedRef(null)
     setIsSubmitting(true)
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData?.session?.access_token
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-      if (token) headers['Authorization'] = `Bearer ${token}`
+      if (token) headers['Authorization'] = 'Bearer ' + token
 
       const res = await fetch('/api/udaan', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           action: 'init-order',
-          fullName: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim(),
-          journey: selectedJourney,
-          customGoal: selectedJourney === 'Personal Goal Roadmap' ? customGoal.trim() : undefined,
-          experienceLevel,
-          communicationPreference,
-          availabilityPreference,
+          ...payload,
         }),
       })
-
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error(
-          data.error ||
-            'Enrollment payment endpoint is unavailable in local preview mode.',
-        )
+        throw new Error(data.error || 'Enrollment payment endpoint is unavailable.')
       }
-
       if (data.cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
       const sdkLoaded = await loadCashfreeSdk()
       if (!sdkLoaded || !data.payment_session_id) {
         throw new Error('Could not initialize Cashfree checkout session.')
       }
-
+      setSubmittedRef(data.order_id || null)
       const cashfree = window.Cashfree({ mode: 'sandbox' })
       await cashfree.checkout({
         paymentSessionId: data.payment_session_id,
         redirectTarget: '_self',
       })
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to live checkout right now.')
+      setErrorMsg(err?.message || 'Unable to connect to checkout right now.')
       setIsSubmitting(false)
     }
   }
@@ -333,7 +310,7 @@ export default function Udaan30() {
                   onClick={() => scrollToEnroll()}
                   className="btn-ink"
                 >
-                  Begin enrollment · ₹149
+                  Begin enrollment · ₹399
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
@@ -346,7 +323,7 @@ export default function Udaan30() {
               </div>
 
               <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-ink/75">
-                <span>One-time ₹149 enrollment</span>
+                <span>One-time ₹399 enrollment</span>
                 <span>·</span>
                 <span>No auto-renewal</span>
                 <span>·</span>
@@ -534,247 +511,32 @@ export default function Udaan30() {
       </section>
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          ENROLLMENT JOURNEY FORM
+          SIGNATURE 5-CHAPTER ENROLLMENT EXPERIENCE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section ref={formRef} id="enroll" className="bg-ivory py-20 lg:py-24 border-b border-warm-grey">
-        <div className="mx-auto max-w-3xl px-4 sm:px-6">
-          <div className="text-center mb-10">
-            <span className="inline-flex items-center gap-2 rounded-full bg-lime border border-ink/15 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-ink mb-4">
-              <Target className="h-3.5 w-3.5" aria-hidden="true" /> Enrollment Journey
-            </span>
-            <h2 className="text-editorial-lg font-display text-ink">Enroll in Udaan 30</h2>
-            <p className="mt-3 text-base text-secondary">
-              Choose your focus direction and share your preferences to initiate your 30-day mentorship track.
-            </p>
-          </div>
-
-          {prototypeConfirm ? (
-            <div className="rounded-3xl border border-ink/15 bg-white p-8 sm:p-10 text-center shadow-soft space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-lime flex items-center justify-center mx-auto border border-ink/15">
-                <CheckCircle2 className="h-7 w-7 text-ink" aria-hidden="true" />
+      <section ref={formRef} id="enroll" className="bg-ivory py-16 lg:py-24 border-b border-warm-grey">
+        <div className="mx-auto max-w-[82rem] px-4 sm:px-6 lg:px-10">
+          {submittedRef ? (
+            <div className="max-w-xl mx-auto rounded-3xl border border-[#E8DFD0] bg-[#F7F5EF] p-10 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#C9ED91] flex items-center justify-center mx-auto border border-[#171715]/15">
+                <CheckCircle2 className="h-7 w-7 text-[#171715]" aria-hidden="true" />
               </div>
-              <span className="inline-block rounded-full bg-lavender px-3 py-1 text-xs font-semibold text-ink">
-                Enrollment Journey Prototype Preview
-              </span>
-              <h3 className="text-card-title font-display text-ink">
-                {selectedJourney} preferences captured
-              </h3>
-              <p className="text-sm text-secondary max-w-md mx-auto leading-relaxed">
-                This demonstrates the Udaan 30 enrollment submission experience. No payment was
-                charged because the live gateway could not be reached in this preview environment.
+              <h2 className="font-display text-3xl font-semibold text-[#171715]">
+                Every great journey begins somewhere.
+              </h2>
+              <p className="text-sm text-[#171715]/70">
+                Yours begins here. Enrollment reference: <span className="font-mono font-semibold text-[#171715]">{submittedRef}</span>
               </p>
-              <button
-                type="button"
-                onClick={() => setPrototypeConfirm(false)}
-                className="btn-outline"
-              >
-                Edit enrollment details
-              </button>
             </div>
           ) : (
-            <form
-              onSubmit={handleEnrollment}
-              className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-10 shadow-[0_20px_60px_rgba(21,21,21,0.06)] space-y-6"
-            >
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="rounded-2xl border border-coral-deep/30 bg-coral/15 p-4 text-sm text-ink flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <AlertCircle className="h-5 w-5 text-coral-deep shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{errorMsg}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPrototypeConfirm(true)}
-                    className="text-xs font-bold underline shrink-0 cursor-pointer"
-                  >
-                    Preview prototype confirmation →
-                  </button>
-                </div>
-              )}
-
-              <div>
-                <p className="field-label">1. Choose your 30-day direction *</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {JOURNEY_TRACKS.map(j => {
-                    const active = selectedJourney === j.id
-                    return (
-                      <button
-                        key={j.id}
-                        type="button"
-                        onClick={() => setSelectedJourney(j.id)}
-                        aria-pressed={active}
-                        className={`rounded-2xl border p-3.5 text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-ink text-white border-ink'
-                            : 'bg-ivory border-warm-grey text-ink hover:border-ink/40'
-                        }`}
-                      >
-                        <p className="text-sm font-semibold">{j.title}</p>
-                        <p className={`text-xs mt-0.5 ${active ? 'text-white/70' : 'text-secondary'}`}>
-                          {j.subtitle}
-                        </p>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {selectedJourney === 'Personal Goal Roadmap' && (
-                <div>
-                  <label htmlFor="udaan-custom-goal" className="field-label">
-                    Describe your 30-day goal *
-                  </label>
-                  <textarea
-                    id="udaan-custom-goal"
-                    rows={3}
-                    required
-                    value={customGoal}
-                    onChange={e => setCustomGoal(e.target.value)}
-                    placeholder="What specific goal or decision would you like to focus on over the next 30 days?"
-                    className="field-input field-textarea"
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label htmlFor="udaan-fullname" className="field-label">
-                    Full name *
-                  </label>
-                  <input
-                    id="udaan-fullname"
-                    type="text"
-                    required
-                    autoComplete="name"
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                    placeholder="Your full name"
-                    className="field-input"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="udaan-email" className="field-label">
-                    Email address *
-                  </label>
-                  <input
-                    id="udaan-email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="field-input"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label htmlFor="udaan-phone" className="field-label">
-                    Phone / WhatsApp (required for payment)
-                  </label>
-                  <input
-                    id="udaan-phone"
-                    type="tel"
-                    autoComplete="tel"
-                    value={phone}
-                    onChange={e => setPhone(e.target.value)}
-                    placeholder="Optional contact number"
-                    className="field-input"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="udaan-stage" className="field-label">
-                    Current stage
-                  </label>
-                  <select
-                    id="udaan-stage"
-                    value={experienceLevel}
-                    onChange={e => setExperienceLevel(e.target.value)}
-                    className="field-input"
-                  >
-                    <option value="Beginner">Starting out / Exploring direction</option>
-                    <option value="Intermediate">Building momentum / Halfway there</option>
-                    <option value="Preparing for Exam">Preparing for an exam or application</option>
-                    <option value="Advanced / Building">Shipping work / Refining craft</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label htmlFor="udaan-comm" className="field-label flex items-center gap-1.5">
-                    <Video className="h-3.5 w-3.5" aria-hidden="true" /> Preferred conversation mode
-                  </label>
-                  <select
-                    id="udaan-comm"
-                    value={communicationPreference}
-                    onChange={e => setCommunicationPreference(e.target.value)}
-                    className="field-input"
-                  >
-                    <option value="Google Meet">Google Meet conversations</option>
-                    <option value="Phone Call">Scheduled phone check-ins</option>
-                    <option value="WhatsApp/Chat">Written &amp; check-in updates</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="udaan-avail" className="field-label flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> Preferred time window
-                  </label>
-                  <select
-                    id="udaan-avail"
-                    value={availabilityPreference}
-                    onChange={e => setAvailabilityPreference(e.target.value)}
-                    className="field-input"
-                  >
-                    <option value="Weekday Evenings">Weekday evenings</option>
-                    <option value="Weekend Mornings">Weekend mornings</option>
-                    <option value="Weekend Evenings">Weekend evenings</option>
-                    <option value="Flexible">Flexible / Mutually scheduled</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-ivory border border-warm-grey p-5 space-y-2.5 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-secondary">Selected track</span>
-                  <span className="font-semibold text-ink">{selectedJourney}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-secondary">Program duration</span>
-                  <span className="font-semibold text-ink">30 days · One-time enrollment</span>
-                </div>
-                <div className="pt-2.5 border-t border-warm-grey flex justify-between items-center">
-                  <span className="font-semibold text-ink">Program fee</span>
-                  <span className="font-display text-2xl font-bold text-ink">₹149</span>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={paymentsUnavailable || isSubmitting}
-                className="btn-ink w-full"
-              >
-                {paymentsUnavailable ? 'Enrollment payments temporarily unavailable' : isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Connecting to checkout…
-                  </>
-                ) : (
-                  <>
-                    Continue to Udaan 30 enrollment · ₹149
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </>
-                )}
-              </button>
-            </form>
+            <UdaanJourneyExperience
+              initialDirection={selectedJourney}
+              initialName={user?.name || ''}
+              initialEmail={user?.email || ''}
+              paymentsUnavailable={paymentsUnavailable}
+              isSubmitting={isSubmitting}
+              submitError={errorMsg}
+              onSubmitEnrollment={handleJourneySubmit}
+            />
           )}
         </div>
       </section>

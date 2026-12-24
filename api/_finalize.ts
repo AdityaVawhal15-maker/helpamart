@@ -1,7 +1,15 @@
 import { successfulPayment } from './_cashfree.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolveFromAddress, sendEmailSafe } from './_emailService.js'
-import { GoogleMeetError, createGoogleMeetRoomWithRecovery, isValidMeetUrl, resolveCentralMeetCredentials } from './_googleMeet.js'
+import {
+  GoogleMeetError,
+  MEET_CALENDAR_SCOPE,
+  createGoogleMeetRoomWithRecovery,
+  getGoogleAccessToken,
+  isValidMeetUrl,
+  resolveCentralMeetCredentials,
+} from './_googleMeet.js'
+import { upsertBookingCalendarEvent } from './_googleCalendar.js'
 
 function escapeText(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -213,21 +221,34 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
 }
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
-export async function finalize(db: SupabaseClient, userId: string, bookingId: string, requestId: string) {
-  const { data: booking, error } = await db.from('hm_bookings')
-    .select('id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency')
-    .eq('id', bookingId).eq('mentee_id', userId).maybeSingle()
+export async function finalize(
+  db: SupabaseClient,
+  userId: string | null,
+  bookingId: string,
+  requestId: string,
+  opts: { allowAdminRetry?: boolean } = {},
+) {
+  let bookingQuery = db.from('hm_bookings')
+    .select('id,mentee_id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,calendar_event_id,calendar_status,notes,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency')
+    .eq('id', bookingId)
+  if (!opts.allowAdminRetry) {
+    if (!userId) throw Error('Unavailable')
+    bookingQuery = bookingQuery.eq('mentee_id', userId)
+  }
+  const { data: booking, error } = await bookingQuery.maybeSingle()
   if (error) throw error
   if (!booking || !['confirmed','pending','paid_pending_meeting'].includes(booking.status)) throw Error('Unavailable')
+  const ownerId = booking.mentee_id
   // Every booking must be paid — no free sessions
   if (booking.payment_status !== 'completed') throw Error('Unverified')
   const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()
   if (mentorError || !mentor) throw Error('Mentor lookup failed')
   const mentorName = mentor?.name || 'Mentor'
-  const result = (meetUrl: string) => ({ booking: {
+  const result = (meetUrl: string, calendarStatus: string | null = booking.calendar_status ?? null) => ({ booking: {
     id: bookingId, mentorName, startAt: booking.start_at, endAt: booking.end_at,
     meetUrl, meetLink: meetUrl, priceCents: booking.price_cents, currency: 'INR',
     status: 'confirmed', sessionLanguage: booking.session_language,
+    calendarStatus,
   } })
   if (isValidMeetUrl(booking.meet_link) && booking.status === 'confirmed') return result(booking.meet_link)
   if (Date.parse(booking.start_at) <= Date.now()) throw Error('Past booking')
@@ -243,16 +264,66 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     .is('meet_link', null).is('meet_claim', null).select('id').maybeSingle()
   if (lockError || !winner) throw Error('Already processing')
   let meetUrl: string
+  let spaceName: string | null = null
+  let calendarEventId: string | null = booking.calendar_event_id ?? null
+  let calendarStatus: string | null = booking.calendar_status ?? null
   let created = false
   try {
     const credentials = await resolveCentralMeetCredentials(db, { requestId })
     if (credentials.ok === false) throw Error(credentials.code)
-    const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
-    created = true
-    meetUrl = room.meetingUri
+    const tokenInfo = await getGoogleAccessToken(credentials.credentials, db, { requestId, forceRefresh: false })
+    const scopes = tokenInfo.grantedScope ? tokenInfo.grantedScope.split(/\s+/) : []
+    const canUseCalendar = scopes.includes(MEET_CALENDAR_SCOPE) && !!booking.mentor_email && !!booking.student_email
+    if (canUseCalendar) {
+      const { data: studentProfile } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
+      const cal = await upsertBookingCalendarEvent(
+        tokenInfo.accessToken,
+        {
+          bookingId,
+          serviceTitle: booking.service_title || '1:1 Mentorship Session',
+          mentorName,
+          mentorEmail: booking.mentor_email!,
+          studentName: studentProfile?.full_name || 'Student',
+          studentEmail: booking.student_email!,
+          startAt: booking.start_at,
+          endAt: booking.end_at,
+          timezone: booking.timezone,
+          notes: booking.notes || null,
+          sessionLanguage: booking.session_language || null,
+        },
+        { requestId },
+      )
+      calendarEventId = cal.eventId
+      if (cal.conferenceStatus !== 'ready' || !cal.meetUrl) {
+        calendarStatus = cal.conferenceStatus === 'pending' ? 'conference_pending' : 'conference_failed'
+        await db.from('hm_bookings').update({
+          calendar_event_id: calendarEventId,
+          calendar_status: calendarStatus,
+          meet_claim: null,
+          meet_claimed_at: null,
+          updated_at: new Date().toISOString(),
+        }).eq('id', bookingId).eq('meet_claim', claim)
+        throw new Error(calendarStatus === 'conference_pending' ? 'MEET_PENDING' : 'MEET_CONFERENCE_FAILED')
+      }
+      created = true
+      meetUrl = cal.meetUrl
+      calendarStatus = 'created'
+    } else {
+      const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
+      created = true
+      meetUrl = room.meetingUri
+      spaceName = room.spaceName || null
+      calendarStatus = 'scope_upgrade_required'
+    }
     const { error: saveError } = await db.from('hm_bookings').update({
-      meet_link: meetUrl, meet_space_name: room.spaceName || null, status: 'confirmed',
-      meet_claim: null, meet_claimed_at: null, updated_at: new Date().toISOString(),
+      meet_link: meetUrl,
+      meet_space_name: spaceName,
+      calendar_event_id: calendarEventId,
+      calendar_status: calendarStatus,
+      status: 'confirmed',
+      meet_claim: null,
+      meet_claimed_at: null,
+      updated_at: new Date().toISOString(),
     }).eq('id', bookingId).eq('meet_claim', claim).eq('status', booking.status)
       .eq('payment_status', booking.payment_status).is('meet_link', null).select('id').single()
     if (saveError) throw saveError
@@ -268,9 +339,9 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     if (releaseError) console.error('[FINALIZE] claim recovery required', { requestId })
     throw failure
   }
-  if(process.env.HELPAMART_OPERATIONS==='enabled') return result(meetUrl)
+  if(process.env.HELPAMART_OPERATIONS==='enabled') return result(meetUrl, calendarStatus)
   try {
-    const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', userId).maybeSingle()
+    const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
     const menteeName = student?.full_name || 'Student'
     const mentorEmail = booking.mentor_email
     const menteeEmail = booking.student_email
@@ -308,5 +379,5 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
   } catch {
     console.error('[FINALIZE] delivery failed', { requestId })
   }
-  return result(meetUrl)
+  return result(meetUrl, calendarStatus)
 }

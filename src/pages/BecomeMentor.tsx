@@ -189,9 +189,7 @@ function Onboarding() {
 
   // Step 3 — Services & Availability
   const [services, setServices] = useState<Service[]>(DEFAULT_SERVICES)
-  const [timezone, setTimezone] = useState(
-    Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata',
-  )
+  const [timezone, setTimezone] = useState('Asia/Kolkata')
   const [availability, setAvailability] = useState<AvailRule[]>(DEFAULT_AVAIL)
 
   // Load saved local draft on mount

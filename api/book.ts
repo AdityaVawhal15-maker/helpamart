@@ -1,7 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize, serverDb } from './_auth.js'
 import { finalize } from './_finalize.js'
-import { GoogleMeetError } from './_googleMeet.js'
+import { GoogleMeetError, MEET_CALENDAR_SCOPE, getGoogleAccessToken, resolveCentralMeetCredentials } from './_googleMeet.js'
+import { updateBookingCalendarEvent } from './_googleCalendar.js'
 import { offer, openSlots } from './_reservation.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -26,7 +27,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const {bookingId,startAt} = req.body
       if (typeof bookingId!=='string' || !/^[a-f0-9-]{36}$/.test(bookingId)) return res.status(400).end()
       const {data:booking,error} = await db.from('hm_bookings')
-        .select('service_id,start_at,end_at,timezone,updated_at,mentor:hm_mentors!inner(slug)')
+        .select('service_id,start_at,end_at,timezone,updated_at,calendar_event_id,mentor:hm_mentors!inner(slug)')
         .eq('id',bookingId).eq('mentee_id',user.id).eq('status','confirmed')
         .gt('start_at',new Date().toISOString()).maybeSingle()
       if(error) throw error
@@ -43,7 +44,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const result=await db.rpc('hm_reschedule',{booking:bookingId,student:user.id,revision:booking.updated_at,
         mentor_revision:option.mentor.updated_at,new_start:slot.start,new_end:slot.end})
       if(result.error || !result.data) return res.status(409).end()
-      return res.json(slot)
+      // Best-effort sync of the original organizer Google Calendar event when Calendar scope is authorized.
+      let calendarSynced = false
+      if (booking.calendar_event_id) {
+        try {
+          const creds = await resolveCentralMeetCredentials(db, { requestId })
+          if (creds.ok) {
+            const tok = await getGoogleAccessToken(creds.credentials, db, { requestId })
+            if (tok.grantedScope?.split(/\s+/).includes(MEET_CALENDAR_SCOPE)) {
+              calendarSynced = await updateBookingCalendarEvent(
+                tok.accessToken,
+                booking.calendar_event_id,
+                { startAt: slot.start, endAt: slot.end, timezone: booking.timezone },
+                { requestId },
+              )
+            }
+          }
+        } catch {
+          console.warn('[BOOK] calendar reschedule sync pending', { requestId })
+        }
+      }
+      return res.json({ ...slot, calendarSynced })
     }
     // Checkout alone can create a paid reservation. Retry only an existing owned booking.
     if(typeof req.body?.bookingId!=='string') return res.status(409).json({error:'Use checkout to reserve a session.'})

@@ -21,6 +21,7 @@ import { useAuth } from '@/context/AuthContext'
 import { recordProfileView } from '@/lib/mentor'
 import { DEMO_MENTORS } from '@/data/demoMentors'
 import { CalendarSkeleton, ProfileSkeleton } from '@/components/ui/LoadingSkeleton'
+import { formatTimezoneLabel } from '@/lib/calendar'
 import type { Mentor, MentorService } from '@/types'
 
 type SlotData = {
@@ -61,7 +62,7 @@ function formatPriceLabel(priceCents: number | null | undefined, currency = 'INR
 
 export default function MentorProfile() {
   const { slug } = useParams<{ slug: string }>()
-  const { user } = useAuth()
+  const { user, mentor: ownMentor } = useAuth()
   const navigate = useNavigate()
 
   const [mentor, setMentor] = useState<(Mentor & { isDemo?: boolean }) | null>(null)
@@ -179,8 +180,7 @@ export default function MentorProfile() {
           skills: parseArr(data.skills),
           services,
           availability: parseArr(data.availability),
-          startingPriceCents:
-            data.starting_price_cents ?? (prices.length > 0 ? Math.min(...prices) : null),
+          startingPriceCents: prices.length > 0 ? Math.min(...prices) : null,
           availabilityPreview: data.availability_preview ?? null,
         }
 
@@ -246,6 +246,7 @@ export default function MentorProfile() {
         service.currency,
       )
   const isVerified = !isDemo && mentor.isVerified === true
+  const isOwnProfile = Boolean(!isDemo && ownMentor?.id && mentor.id === ownMentor.id)
   const hasRealReviews =
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
 
@@ -420,7 +421,7 @@ export default function MentorProfile() {
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           MAIN PROFILE CONTENT + BOOKING RAIL
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-10 py-14 grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-10 py-14 pb-28 lg:pb-14 grid grid-cols-1 lg:grid-cols-12 gap-10">
         {/* Left Details Column */}
         <div className="lg:col-span-7 space-y-12">
           {mentor.about && (
@@ -553,8 +554,15 @@ export default function MentorProfile() {
 
             {slotData?.timezone && (
               <p className="text-xs text-secondary mb-6 flex items-center gap-1.5">
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" /> {slotData.timezone}
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" /> {formatTimezoneLabel(slotData.timezone)}
               </p>
+            )}
+
+            {isOwnProfile && (
+              <div className="mb-5 rounded-2xl border border-lavender-deep/30 bg-lavender/40 p-4 text-xs text-ink leading-relaxed">
+                <strong className="font-semibold">This is your mentor profile.</strong> You cannot book a session with yourself. To edit services or availability, visit your{' '}
+                <Link to="/mentor-dashboard/profile" className="underline font-semibold">Mentor Dashboard</Link>.
+              </div>
             )}
 
             {demoBookingConfirm ? (
@@ -704,15 +712,17 @@ export default function MentorProfile() {
                 <button
                   type="button"
                   onClick={handleBook}
-                  disabled={!selectedSlot || !selectedService}
+                  disabled={isOwnProfile || !selectedSlot || !selectedService}
                   className="btn-ink w-full mt-6 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  {selectedSlot
-                    ? isDemo
-                      ? `Preview Booking · ${formatTime(selectedSlot)}`
-                      : `Continue to Book · ${formatTime(selectedSlot)}`
-                    : 'Select a date & time'}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  {isOwnProfile
+                    ? 'Cannot book your own profile'
+                    : selectedSlot
+                      ? isDemo
+                        ? `Preview Booking · ${formatTime(selectedSlot)}`
+                        : `Continue to Book · ${formatTime(selectedSlot)}`
+                      : 'Select a date & time'}
+                  {!isOwnProfile && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
                 </button>
 
                 {selectedService && (
@@ -728,6 +738,35 @@ export default function MentorProfile() {
           </div>
         </div>
       </section>
+
+      {/* Mobile Bottom Booking Bar */}
+      {selectedService && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-warm-grey bg-white/95 backdrop-blur-md px-4 py-3 lg:hidden shadow-[0_-8px_24px_rgba(21,21,21,0.08)]">
+          <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink truncate">{selectedService.title}</p>
+              <p className="text-[11px] text-secondary">
+                {selectedService.durationMinutes} min
+                {priceFor(selectedService) ? ` · ${priceFor(selectedService)}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isOwnProfile}
+              onClick={() => {
+                if (selectedSlot) {
+                  handleBook()
+                } else {
+                  bookingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+              }}
+              className="btn-ink !min-h-[42px] !py-2 !px-4 text-xs shrink-0 disabled:opacity-45"
+            >
+              {isOwnProfile ? 'Own profile' : selectedSlot ? 'Continue to Book' : 'Choose a time'}
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   )
 }

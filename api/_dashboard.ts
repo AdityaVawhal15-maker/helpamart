@@ -7,20 +7,23 @@ import {
   resetResendCircuitBreaker,
   resolveEmailProvider,
 } from './_emailService.js'
+import { finalize } from './_finalize.js'
 
 const views: Record<string, [string, string, string, boolean?]> = {
   users: ['hm_profiles', 'id,full_name,email,updated_at', 'updated_at'],
   mentors: ['hm_mentors', 'id,name,role,company,slug,status,verification_state,is_verified,archived_at,language_details,services,updated_at', 'updated_at'],
-  bookings: ['hm_bookings', 'id,service_title,status,start_at,end_at,price_cents,currency,payment_status,mentor_id', 'start_at'],
+  bookings: ['hm_bookings', 'id,service_title,status,start_at,end_at,timezone,price_cents,currency,payment_status,cashfree_order_id,cashfree_payment_id,paid_at,meet_link,calendar_event_id,calendar_status,notes,mentor_id,mentee_id,created_at,updated_at', 'start_at'],
   payments: ['hm_bookings', 'id,service_title,price_cents,currency,payment_status,paid_at,cashfree_order_id,status', 'created_at'],
   payouts: ['hm_payouts', 'id,mentor_id,amount_cents,currency,status,created_at,paid_at', 'created_at'],
   refunds: ['hm_bookings', 'id,price_cents,currency,payment_status,status,cashfree_order_id', 'updated_at'],
   community: ['hm_moderation', 'id,reason,state,created_at,post:hm_community_posts(title,body),reply:hm_community_replies(body)', 'created_at', true],
-  udaan: ['hm_udaan_enrollments', 'id,full_name,journey,payment_status,amount_cents,enrollment_status,mentor_id,ends_at', 'created_at'],
+  udaan: ['hm_udaan_enrollments', 'id,full_name,journey,custom_goal,experience_level,communication_preference,availability_preference,payment_status,amount_cents,enrollment_status,mentor_id,ends_at', 'created_at'],
   enquiries: ['hm_contact_enquiries', 'id,reference_id,name,email,topic,message,owner_email_status,customer_email_status,created_at', 'created_at'],
   notifications: ['hm_email_queue', 'id,reference_id,kind,recipient_email,status,attempts,max_attempts,last_error_code,last_error,next_retry_at,sent_at,created_at', 'created_at'],
   audit: ['hm_review_history', 'id,mentor_id,actor_id,action,previous_state,next_state,note,created_at', 'created_at'],
   operations: ['hm_events', 'id,kind,actor_id,subject_id,details,created_at', 'created_at', true],
+  courses: ['hm_courses', 'id,slug,title,course_date,price_cents,currency,level,status,instructor_name,delivery_mode,capacity,created_at', 'created_at'],
+  course_registrations: ['hm_course_registrations', 'id,reference_id,course_slug,course_title,amount_cents,full_name,email,phone,current_status,institution,ai_level,coding_experience,learning_objective,preferred_language,enrollment_status,payment_status,created_at', 'created_at'],
 }
 
 async function safeCount(db: SupabaseClient, table: string, configure?: (q: any) => any): Promise<number> {
@@ -39,6 +42,18 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
   const enabled = process.env.HELPAMART_OPERATIONS === 'enabled'
   if (req.method === 'POST') {
     const { action, subject, value = '' } = req.body || {}
+    if (action === 'booking.retry_meeting') {
+      if (typeof subject !== 'string' || !/^[a-f0-9-]{36}$/.test(subject)) {
+        return res.status(400).json({ error: 'Valid booking ID required.' })
+      }
+      try {
+        const result = await finalize(db, null, subject, crypto.randomUUID(), { allowAdminRetry: true })
+        return res.json({ saved: true, result })
+      } catch (err) {
+        const msg = (err as Error)?.message || 'Meeting provisioning failed.'
+        return res.status(409).json({ error: msg === 'MEET_PENDING' ? 'Conference creation is still pending at Google. Retry shortly.' : 'Meeting provisioning unavailable. Verify Google connection and payment status.' })
+      }
+    }
     if (action === 'circuit.reset.resend') {
       const ok = await resetResendCircuitBreaker(db)
       if (!ok) return res.status(503).json({ error: 'Could not reset Resend circuit breaker.' })
@@ -83,6 +98,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
       bookingsUpcoming,
       bookingsCompleted,
       bookingsCancelled,
+      bookingsVerifiedPayments,
+      bookingsPendingPayments,
+      bookingsFailedMeeting,
+      bookingsRefundPending,
       udaanTotal,
       enquiriesCount,
       failedEmailCount,
@@ -99,6 +118,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
       safeCount(db, 'hm_bookings', q => q.eq('status', 'confirmed').gt('start_at', new Date().toISOString())),
       safeCount(db, 'hm_bookings', q => q.eq('status', 'completed')),
       safeCount(db, 'hm_bookings', q => q.eq('status', 'cancelled')),
+      safeCount(db, 'hm_bookings', q => q.eq('payment_status', 'completed')),
+      safeCount(db, 'hm_bookings', q => q.in('status', ['reserved', 'payment_pending', 'pending'])),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'paid_pending_meeting')),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'refund_pending')),
       safeCount(db, 'hm_udaan_enrollments'),
       safeCount(db, 'hm_contact_enquiries'),
       safeCount(db, 'hm_email_queue', q => q.in('status', ['paused', 'dead'])),
@@ -154,6 +177,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
         upcoming_sessions: bookingsUpcoming,
         completed_sessions: bookingsCompleted,
         cancelled_bookings: bookingsCancelled,
+        verified_payments: bookingsVerifiedPayments,
+        pending_payments: bookingsPendingPayments,
+        failed_meeting_provisioning: bookingsFailedMeeting,
+        refund_pending: bookingsRefundPending,
         udaan_enrollments: udaanTotal,
         contact_enquiries: enquiriesCount,
         failed_notifications: failedEmailCount,

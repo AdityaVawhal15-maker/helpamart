@@ -37,6 +37,11 @@ export const publicPages = new Map([
     heading: 'Open internship roles',
     description: 'Check current internship openings at Helpamart. Filter roles by team or work mode and review responsibilities, eligibility and application details.',
   }],
+  ['/courses', {
+    title: 'Courses and Learning Studio | Helpamart',
+    heading: 'Learning Studio',
+    description: 'Practical, beginner-friendly learning experiences at Helpamart — including our AI Development course built around real projects and guided progress.',
+  }],
   ['/about', {
     title: 'About Helpamart — Our Mission and Vision',
     heading: 'About Helpamart',

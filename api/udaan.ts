@@ -2,7 +2,7 @@ import {createHmac} from 'node:crypto'
 /**
  * HELPAMART — POST /api/udaan
  *
- * Handles Udaan 30 enrollment and Cashfree payment for ₹149.
+ * Handles Udaan 30 enrollment and Cashfree payment for ₹399.
  *
  * ENDPOINTS:
  *   POST /api/udaan { action: 'init-order', fullName, email, phone, journey, customGoal, experienceLevel, communicationPreference, availabilityPreference }
@@ -15,7 +15,7 @@ import {createHmac} from 'node:crypto'
  *     → Returns public sanitized enrollment details for display
  *
  * SECURITY:
- *   - Price is strictly fixed on server: ₹149 (14900 cents) — client amount is never accepted
+ *   - Price is strictly fixed on server: ₹399 (39900 paise) — client amount is never accepted
  *   - Cashfree API keys and secrets stay securely on server
  *   - Service role key used for privileged database updates
  *   - Idempotent payment verification and duplicate prevention
@@ -27,8 +27,8 @@ import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration } 
 import { settleUdaan } from './_settle.js'
 
 // ─── Fixed Constants ──────────────────────────────────────────────────────────
-const UDAAN_PRICE_RUPEES = 149
-const UDAAN_PRICE_CENTS = 14900
+const UDAAN_PRICE_RUPEES = 399
+const UDAAN_PRICE_CENTS = 39900
 const UDAAN_CURRENCY = 'INR'
 
 

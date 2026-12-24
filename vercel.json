@@ -33,6 +33,10 @@
       "destination": "/api/health?route=contact"
     },
     {
+      "source": "/api/courses",
+      "destination": "/api/health?route=courses"
+    },
+    {
       "source": "/api/resend-webhook",
       "destination": "/api/health?route=resend-webhook"
     },
@@ -49,7 +53,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/:page(find-mentor|how-it-works|stories|pricing|become-a-mentor|offer-help|udaan-30|community|about|contact|help|terms|privacy|careers)",
+      "source": "/:page(find-mentor|how-it-works|stories|pricing|become-a-mentor|offer-help|udaan-30|community|about|contact|help|terms|privacy|careers|courses)",
       "destination": "/:page.html"
     },
     {

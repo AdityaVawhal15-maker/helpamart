@@ -2,10 +2,17 @@ import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Calendar, Clock, Video, X } from 'lucide-react'
+import { Calendar, CalendarPlus, Clock, Download, MessageSquareHeart, Video, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/Toast'
+import {
+  buildGoogleCalendarUrl,
+  downloadIcsFile,
+  formatSessionCountdown,
+  formatTimezoneLabel,
+  isRealMeetUrl,
+} from '@/lib/calendar'
 import type { Booking } from '@/types'
 
 const STATUS_STYLES: Record<string, string> = {
@@ -24,6 +31,28 @@ export default function Bookings() {
   const [resuming, setResuming] = useState(false)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming')
+  const [prepOpenId, setPrepOpenId] = useState<string | null>(null)
+  const [prepDrafts, setPrepDrafts] = useState<Record<string, { q1: string; q2: string; q3: string; privateNote: string }>>({})
+
+  function loadPrep(id: string) {
+    try {
+      const raw = localStorage.getItem(`hm_private_prep_${user?.id || 'anon'}_${id}`)
+      if (raw) return JSON.parse(raw) as { q1: string; q2: string; q3: string; privateNote: string }
+    } catch {
+      // ignore
+    }
+    return { q1: '', q2: '', q3: '', privateNote: '' }
+  }
+
+  function savePrep(id: string) {
+    const draft = prepDrafts[id] || { q1: '', q2: '', q3: '', privateNote: '' }
+    try {
+      localStorage.setItem(`hm_private_prep_${user?.id || 'anon'}_${id}`, JSON.stringify(draft))
+      toast('Private preparation notes saved on this device.', 'success')
+    } catch {
+      toast('Could not save notes on this device.', 'error')
+    }
+  }
 
   useEffect(() => {
     if (authLoading) return
@@ -36,7 +65,7 @@ export default function Bookings() {
       try {
         const { data, error } = await supabase
           .from('hm_bookings')
-          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,status,timezone,payment_status,price_cents,currency,meet_link,session_language,mentors:hm_mentors(name, slug, photo_url)')
+          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,status,timezone,payment_status,price_cents,currency,meet_link,session_language,notes,mentors:hm_mentors(name, slug, photo_url)')
           .eq('mentee_id', user.id)
           .order('start_at', { ascending: false })
 
@@ -65,6 +94,7 @@ export default function Bookings() {
           mentorSlug: row.mentors?.slug || row.mentor_slug || null,
           mentorPhoto: row.mentors?.photo_url || null,
           serviceTitle: row.service_title || null,
+          notes: row.notes || null,
         }))
         setBookings(mapped)
       } catch (e) {
@@ -124,16 +154,20 @@ export default function Bookings() {
     finally {setResuming(false)}
   }
 
-  async function cancel(id: string) {
-    if(!window.confirm('Cancel this session? Paid cancellations require separate refund review.')) return
+  async function cancel(booking: Booking) {
+    if (booking.priceCents > 0 && booking.paymentStatus === 'completed') {
+      toast('Paid session cancellations require support refund review. Email hello@helpamart.com with ref HM-' + booking.id.slice(0, 8).toUpperCase() + '.', 'info')
+      return
+    }
+    if (!window.confirm('Cancel this session?')) return
     try {
       const { error } = await supabase
         .from('hm_bookings')
         .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('id', id)
+        .eq('id', booking.id)
         .eq('mentee_id', user!.id).select('id').single()
       if (error) throw new Error(error.message)
-      setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'cancelled' } : b))
+      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, status: 'cancelled' } : b))
       toast('Booking cancelled.', 'success')
     } catch {
       toast('Could not cancel. Reload to check the current status.', 'error')
@@ -188,6 +222,17 @@ export default function Bookings() {
               {shown.map(b => {
                 const start = new Date(b.startAt)
                 const end = b.endAt ? new Date(b.endAt) : null
+                const countdown = b.status === 'confirmed' ? formatSessionCountdown(b.startAt) : null
+                const hasRealMeet = isRealMeetUrl(b.meetLink)
+                const calendarEvent = {
+                  id: b.id,
+                  title: `${b.serviceTitle || 'Mentorship Session'} with ${b.mentorName || 'Mentor'}`,
+                  description: b.notes ? `Your conversation goal:\n${b.notes}` : undefined,
+                  startAt: b.startAt,
+                  endAt: b.endAt || new Date(start.getTime() + 45 * 60_000).toISOString(),
+                  meetUrl: hasRealMeet ? b.meetLink : null,
+                  timezone: b.timezone || 'Asia/Kolkata',
+                }
                 return (
                   <div key={b.id} className="bg-white rounded-2xl border border-grey-soft p-5">
                     <div className="flex items-start gap-4">
@@ -201,17 +246,35 @@ export default function Bookings() {
                             <p className="font-semibold text-navy">{b.serviceTitle || 'Session'}</p>
                             <p className="text-sm text-grey mt-0.5">with {b.mentorName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}</p>
                           </div>
-                          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
-                            {b.status}
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {countdown && (
+                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-lavender/65 text-ink">
+                                {countdown}
+                              </span>
+                            )}
+                            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
+                              {b.status}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-4 mt-3 text-xs text-grey">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-xs text-grey">
                           <span className="flex items-center gap-1.5">
                             <Clock className="h-3.5 w-3.5 text-gold" />
                             {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             {end ? ` – ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                            {' · '}
+                            {formatTimezoneLabel(b.timezone)}
                           </span>
                         </div>
+                        {b.notes && (
+                          <div className="mt-3 rounded-xl bg-ivory border border-warm-grey px-3.5 py-2.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-secondary flex items-center gap-1 mb-1">
+                              <MessageSquareHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                              Prepare for your conversation.
+                            </p>
+                            <p className="text-xs text-ink/85 leading-relaxed whitespace-pre-line">{b.notes}</p>
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-grey-soft">
@@ -226,14 +289,14 @@ export default function Bookings() {
                       {b.status === 'pending' && b.priceCents === 0 && new Date(b.startAt) > now && (
                         <button className="btn-outline" disabled={resuming} onClick={() => resumeFree(b.id)}>Finish booking</button>
                       )}
-                      {b.cashfreeOrderId && !b.meetLink && ['pending','confirmed'].includes(b.status) && (
+                      {b.cashfreeOrderId && !hasRealMeet && ['pending','confirmed'].includes(b.status) && (
                         <button className="btn-outline" onClick={() => navigate('/booking-payment-result?order_id=' + encodeURIComponent(b.cashfreeOrderId!))}>
                           {b.paymentStatus === 'completed' ? 'Finish booking' : 'Check payment'}
                         </button>
                       )}
-                      {b.status === 'confirmed' && b.meetLink && (
+                      {b.status === 'confirmed' && hasRealMeet && (
                         <a
-                          href={b.meetLink}
+                          href={b.meetLink!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex items-center gap-1.5 px-4 py-2 bg-navy text-white rounded-xl text-xs font-semibold hover:bg-navy-mid transition-colors"
@@ -241,15 +304,94 @@ export default function Bookings() {
                           <Video className="h-3.5 w-3.5" /> Join Google Meet
                         </a>
                       )}
+                      {b.status === 'confirmed' && start > now && (
+                        <>
+                          <a
+                            href={buildGoogleCalendarUrl(calendarEvent)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" /> Add to Calendar
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => downloadIcsFile(calendarEvent, `helpamart-${b.id}.ics`)}
+                            className="flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" /> .ics
+                          </button>
+                        </>
+                      )}
                       {b.status === 'confirmed' && new Date(b.startAt) > now && (
-                        <button
-                          onClick={() => cancel(b.id)}
-                          className="flex items-center gap-1.5 px-4 py-2 border border-grey-soft rounded-xl text-xs font-medium text-grey hover:text-maroon hover:border-maroon/30 transition-colors"
-                        >
-                          <X className="h-3.5 w-3.5" /> Cancel
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (prepOpenId === b.id) {
+                                setPrepOpenId(null)
+                              } else {
+                                setPrepDrafts(prev => ({ ...prev, [b.id]: prev[b.id] || loadPrep(b.id) }))
+                                setPrepOpenId(b.id)
+                              }
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors cursor-pointer"
+                          >
+                            <MessageSquareHeart className="h-3.5 w-3.5" /> Prepare
+                          </button>
+                          <button
+                            onClick={() => cancel(b)}
+                            className="flex items-center gap-1.5 px-4 py-2 border border-grey-soft rounded-xl text-xs font-medium text-grey hover:text-maroon hover:border-maroon/30 transition-colors cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" /> Cancel
+                          </button>
+                        </>
                       )}
                     </div>
+                    {prepOpenId === b.id && (() => {
+                      const draft = prepDrafts[b.id] || { q1: '', q2: '', q3: '', privateNote: '' }
+                      const update = (patch: Partial<typeof draft>) =>
+                        setPrepDrafts(prev => ({ ...prev, [b.id]: { ...draft, ...patch } }))
+                      return (
+                        <div className="mt-4 pt-4 border-t border-warm-grey space-y-3 bg-ivory rounded-2xl p-4">
+                          <div>
+                            <p className="text-xs font-bold text-ink">Prepare for your conversation.</p>
+                            <p className="text-[11px] text-secondary mt-0.5">
+                              Great conversations begin with thoughtful questions. Private notes below stay only on this device and are never shared with your mentor automatically.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2">
+                            {(['q1', 'q2', 'q3'] as const).map((k, idx) => (
+                              <input
+                                key={k}
+                                type="text"
+                                maxLength={240}
+                                value={draft[k]}
+                                onChange={e => update({ [k]: e.target.value })}
+                                placeholder={`Question ${idx + 1} for your mentor (private)`}
+                                className="field-input py-2 text-xs bg-white"
+                              />
+                            ))}
+                            <textarea
+                              rows={3}
+                              maxLength={1000}
+                              value={draft.privateNote}
+                              onChange={e => update({ privateNote: e.target.value })}
+                              placeholder="Private notes or checklist items…"
+                              className="field-input py-2 text-xs bg-white resize-y"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setPrepOpenId(null)} className="btn-outline !min-h-[34px] !py-1 !px-3 text-xs">
+                              Close
+                            </button>
+                            <button type="button" onClick={() => savePrep(b.id)} className="btn-ink !min-h-[34px] !py-1 !px-3 text-xs">
+                              Save private notes
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </div>
                 )
               })}

@@ -35,6 +35,13 @@ const MentorProfileEdit = lazy(() => import('@/pages/mentor-dashboard/MentorProf
 const MentorReview = lazy(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazy(() => import('@/pages/admin/AdminMeet'))
 const AdminCareers = lazy(() => import('@/pages/admin/AdminCareers'))
+const CoursesLanding = lazy(() => import('@/pages/courses/CoursesLanding'))
+const AiCourseDetail = lazy(() => import('@/pages/courses/AiCourseDetail'))
+const AiCourseRegister = lazy(() => import('@/pages/courses/AiCourseRegister'))
+const DirectionFinder = lazy(() => import('@/pages/DirectionFinder'))
+const HumanLibrary = lazy(() => import('@/pages/HumanLibrary'))
+const MyGrowthSpace = lazy(() => import('@/pages/MyGrowthSpace'))
+const AdminCourses = lazy(() => import('@/pages/admin/AdminCourses'))
 const CareersLanding = lazy(() => import('@/pages/careers/CareersLanding'))
 const CareersJobs = lazy(() => import('@/pages/careers/CareersJobs'))
 const CareerJobDetail = lazy(() => import('@/pages/careers/CareerJobDetail'))
@@ -115,6 +122,13 @@ export default function App() {
           <Route path="/community/:id" element={<CommunityPost />} />
           <Route path="/stories" element={<Stories />} />
           <Route path="/pricing" element={<Pricing />} />
+          <Route path="/courses" element={<CoursesLanding />} />
+          <Route path="/courses/ai-development" element={<AiCourseDetail />} />
+          <Route path="/courses/ai-development/register" element={<AiCourseRegister />} />
+          <Route path="/direction-finder" element={<DirectionFinder />} />
+          <Route path="/human-library" element={<HumanLibrary />} />
+          <Route path="/my-growth" element={<Protected><MyGrowthSpace /></Protected>} />
+          <Route path="/admin/courses" element={<Protected admin><AdminCourses /></Protected>} />
           <Route path="/become-a-mentor" element={<BecomeMentor />} />
           <Route path="/offer-help" element={<OfferHelp />} />
           <Route path="/login" element={<Login />} />

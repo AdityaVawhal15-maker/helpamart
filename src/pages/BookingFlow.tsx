@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react'
 import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ArrowLeft, Loader2 } from 'lucide-react'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Globe,
+  Loader2,
+  MessageSquareHeart,
+  Pencil,
+  ShieldCheck,
+} from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/Toast'
 import { useI18n } from '@/i18n'
+import { formatTimezoneLabel } from '@/lib/calendar'
+import { dayKey } from '@/lib/slots'
 import { CashfreeCheckout } from '@/components/ui/CashfreeCheckout'
 import BookingSuccessDisplay from '@/components/BookingSuccessDisplay'
 import type { MentorService } from '@/types'
@@ -16,6 +29,8 @@ type State = {
   startAt: string
   timezone: string
 }
+
+type SlotOption = { start: string; end: string; day: string }
 
 type BookingResult = {
   id: string
@@ -28,140 +43,289 @@ type BookingResult = {
   endAt: string
   mentorName: string
   sessionLanguage?: string
+  calendarStatus?: string | null
 }
 
-type Step = 'confirm' | 'payment' | 'processing' | 'done'
+type Step = 'experience' | 'personalize' | 'review' | 'payment' | 'processing' | 'done'
 
-// Format ₹ (always paid, never free)
+const STEP_META = [
+  { key: 'experience', num: '01', label: 'Choose your experience' },
+  { key: 'personalize', num: '02', label: 'Make it yours' },
+  { key: 'review', num: '03', label: 'Review your session' },
+  { key: 'payment', num: '04', label: 'Secure your booking' },
+] as const
+
 function formatPrice(priceCents: number, currency = 'INR') {
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
   if (currency === 'USD') return `$${amount}`
+  if (currency === 'EUR') return `€${amount}`
+  if (currency === 'GBP') return `£${amount}`
   return `${currency} ${amount}`
 }
 
-// Canonical API base — in production this is the same origin (Vercel serverless).
-// In local dev the Vite proxy forwards /api → Express on :8787.
 const API_BASE = ''
 
 export default function BookingFlow() {
   const { slug } = useParams<{ slug: string }>()
-  const { state } = useLocation() as { state: State }
+  const { state } = useLocation() as { state: State | null }
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, mentor: ownMentor } = useAuth()
   const { toast } = useToast()
   const { t, language } = useI18n()
+  const reduce = useReducedMotion()
 
-  const [step, setStep] = useState<Step>('confirm')
+  const [step, setStep] = useState<Step>('experience')
+  const [selectedService, setSelectedService] = useState<MentorService | null>(state?.service ?? null)
+  const [selectedStartAt, setSelectedStartAt] = useState<string>(state?.startAt ?? '')
+  const [selectedDate, setSelectedDate] = useState<string>(
+    state?.startAt ? dayKey(state.startAt, state.timezone || 'Asia/Kolkata') : '',
+  )
+  const [availableSlotsList, setAvailableSlotsList] = useState<SlotOption[]>([])
+  const [slotsLoading, setSlotsLoading] = useState(false)
+
   const [booking, _setBooking] = useState<BookingResult | null>(null)
   const [checkingPrice, setCheckingPrice] = useState(true)
+  const [quotedPriceCents, setQuotedPriceCents] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [phone,setPhone]=useState('')
+  const [processingStage, setProcessingStage] = useState('Securing your session…')
+  const [phone, setPhone] = useState('')
+  const [notes, setNotes] = useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
-  const [mentorLanguages, setMentorLanguages] = useState<string[]>([])
+
+  const [mentorInfo, setMentorInfo] = useState<{
+    id: string
+    name: string
+    role: string
+    company: string
+    photoUrl: string | null
+    languages: string[]
+    userId: string | null
+    timezone: string
+    isVerified: boolean
+    services: MentorService[]
+  }>({
+    id: '',
+    name: '',
+    role: '',
+    company: '',
+    photoUrl: null,
+    languages: [],
+    userId: null,
+    timezone: state?.timezone || 'Asia/Kolkata',
+    isVerified: false,
+    services: state?.service ? [state.service] : [],
+  })
   const [sessionLanguage, setSessionLanguage] = useState<string>('English')
 
   useEffect(() => {
     if (!slug) return
-    supabase
-      .from('hm_mentors')
-      .select('languages')
-      .eq('slug', slug).is('archived_at', null)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.languages && Array.isArray(data.languages) && data.languages.length > 0) {
-          setMentorLanguages(data.languages)
-          const studentPref = user?.preferredMentorshipLanguages?.[0]
-          const preferredName = studentPref && (LANGUAGE_BY_CODE[studentPref]?.english ?? studentPref)
-          if (preferredName && data.languages.includes(preferredName)) {
-            setSessionLanguage(preferredName!)
-          } else {
-            setSessionLanguage(data.languages[0])
-          }
-        }
+    let cancelled = false
+    async function loadMentorDetails() {
+      const { data } = await supabase
+        .from('hm_mentors')
+        .select('id,name,role,company,photo_url,languages,user_id,timezone,is_verified')
+        .eq('slug', slug)
+        .is('archived_at', null)
+        .maybeSingle()
+      if (!data || cancelled) return
+
+      const { data: svcRows } = await supabase
+        .from('hm_mentor_services')
+        .select('id,title,description,duration_minutes,price_cents,currency,format,active')
+        .eq('mentor_id', data.id)
+        .eq('active', true)
+        .order('sort_order')
+      if (cancelled) return
+
+      const normalizedServices: MentorService[] = Array.isArray(svcRows)
+        ? svcRows.map((s: any) => ({
+            id: s.id,
+            title: s.title,
+            description: s.description || '',
+            durationMinutes: s.duration_minutes,
+            priceCents: s.price_cents,
+            currency: s.currency || 'INR',
+            format: s.format || 'online',
+            active: true,
+          }))
+        : []
+
+      const langs = Array.isArray(data.languages) && data.languages.length > 0 ? data.languages : []
+      setMentorInfo({
+        id: data.id,
+        name: data.name || 'Mentor',
+        role: data.role || '',
+        company: data.company || '',
+        photoUrl: data.photo_url || null,
+        languages: langs,
+        userId: data.user_id || null,
+        timezone: data.timezone || state?.timezone || 'Asia/Kolkata',
+        isVerified: data.is_verified === true,
+        services: normalizedServices.length > 0 ? normalizedServices : (state?.service ? [state.service] : []),
       })
-  }, [slug, user])
+
+      if (normalizedServices.length > 0) {
+        const match = selectedService?.id
+          ? normalizedServices.find(s => s.id === selectedService.id)
+          : undefined
+        if (match) setSelectedService(match)
+        else if (!selectedService) setSelectedService(normalizedServices[0])
+      }
+
+      if (langs.length > 0) {
+        const studentPref = user?.preferredMentorshipLanguages?.[0]
+        const preferredName = studentPref && (LANGUAGE_BY_CODE[studentPref]?.english ?? studentPref)
+        if (preferredName && langs.includes(preferredName)) setSessionLanguage(preferredName)
+        else setSessionLanguage(langs[0])
+      }
+    }
+    void loadMentorDetails()
+    return () => {
+      cancelled = true
+    }
+  }, [slug, user?.id])
 
   useEffect(() => {
     let cancelled = false
-    async function checkSessionCount() {
+    async function loadAuthoritativeOffer() {
+      if (!slug || !selectedService?.id) {
+        if (!cancelled) setCheckingPrice(false)
+        return
+      }
+      setCheckingPrice(true)
+      setSlotsLoading(true)
       try {
-        if (!slug || !state?.service?.id) {
-          if (!cancelled) setCheckingPrice(false)
-          return
-        }
-        const res = await fetch(`${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}&serviceId=${encodeURIComponent(state.service.id)}`)
+        const res = await fetch(
+          `${API_BASE}/api/book?mentorSlug=${encodeURIComponent(slug)}&serviceId=${encodeURIComponent(selectedService.id)}`,
+        )
         if (res.ok) {
-          await res.json()
-          if (!cancelled) setCheckingPrice(false)
-          return
+          const json = await res.json()
+          if (!cancelled) {
+            if (typeof json.priceCents === 'number' && json.priceCents > 0) {
+              setQuotedPriceCents(json.priceCents)
+            }
+            if (Array.isArray(json.slots)) {
+              setAvailableSlotsList(json.slots)
+              if (json.slots.length > 0) {
+                const stillOpen = json.slots.some((s: SlotOption) => s.start === selectedStartAt)
+                if (!stillOpen && !selectedStartAt) {
+                  setSelectedStartAt(json.slots[0].start)
+                  setSelectedDate(json.slots[0].day)
+                }
+              }
+            }
+          }
         }
-        if (!cancelled) setCheckingPrice(false)
       } catch {
-        if (!cancelled) setCheckingPrice(false)
+        // Fallback silently; server re-validates before checkout
       } finally {
-        if (!cancelled) setCheckingPrice(false)
+        if (!cancelled) {
+          setCheckingPrice(false)
+          setSlotsLoading(false)
+        }
       }
     }
-    checkSessionCount()
-    return () => { cancelled = true }
-  }, [slug])
+    void loadAuthoritativeOffer()
+    return () => {
+      cancelled = true
+    }
+  }, [slug, selectedService?.id])
 
-  if (!state?.service || !state?.startAt) {
+  if (!selectedService || !selectedStartAt) {
     return <Navigate to={`/mentor/${slug}`} replace />
   }
 
-  const { service, startAt, timezone } = state
-  const start = new Date(startAt)
-  const end = new Date(start.getTime() + service.durationMinutes * 60 * 1000)
+  const effectiveTimezone = mentorInfo.timezone || state?.timezone || 'Asia/Kolkata'
+  const start = new Date(selectedStartAt)
+  const end = new Date(start.getTime() + selectedService.durationMinutes * 60 * 1000)
+
+  const displayPriceCents = quotedPriceCents ?? selectedService.priceCents
+  const displayCurrency = selectedService.currency || 'INR'
+  const isSelfBooking = Boolean(
+    user?.id && ((mentorInfo.userId && mentorInfo.userId === user.id) || (ownMentor?.slug && ownMentor.slug === slug)),
+  )
+
+  const distinctDays = Array.from(new Set(availableSlotsList.map(s => s.day))).slice(0, 14)
+  const daySlots = selectedDate
+    ? availableSlotsList.filter(s => s.day === selectedDate)
+    : availableSlotsList.slice(0, 8)
 
   function formatDate(d: Date) {
     return d.toLocaleDateString(language + '-IN', {
-      weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
-      timeZone: timezone,
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: effectiveTimezone,
+    })
+  }
+  function formatShortDay(dayStr: string) {
+    return new Date(`${dayStr}T12:00:00Z`).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: effectiveTimezone,
     })
   }
   function formatTime(d: Date) {
-    return d.toLocaleTimeString(language + '-IN', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+    return d.toLocaleTimeString(language + '-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: effectiveTimezone,
+    })
   }
 
-  const displayPriceCents = service.priceCents
-  const displayCurrency = service.currency || 'INR'
+  const activeStepIndex =
+    step === 'experience' ? 0 : step === 'personalize' ? 1 : step === 'review' ? 2 : 3
+
+  function clearPendingSession() {
+    sessionStorage.removeItem('pendingBookingId')
+    sessionStorage.removeItem('cashfreeOrderId')
+    sessionStorage.removeItem('cashfreePaymentSessionId')
+    sessionStorage.removeItem('cashfreeEnvironment')
+  }
 
   async function confirmBooking() {
-    if (submitting || !import.meta.env.HELPAMART_SANDBOX) return
-    if (!user) { navigate(`/login?next=/mentor/${slug}`); return }
+    if (!selectedService || submitting || isSelfBooking || !import.meta.env.HELPAMART_SANDBOX) return
+    if (!user) {
+      navigate(`/login?next=/mentor/${slug}`)
+      return
+    }
 
     setSubmitting(true)
     setStep('processing')
+    setProcessingStage('Securing your session…')
 
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData?.session?.access_token
       if (!token) throw new Error('Session expired. Please sign in again.')
 
-      // Every session is paid — Cashfree flow only
       const res = await fetch(`${API_BASE}/api/cashfree`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
+          Authorization: `Bearer ${token}`,
           'X-Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          action: 'init-paid-booking', phone, expectedPriceCents: displayPriceCents,
+          action: 'init-paid-booking',
+          phone,
+          expectedPriceCents: displayPriceCents,
           mentorSlug: slug,
-          serviceId: service.id || service.title,
-          startAt,
-          timezone,
+          serviceId: selectedService.id || selectedService.title,
+          startAt: selectedStartAt,
+          timezone: effectiveTimezone,
           sessionLanguage,
+          notes: notes.trim() || undefined,
         }),
       })
 
       const json = await res.json().catch(() => ({}))
 
       if (!res.ok) {
-        const errData = json as { error?: string; code?: string }
+        const errData = json as { error?: string }
         throw new Error(errData.error || 'Failed to initiate payment. Please try again.')
       }
 
@@ -173,10 +337,13 @@ export default function BookingFlow() {
       }
 
       if (json.resume) {
+        setProcessingStage('Verifying your payment…')
         navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
         return
       }
-      if (cashfree_environment !== 'sandbox' || json.amount_cents !== displayPriceCents) throw Error('Payments are unavailable.')
+      if (cashfree_environment !== 'sandbox' || json.amount_cents !== displayPriceCents) {
+        throw Error('Payments are unavailable.')
+      }
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
@@ -185,32 +352,60 @@ export default function BookingFlow() {
     } catch (err: unknown) {
       const msg = (err as Error).message || 'Booking failed. Please try again.'
       toast(msg, 'error')
-      setStep('confirm')
+      setStep('review')
     } finally {
       setSubmitting(false)
     }
   }
 
+  // ── Success screen ────────────────────────────────────────────────────────
+  if (step === 'done' && booking) {
+    const meetUrl = booking.meetUrl || booking.meetLink
 
+    return (
+      <div className="min-h-screen bg-ivory flex items-center justify-center p-6 py-24">
+        <motion.div
+          initial={reduce ? false : { opacity: 0, scale: 0.96, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          className="max-w-lg w-full bg-white border border-warm-grey rounded-3xl shadow-[0_20px_60px_rgba(21,21,21,0.08)] p-8 relative overflow-hidden"
+        >
+          <BookingSuccessDisplay
+            bookingId={booking.id}
+            mentorName={booking.mentorName}
+            serviceTitle={selectedService.title}
+            studentName={user?.name}
+            startAt={booking.startAt}
+            endAt={booking.endAt}
+            timezone={effectiveTimezone}
+            meetUrl={meetUrl}
+            priceCents={booking.priceCents}
+            currency={booking.currency}
+            notes={notes.trim() || null}
+            calendarStatus={booking.calendarStatus}
+          />
+        </motion.div>
+      </div>
+    )
+  }
+
+  // ── Payment screen ────────────────────────────────────────────────────────
   if (step === 'payment') {
     const bookingId = sessionStorage.getItem('pendingBookingId')
-
     if (!bookingId) {
       return (
         <div className="min-h-screen bg-ivory flex items-center justify-center p-6">
-          <div className="max-w-md w-full text-center">
-            <p className="text-red-600">Error: Payment initialization failed.</p>
+          <div className="max-w-md w-full bg-white rounded-3xl border border-warm-grey p-8 text-center">
+            <p className="text-coral-deep font-medium">Payment initialization could not be resumed.</p>
             <button
+              type="button"
               onClick={() => {
-                setStep('confirm')
-                sessionStorage.removeItem('pendingBookingId')
-                sessionStorage.removeItem('cashfreeOrderId')
-                sessionStorage.removeItem('cashfreePaymentSessionId')
-                sessionStorage.removeItem('cashfreeEnvironment')
+                setStep('review')
+                clearPendingSession()
               }}
-              className="mt-4 text-blue-600 hover:underline"
+              className="btn-ink mt-5"
             >
-              Go Back
+              Return to Review
             </button>
           </div>
         </div>
@@ -218,30 +413,31 @@ export default function BookingFlow() {
     }
 
     return (
-      <div className="min-h-screen bg-ivory flex items-center justify-center p-6">
-        <div className="max-w-md w-full">
+      <div className="min-h-screen bg-ivory flex items-center justify-center p-6 py-24">
+        <div className="max-w-lg w-full">
           <button
+            type="button"
             onClick={() => {
-              setStep('confirm')
-              sessionStorage.removeItem('pendingBookingId')
-              sessionStorage.removeItem('cashfreeOrderId')
-              sessionStorage.removeItem('cashfreePaymentSessionId')
-              sessionStorage.removeItem('cashfreeEnvironment')
+              setStep('review')
+              clearPendingSession()
             }}
-            className="flex items-center gap-2 text-sm text-grey hover:text-navy transition-colors mb-8 group"
+            className="flex items-center gap-2 text-sm text-secondary hover:text-ink transition-colors mb-6 group cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-            Back
+            <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
+            Back to Review
           </button>
 
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={reduce ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-white rounded-3xl shadow-soft p-8"
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-white border border-warm-grey rounded-3xl shadow-soft p-8"
           >
-            <h1 className="text-display-md font-display text-navy mb-1">Complete payment</h1>
-            <p className="text-grey text-sm mb-8">Secure payment via Cashfree</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-secondary mb-2">
+              Step 04 · Secure your booking
+            </p>
+            <h1 className="text-display-md font-display text-ink mb-1">Complete payment</h1>
+            <p className="text-secondary text-sm mb-8">Secure sandbox payment via Cashfree</p>
 
             <CashfreeCheckout
               bookingId={bookingId}
@@ -251,35 +447,25 @@ export default function BookingFlow() {
               currency={displayCurrency}
               environment={(sessionStorage.getItem('cashfreeEnvironment') || 'sandbox') as 'sandbox' | 'production'}
               onSuccess={({ orderId }) => {
-                sessionStorage.removeItem('pendingBookingId')
-                sessionStorage.removeItem('cashfreeOrderId')
-                sessionStorage.removeItem('cashfreePaymentSessionId')
-                sessionStorage.removeItem('cashfreeEnvironment')
+                clearPendingSession()
                 navigate('/booking-payment-result?order_id=' + encodeURIComponent(orderId))
               }}
               onError={(error: string) => {
                 toast(error, 'error')
               }}
               onCancel={() => {
-                setStep('confirm')
-                sessionStorage.removeItem('pendingBookingId')
-                sessionStorage.removeItem('cashfreeOrderId')
-                sessionStorage.removeItem('cashfreePaymentSessionId')
-                sessionStorage.removeItem('cashfreeEnvironment')
+                setStep('review')
+                clearPendingSession()
               }}
               onRetry={() => {
-                setStep('confirm')
-                sessionStorage.removeItem('pendingBookingId')
-                sessionStorage.removeItem('cashfreeOrderId')
-                sessionStorage.removeItem('cashfreePaymentSessionId')
-                sessionStorage.removeItem('cashfreeEnvironment')
+                setStep('review')
+                clearPendingSession()
               }}
             />
 
             <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 mt-6">
               <p className="text-xs text-ink/80 leading-relaxed">
-                Your booking will be confirmed after successful payment.
-                A Google Meet link will be generated and sent to both you and your mentor.
+                Your slot is held during checkout (up to 20 minutes). After verified payment, your booking is confirmed and Google Meet provisioning begins automatically.
               </p>
             </div>
           </motion.div>
@@ -288,128 +474,521 @@ export default function BookingFlow() {
     )
   }
 
-  // ── Success screen ────────────────────────────────────────────────────────
-  if (step === 'done' && booking) {
-    const meetUrl = booking.meetUrl || booking.meetLink
-
-    return (
-      <div className="min-h-screen bg-ivory flex items-center justify-center p-6">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="max-w-md w-full bg-white rounded-3xl shadow-[0_20px_60px_rgba(7,26,53,0.12)] p-8 text-center relative overflow-hidden"
-        >
-          <div className="relative z-10">
-            <BookingSuccessDisplay
-              mentorName={booking.mentorName}
-              startAt={booking.startAt}
-              endAt={booking.endAt}
-              timezone={timezone}
-              meetUrl={meetUrl}
-              priceCents={booking.priceCents}
-              currency={booking.currency}
-            />
-          </div>
-        </motion.div>
-      </div>
-    )
-  }
-
-  // ── Confirm screen ────────────────────────────────────────────────────────
+  // ── 4-Step Editorial Journey ("Your Next Chapter") ────────────────────────
   return (
-    <div className="min-h-screen bg-ivory flex items-center justify-center p-6">
-      <div className="max-w-md w-full">
+    <div className="min-h-screen bg-ivory py-24 px-4 sm:px-6">
+      <div className={step === 'review' || step === 'processing' ? 'max-w-5xl mx-auto' : 'max-w-2xl mx-auto'}>
         <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-sm text-grey hover:text-navy transition-colors mb-8 group cursor-pointer"
+          type="button"
+          onClick={() => navigate(`/mentor/${slug}`)}
+          className="flex items-center gap-2 text-sm text-secondary hover:text-ink transition-colors mb-6 group cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
           {t('booking.back')}
         </button>
 
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white rounded-3xl shadow-soft p-8"
-        >
-          <h1 className="text-display-md font-display text-navy mb-1">{t('booking.confirmTitle')}</h1>
-          <p className="text-grey text-sm mb-8">{t('booking.confirmSub')}</p>
-
-          <div className="bg-ivory-light rounded-2xl p-5 space-y-4 mb-8">
-            <div>
-              <p className="text-xs text-grey font-medium uppercase tracking-wider mb-1">{t('booking.session')}</p>
-              <p className="font-semibold text-navy">{service.title}</p>
-              <p className="text-sm text-grey mt-0.5">{service.durationMinutes} min · {service.format}</p>
-            </div>
-            <div className="h-px bg-grey-soft" />
-            <div>
-              <p className="text-xs text-grey font-medium uppercase tracking-wider mb-1">{t('booking.dateTime')}</p>
-              <p className="font-semibold text-navy">{formatDate(start)}</p>
-              <p className="text-sm text-grey mt-0.5">{formatTime(start)} – {formatTime(end)} · {timezone}</p>
-            </div>
-            <div className="h-px bg-grey-soft" />
-            <div>
-              <label htmlFor="session-language-select" className="text-xs text-grey font-medium uppercase tracking-wider block mb-1">
-                {t('booking.sessionLanguage')}
-              </label>
-              {mentorLanguages.length > 0 ? (
-                <select
-                  id="session-language-select"
-                  value={sessionLanguage}
-                  onChange={e => setSessionLanguage(e.target.value)}
-                  className="field-input py-2 text-sm cursor-pointer"
-                >
-                  {mentorLanguages.map(l => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p className="text-sm font-semibold text-navy">English</p>
-              )}
-              <p className="text-[0.6875rem] text-grey mt-1">
-                {t('booking.sessionLanguageHint')}
-              </p>
-            </div>
-            <div className="h-px bg-grey-soft" />
-            <div className="flex justify-between items-center">
-              <div>
-                <p className="text-xs text-secondary font-medium uppercase tracking-wider">{t('booking.total')}</p>
-                <p className="text-lg font-bold text-ink">
-                  {formatPrice(displayPriceCents, displayCurrency)}
-                </p>
-              </div>
-              {checkingPrice ? (
-                <div className="flex items-center gap-1.5 text-secondary text-sm">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {t('booking.calculating')}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 mb-6">
-            <p className="text-xs text-ink/80 leading-relaxed">
-              {t('booking.googleMeetNote')}
+        {/* Header */}
+        <div className="mb-8">
+          <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-2">
+            <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+            Your Next Chapter
+          </p>
+          <h1 className="text-editorial-lg font-display text-ink">
+            {step === 'review' || step === 'processing'
+              ? 'One conversation. A new direction.'
+              : t('booking.confirmTitle')}
+          </h1>
+          {(step === 'review' || step === 'processing') ? (
+            <p className="mt-2 text-sm text-secondary">
+              You&apos;re one step closer to meaningful progress.
             </p>
-          </div>
+          ) : (
+            <p className="mt-2 text-sm text-secondary">{t('booking.confirmSub')}</p>
+          )}
+        </div>
 
-          {!import.meta.env.HELPAMART_SANDBOX ? <p role="status">Payments are temporarily unavailable.</p> : <label className="field-label mb-4">Payment phone number
-            <input className="field-input" type="tel" autoComplete="tel-national" maxLength={10} placeholder="10 digits" value={phone}
-              onChange={e=>setPhone(e.target.value.replace(/\D/g,''))}/>
-          </label>}
-          <button
-            onClick={confirmBooking}
-            disabled={!import.meta.env.HELPAMART_SANDBOX || step === 'processing' || submitting || checkingPrice || phone.length!==10}
-            className="btn-ink w-full disabled:opacity-60"
+        {/* Stepper */}
+        <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-8" aria-label="Booking steps">
+          {STEP_META.map((item, idx) => {
+            const done = idx < activeStepIndex
+            const active = idx === activeStepIndex
+            return (
+              <li
+                key={item.key}
+                className={`rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                  active
+                    ? 'border-ink bg-ink text-white'
+                    : done
+                      ? 'border-ink/15 bg-lime/65 text-ink'
+                      : 'border-warm-grey bg-white text-secondary'
+                }`}
+              >
+                <span className="block text-[10px] font-bold uppercase tracking-wider opacity-80">
+                  {item.num}
+                </span>
+                <span className="block text-xs font-semibold truncate">{item.label}</span>
+              </li>
+            )
+          })}
+        </ol>
+
+        {isSelfBooking && (
+          <div className="mb-6 rounded-3xl border border-coral bg-coral/15 p-5 text-sm text-ink">
+            <strong className="font-semibold">You cannot book your own mentor profile.</strong>{' '}
+            Please return to <Link to="/find-mentor" className="underline font-semibold">Find a Mentor</Link> to choose another mentor.
+          </div>
+        )}
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={step}
+            initial={reduce ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduce ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
-            {step === 'processing' ? t('booking.confirming') : t('booking.confirmBtn')}
-          </button>
-        </motion.div>
+            {/* STEP 01: Choose your experience */}
+            {step === 'experience' && (
+              <div className="bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-8 space-y-6">
+                <div className="flex items-center gap-4 pb-5 border-b border-warm-grey">
+                  {mentorInfo.photoUrl ? (
+                    <img
+                      src={mentorInfo.photoUrl}
+                      alt={mentorInfo.name}
+                      className="h-14 w-14 rounded-2xl object-cover object-top border border-warm-grey shrink-0"
+                    />
+                  ) : (
+                    <div className="h-14 w-14 rounded-2xl bg-lavender flex items-center justify-center font-display font-bold text-xl text-ink shrink-0">
+                      {(mentorInfo.name || 'M').slice(0, 1)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-xs text-secondary uppercase tracking-wider font-semibold">
+                        01 · Choose your experience
+                      </p>
+                      {mentorInfo.isVerified && (
+                        <span className="rounded-full bg-lime border border-ink/15 px-2 py-0.5 text-[10px] font-bold text-ink">
+                          Verified
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="font-display font-bold text-lg text-ink truncate">
+                      {mentorInfo.name || slug}
+                    </h2>
+                    {mentorInfo.role && (
+                      <p className="text-xs text-secondary truncate">
+                        {mentorInfo.role}{mentorInfo.company ? ` · ${mentorInfo.company}` : ''}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3" role="radiogroup" aria-label="Mentorship services">
+                  {mentorInfo.services.map(svc => {
+                    const active = selectedService.id === svc.id || (!selectedService.id && selectedService.title === svc.title)
+                    return (
+                      <button
+                        key={svc.id || svc.title}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSelectedService(svc)
+                          setQuotedPriceCents(svc.priceCents)
+                        }}
+                        className={`w-full text-left rounded-2xl border-2 p-5 transition-all cursor-pointer ${
+                          active
+                            ? 'border-ink bg-lavender/35 shadow-[0_6px_20px_rgba(21,21,21,0.06)]'
+                            : 'border-warm-grey bg-ivory/60 hover:border-ink/40'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-display font-bold text-base text-ink">{svc.title}</p>
+                            <p className="text-xs text-secondary mt-0.5 capitalize">
+                              {svc.durationMinutes} min · {svc.format}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-lime border border-ink/15 px-3 py-1 text-xs font-bold text-ink shrink-0">
+                            {formatPrice(svc.priceCents, svc.currency)}
+                          </span>
+                        </div>
+                        {svc.description && (
+                          <p className="mt-2.5 text-sm text-secondary leading-relaxed">{svc.description}</p>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSelfBooking}
+                  onClick={() => setStep('personalize')}
+                  className="btn-ink w-full disabled:opacity-50"
+                >
+                  Continue to personalize
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {/* STEP 02: Make it yours */}
+            {step === 'personalize' && (
+              <div className="bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-8 space-y-6">
+                <div>
+                  <p className="text-xs text-secondary uppercase tracking-wider font-semibold mb-1">
+                    02 · Make it yours
+                  </p>
+                  <h2 className="font-display font-bold text-xl text-ink">
+                    Prepare for a focused conversation
+                  </h2>
+                  <p className="text-sm text-secondary mt-1">
+                    Confirm your date &amp; time, choose your language, and optionally share what matters most.
+                  </p>
+                </div>
+
+                {/* Date & Time Picker */}
+                <div className="rounded-2xl bg-ivory border border-warm-grey p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> Date &amp; Time
+                    </span>
+                    <span className="text-xs text-secondary flex items-center gap-1">
+                      <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                      {formatTimezoneLabel(effectiveTimezone)}
+                    </span>
+                  </div>
+
+                  {slotsLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-secondary py-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Checking open times…
+                    </div>
+                  ) : distinctDays.length > 0 ? (
+                    <>
+                      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                        {distinctDays.map(day => (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => {
+                              setSelectedDate(day)
+                              const first = availableSlotsList.find(s => s.day === day)
+                              if (first) setSelectedStartAt(first.start)
+                            }}
+                            className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                              selectedDate === day
+                                ? 'border-ink bg-ink text-white'
+                                : 'border-warm-grey bg-white text-ink hover:border-ink/40'
+                            }`}
+                          >
+                            {formatShortDay(day)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+                        {daySlots.map(slot => (
+                          <button
+                            key={slot.start}
+                            type="button"
+                            onClick={() => setSelectedStartAt(slot.start)}
+                            className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                              selectedStartAt === slot.start
+                                ? 'border-ink bg-lime text-ink'
+                                : 'border-warm-grey bg-white text-ink hover:border-ink/40'
+                            }`}
+                          >
+                            {formatTime(new Date(slot.start))}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-ink font-medium">
+                      Selected: {formatDate(start)} · {formatTime(start)} – {formatTime(end)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Language */}
+                <div>
+                  <label htmlFor="session-language-select" className="field-label mb-1.5 block">
+                    {t('booking.sessionLanguage')}
+                  </label>
+                  {mentorInfo.languages.length > 0 ? (
+                    <select
+                      id="session-language-select"
+                      value={sessionLanguage}
+                      onChange={e => setSessionLanguage(e.target.value)}
+                      className="field-input py-2.5 text-sm cursor-pointer"
+                    >
+                      {mentorInfo.languages.map(l => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-sm font-semibold text-ink">English</p>
+                  )}
+                  <p className="text-[11px] text-secondary mt-1.5">{t('booking.sessionLanguageHint')}</p>
+                </div>
+
+                {/* Optional Goal Question */}
+                <div>
+                  <label htmlFor="booking-goal-notes" className="field-label mb-1.5 flex items-center gap-1.5">
+                    <MessageSquareHeart className="h-4 w-4 text-ink" aria-hidden="true" />
+                    What would make this conversation meaningful for you?
+                    <span className="text-secondary font-normal">(optional)</span>
+                  </label>
+                  <textarea
+                    id="booking-goal-notes"
+                    rows={4}
+                    maxLength={1000}
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                    placeholder="Share a decision you're facing, a project you're building, or questions you'd like to focus on..."
+                    className="field-input text-sm leading-relaxed resize-y"
+                  />
+                  <p className="mt-1 flex justify-between text-[11px] text-secondary">
+                    <span>Shared with your mentor when the booking is confirmed.</span>
+                    <span>{notes.length}/1000</span>
+                  </p>
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep('experience')}
+                    className="btn-outline sm:w-auto"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStep('review')}
+                    className="btn-ink flex-1"
+                  >
+                    Review your session
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 03: Review your session (2-column desktop + sticky payment summary) */}
+            {(step === 'review' || step === 'processing') && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Left Details */}
+                <div className="lg:col-span-7 bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-8 space-y-5">
+                  <div className="flex items-center gap-4 pb-5 border-b border-warm-grey">
+                    {mentorInfo.photoUrl ? (
+                      <img
+                        src={mentorInfo.photoUrl}
+                        alt={mentorInfo.name}
+                        className="h-14 w-14 rounded-2xl object-cover object-top border border-warm-grey shrink-0"
+                      />
+                    ) : (
+                      <div className="h-14 w-14 rounded-2xl bg-lavender flex items-center justify-center font-display font-bold text-xl text-ink shrink-0">
+                        {(mentorInfo.name || 'M').slice(0, 1)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="font-display font-bold text-lg text-ink truncate">
+                          {mentorInfo.name || slug}
+                        </h2>
+                        {mentorInfo.isVerified && (
+                          <span className="rounded-full bg-lime border border-ink/15 px-2 py-0.5 text-[10px] font-bold text-ink">
+                            Verified
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-secondary truncate">
+                        {mentorInfo.role}{mentorInfo.company ? ` · ${mentorInfo.company}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Service row with Edit */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider font-semibold text-secondary">{t('booking.session')}</p>
+                      <p className="text-sm font-semibold text-ink">{selectedService.title}</p>
+                      <p className="text-xs text-secondary capitalize">
+                        {selectedService.durationMinutes} min · {selectedService.format}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={step === 'processing'}
+                      onClick={() => setStep('experience')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-ink underline underline-offset-4 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+                    </button>
+                  </div>
+
+                  <div className="h-px bg-warm-grey" />
+
+                  {/* Time row with Edit */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider font-semibold text-secondary">{t('booking.dateTime')}</p>
+                      <p className="text-sm font-semibold text-ink">{formatDate(start)}</p>
+                      <p className="text-xs text-secondary flex items-center gap-1.5 mt-0.5">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {formatTime(start)} – {formatTime(end)} · {formatTimezoneLabel(effectiveTimezone)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={step === 'processing'}
+                      onClick={() => setStep('personalize')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-ink underline underline-offset-4 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+                    </button>
+                  </div>
+
+                  <div className="h-px bg-warm-grey" />
+
+                  {/* Language row with Edit */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider font-semibold text-secondary">Language</p>
+                      <p className="text-sm font-semibold text-ink">{sessionLanguage}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={step === 'processing'}
+                      onClick={() => setStep('personalize')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-ink underline underline-offset-4 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+                    </button>
+                  </div>
+
+                  {notes.trim() && (
+                    <>
+                      <div className="h-px bg-warm-grey" />
+                      <div>
+                        <p className="text-[11px] uppercase tracking-wider font-semibold text-secondary mb-1">
+                          Your conversation goal
+                        </p>
+                        <p className="text-xs text-ink/85 leading-relaxed whitespace-pre-line">{notes.trim()}</p>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="rounded-2xl bg-ivory border border-warm-grey p-4 text-xs text-secondary leading-relaxed">
+                    <strong className="text-ink font-semibold">Rescheduling &amp; cancellation:</strong>{' '}
+                    You can reschedule to another open slot from My Bookings before the session starts. Paid cancellations require separate refund review by Helpamart support — no undisclosed fees are added here.
+                  </div>
+                </div>
+
+                {/* Right Sticky Payment Summary */}
+                <aside className="lg:col-span-5 lg:sticky lg:top-24 bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-7 space-y-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-secondary">
+                      Payment Summary
+                    </p>
+                    <CheckCircle2 className="h-4 w-4 text-ink" aria-hidden="true" />
+                  </div>
+
+                  <div className="space-y-2.5 text-sm">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-secondary">Session fee (mentor-set)</span>
+                      <span className="font-semibold text-ink">{formatPrice(displayPriceCents, displayCurrency)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 text-xs text-secondary">
+                      <span>Platform booking fee</span>
+                      <span>Included</span>
+                    </div>
+                    <div className="h-px bg-warm-grey my-2" />
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="font-semibold text-ink">{t('booking.total')}</span>
+                      <span className="text-2xl font-display font-bold text-ink">
+                        {formatPrice(displayPriceCents, displayCurrency)}
+                      </span>
+                    </div>
+                    {checkingPrice && (
+                      <p className="flex items-center gap-1.5 text-xs text-secondary">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> {t('booking.calculating')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 flex items-start gap-2.5">
+                    <ShieldCheck className="h-4 w-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-xs text-ink/85 leading-relaxed">
+                      {t('booking.googleMeetNote')} Once checkout begins, your slot is held against double-booking for 20 minutes.
+                    </p>
+                  </div>
+
+                  {!import.meta.env.HELPAMART_SANDBOX ? (
+                    <p
+                      role="status"
+                      className="rounded-2xl border border-warm-grey bg-ivory px-4 py-3 text-sm font-medium text-ink"
+                    >
+                      Payments are temporarily unavailable.
+                    </p>
+                  ) : (
+                    <label className="field-label block">
+                      Payment phone number
+                      <input
+                        className="field-input mt-1.5"
+                        type="tel"
+                        autoComplete="tel-national"
+                        maxLength={10}
+                        placeholder="10 digits"
+                        value={phone}
+                        onChange={e => setPhone(e.target.value.replace(/\D/g, ''))}
+                      />
+                    </label>
+                  )}
+
+                  {step === 'processing' && (
+                    <p role="status" className="text-xs font-semibold text-ink flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      {processingStage}
+                    </p>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={confirmBooking}
+                      disabled={
+                        !import.meta.env.HELPAMART_SANDBOX ||
+                        isSelfBooking ||
+                        step === 'processing' ||
+                        submitting ||
+                        checkingPrice ||
+                        phone.length !== 10
+                      }
+                      className="btn-ink w-full disabled:opacity-55 disabled:cursor-not-allowed"
+                    >
+                      {step === 'processing' ? t('booking.confirming') : t('booking.confirmBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={step === 'processing'}
+                      onClick={() => setStep('personalize')}
+                      className="btn-outline w-full disabled:opacity-50"
+                    >
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      Back
+                    </button>
+                  </div>
+                </aside>
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
-    )
-  }
+  )
+}

@@ -1,0 +1,269 @@
+/* Scoped styles for Helpamart "It Starts With a Question" guidance journey.
+   Strictly isolated via `.hm-guidance-*` and `.hm-*` selectors; zero global CSS side effects.
+ */
+
+.hm-guidance-journey {
+  --color-primary: #1C1D1A;
+  --color-secondary: #686B63;
+  --color-lime: #C9F58C;
+  --color-lavender: #DCD6F5;
+  --color-peach: #F4E1D4;
+  --color-sky: #DFEBF5;
+  --color-sage: #DCE9D5;
+  --color-ivory: #F5F2EA;
+  --color-canvas: #F8F7F2;
+  --color-porcelain: #FCFBF8;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   CHAPTER 1: QUESTION CANVAS
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.hm-question-canvas {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    var(--color-canvas) 0%,
+    var(--color-porcelain) 50%,
+    rgba(248, 247, 242, 0.5) 100%
+  );
+}
+
+.hm-question-canvas h1 {
+  word-break: break-word;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+/* Handwritten questions styling */
+.hm-question-canvas .font-serif {
+  font-family: 'Instrument Serif', serif;
+  font-size: clamp(0.875rem, 2.5vw, 1.125rem);
+  letter-spacing: -0.01em;
+  opacity: 0.75;
+  transition: opacity 0.3s ease, color 0.3s ease;
+}
+
+.hm-question-canvas .font-serif:hover {
+  opacity: 1;
+  color: var(--color-primary);
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.hm-guidance-thread-container {
+  width: 100%;
+  height: auto;
+  min-height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hm-guidance-thread-svg {
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Mentor Connection and illustrations */
+.hm-mentor-connection {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    var(--color-porcelain) 0%,
+    var(--color-ivory) 50%,
+    var(--color-canvas) 100%
+  );
+}
+
+/* SVG illustrations for mentor/student */
+.hm-mentor-connection svg {
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.08));
+}
+
+@media (min-width: 768px) {
+  .hm-mentor-connection svg {
+    max-width: 240px;
+  }
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Clarity Journey milestones */
+.hm-clarity-journey {
+  background: linear-gradient(
+    180deg,
+    var(--color-ivory) 0%,
+    var(--color-porcelain) 50%,
+    var(--color-canvas) 100%
+  );
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Intent Explorer section */
+.hm-intent-explorer {
+  background: linear-gradient(
+    180deg,
+    var(--color-porcelain) 0%,
+    var(--color-canvas) 50%,
+    var(--color-ivory) 100%
+  );
+}
+
+.hm-intent-explorer button {
+  position: relative;
+  overflow: hidden;
+}
+
+.hm-intent-explorer button::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--color-lime), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.hm-intent-explorer button:hover::after,
+.hm-intent-explorer button[data-active="true"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Guidance Closing section */
+.hm-guidance-closing {
+  background: linear-gradient(
+    180deg,
+    var(--color-ivory) 0%,
+    var(--color-porcelain) 50%,
+    var(--color-canvas) 100%
+  );
+}
+
+.hm-guidance-closing a {
+  position: relative;
+  transition: all 0.3s ease;
+}
+
+.hm-guidance-closing a:hover {
+  transform: translateY(-2px);
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   GLOBAL TYPOGRAPHY
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.hm-guidance-journey h1,
+.hm-guidance-journey h2 {
+  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.hm-guidance-journey .italic-serif {
+  font-family: 'Instrument Serif', serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.hm-guidance-journey p {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   RESPONSIVE TYPOGRAPHY
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+@media (max-width: 640px) {
+  .hm-guidance-journey h1,
+  .hm-guidance-journey h2 {
+    font-size: clamp(2rem, 7vw, 3rem);
+  }
+
+  .hm-guidance-journey p {
+    font-size: clamp(1rem, 2.5vw, 1.125rem);
+    line-height: 1.6;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .hm-guidance-journey h1,
+  .hm-guidance-journey h2 {
+    font-size: clamp(2.5rem, 6vw, 4rem);
+  }
+
+  .hm-guidance-journey p {
+    font-size: clamp(1rem, 2vw, 1.25rem);
+    line-height: 1.65;
+  }
+}
+
+@media (min-width: 1025px) {
+  .hm-guidance-journey h1,
+  .hm-guidance-journey h2 {
+    font-size: clamp(3rem, 7vw, 5rem);
+  }
+
+  .hm-guidance-journey p {
+    font-size: clamp(1.125rem, 1.5vw, 1.3125rem);
+    line-height: 1.7;
+  }
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   ACCESSIBILITY & REDUCED MOTION
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-guidance-journey * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Focus styles for keyboard navigation */
+.hm-guidance-journey button:focus-visible,
+.hm-guidance-journey a:focus-visible {
+  outline: 2px solid var(--color-lime);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   PRINT STYLES
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+@media print {
+  .hm-guidance-journey {
+    background: white;
+  }
+
+  .hm-guidance-journey [aria-hidden="true"] {
+    display: none;
+  }
+
+  .hm-guidance-journey p,
+  .hm-guidance-journey h1,
+  .hm-guidance-journey h2 {
+    color: black;
+  }
+}

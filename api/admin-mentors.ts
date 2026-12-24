@@ -50,9 +50,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const rpcName = decision === 'archive' ? 'hm_archive_mentor' : 'hm_restore_mentor'
       const { data: ok, error: archErr } = await db.rpc(rpcName, { p_mentor_id: id, p_actor: user.id, p_reason: note })
       if (archErr) {
-        return res.status(503).json({ error: 'Archive/restore requires the pending admin command center migration.' })
+        console.error(`[ADMIN] ${rpcName} failed code=${archErr.code || 'n/a'}`)
+        if (archErr.code === '42501') {
+          return res.status(403).json({ error: 'Cannot archive or restore your own mentor profile, or administrator MFA verification is incomplete.' })
+        }
+        if (archErr.code === 'PGRST202' || archErr.code === '42883') {
+          return res.status(503).json({ error: 'Archive/restore RPC is missing from the database schema.' })
+        }
+        return res.status(503).json({ error: 'Could not update mentor profile status. Refresh and verify before retrying.' })
       }
-      if (!ok) return res.status(409).json({ error: 'Mentor profile state could not be updated. Refresh and retry.' })
+      if (!ok) return res.status(409).json({ error: 'Mentor profile state could not be updated. It may already be archived or restored.' })
       return res.json({ saved: true, notificationStatus: 'in_app_only' })
     }
     const {data,error} = await db.rpc('hm_review',{application:id,revision:updatedAt,actor:user.id,decision,memo:note})
