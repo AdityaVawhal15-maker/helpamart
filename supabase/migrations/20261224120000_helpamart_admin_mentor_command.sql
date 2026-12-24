@@ -68,13 +68,14 @@ begin
   insert into public.hm_review_history (mentor_id, actor_id, action, previous_state, next_state, note)
   values (p_mentor_id, p_actor, 'archive', m.verification_state, m.verification_state, left(coalesce(p_reason, 'Archived by administrator'), 3000));
 
-  insert into public.hm_admin_audit_logs (actor_id, action, target_type, target_id, details)
+  insert into public.hm_admin_audit_logs (actor_id, action, subject_type, subject_id, before_state, after_state)
   values (
     p_actor,
     'mentor.archived',
     'mentor',
-    p_mentor_id::text,
-    jsonb_build_object('previous_state', m.verification_state, 'reason', left(coalesce(p_reason, ''), 500))
+    p_mentor_id,
+    jsonb_build_object('verification_state', m.verification_state, 'status', m.status, 'archived_at', m.archived_at),
+    jsonb_build_object('verification_state', m.verification_state, 'status', 'paused', 'reason', left(coalesce(p_reason, ''), 500))
   );
 
   insert into public.hm_notifications (user_id, title, message, link)
@@ -107,13 +108,14 @@ begin
   insert into public.hm_review_history (mentor_id, actor_id, action, previous_state, next_state, note)
   values (p_mentor_id, p_actor, 'restore', m.verification_state, m.verification_state, left(coalesce(p_reason, 'Restored by administrator'), 3000));
 
-  insert into public.hm_admin_audit_logs (actor_id, action, target_type, target_id, details)
+  insert into public.hm_admin_audit_logs (actor_id, action, subject_type, subject_id, before_state, after_state)
   values (
     p_actor,
     'mentor.restored',
     'mentor',
-    p_mentor_id::text,
-    jsonb_build_object('verification_state', m.verification_state, 'reason', left(coalesce(p_reason, ''), 500))
+    p_mentor_id,
+    jsonb_build_object('verification_state', m.verification_state, 'archived_at', m.archived_at),
+    jsonb_build_object('verification_state', m.verification_state, 'archived_at', null, 'reason', left(coalesce(p_reason, ''), 500))
   );
 
   return true;
