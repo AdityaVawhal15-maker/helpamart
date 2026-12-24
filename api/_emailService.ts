@@ -1,5 +1,8 @@
 import nodemailer from 'nodemailer'
+import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
+
+export type EmailProvider = 'resend' | 'smtp'
 
 export type EmailErrorClass =
   | 'config_missing'
@@ -46,6 +49,26 @@ export interface SmtpTransportLike {
   verify?: () => Promise<unknown>
 }
 
+export interface ResendClientLike {
+  emails: {
+    send(
+      payload: {
+        from: string
+        to: string[]
+        replyTo?: string
+        subject: string
+        html?: string
+        text?: string
+        tags?: Array<{ name: string; value: string }>
+      },
+      options?: { idempotencyKey?: string },
+    ): Promise<{
+      data: { id?: string } | null
+      error: { name?: string; statusCode?: number | null; message?: string } | null
+    }>
+  }
+}
+
 export interface SendEmailInput {
   referenceId: string
   kind: string
@@ -57,14 +80,19 @@ export interface SendEmailInput {
   html?: string
   text?: string
   messageId?: string
+  idempotencyKey?: string
   maxRetries?: number
   db?: SupabaseClient | null
   env?: Record<string, string | undefined>
   transport?: SmtpTransportLike | null
+  resendClient?: ResendClientLike | null
 }
 
 export interface SendEmailResult {
   sent: boolean
+  provider?: EmailProvider
+  providerMessageId?: string
+  deliveryState?: 'accepted' | 'queued' | 'paused' | 'failed' | 'skipped'
   attempts: number
   errorClass?: EmailErrorClass
   errorCode?: string
@@ -83,7 +111,7 @@ export interface ClassifiedSmtpError {
 }
 
 export const DEFAULT_DAILY_EMAIL_LIMIT = 500
-export const MAX_MESSAGE_BYTES = 30 * 1024 * 1024 // Conservative cap below Hostinger's 35 MB limit
+export const MAX_MESSAGE_BYTES = 30 * 1024 * 1024
 export const MAX_TRANSIENT_RETRIES = 2
 export const DEFAULT_QUEUE_BATCH_SIZE = 5
 export const MAX_QUEUE_BATCH_SIZE = 10
@@ -93,8 +121,13 @@ export const CONTACT_IP_WINDOW_SECONDS = 15 * 60
 export const CONTACT_EMAIL_LIMIT = 3
 export const CONTACT_EMAIL_WINDOW_SECONDS = 60 * 60
 
+const RESEND_CIRCUIT_SCOPE = 'circuit:resend:open'
+const SYSTEM_SUBJECT_ID = '00000000-0000-0000-0000-000000000000'
+
 // Per-instance fallback limiter used ONLY when the persistent DB table is unavailable.
 const fallbackRateBuckets = new Map<string, { startedAt: number; hits: number }>()
+// Per-instance Resend circuit cache paired with persistent hm_email_rate_limits row.
+let localResendCircuit: { open: boolean; reason?: string; expiresAt: number } | null = null
 
 export function sanitizeHeaderValue(value: string, maxLen = 180): string {
   return String(value ?? '')
@@ -102,6 +135,12 @@ export function sanitizeHeaderValue(value: string, maxLen = 180): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen)
+}
+
+export function sanitizeTagValue(value: string, maxLen = 64): string {
+  return String(value ?? '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, maxLen) || 'general'
 }
 
 export function isSafeEmailAddress(email: string): boolean {
@@ -124,7 +163,8 @@ export function sanitizeLogText(value: unknown, maxLen = 160): string {
   return String(value ?? '')
     .replace(/[\r\n\0]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .replace(/(password|pass|secret|token|apikey|authorization)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/(password|pass|secret|token|apikey|api_key|authorization)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/\bre_[a-zA-Z0-9_]{8,}\b/g, 're_[REDACTED]')
     .trim()
     .slice(0, maxLen)
 }
@@ -133,9 +173,9 @@ export function resolveFromAddress(
   label?: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  const configured = env.SMTP_FROM?.trim()
+  const configured = env.RESEND_FROM?.trim() || env.SMTP_FROM?.trim()
   let addr = 'hello@helpamart.com'
-  let display = label ? sanitizeHeaderValue(label, 60) : 'HELPAMART'
+  let display = label ? sanitizeHeaderValue(label, 60) : 'Helpamart'
 
   if (configured) {
     const angleMatch = configured.match(/^(.*?)<([^>]+)>$/)
@@ -152,6 +192,36 @@ export function resolveFromAddress(
   }
 
   return `${display} <${addr}>`
+}
+
+/**
+ * Selects the active transactional email provider.
+ * - Resend is primary in Production and whenever RESEND_API_KEY is configured.
+ * - Never falls back from Resend to Hostinger SMTP automatically.
+ * - Hostinger SMTP stays disabled unless HOSTINGER_SMTP_ENABLED === 'true'.
+ */
+export function resolveEmailProvider(
+  env: Record<string, string | undefined> = process.env,
+): EmailProvider {
+  const explicit = (env.EMAIL_PROVIDER || '').trim().toLowerCase()
+  if (explicit === 'resend') return 'resend'
+  if (explicit === 'smtp' || explicit === 'hostinger') return 'smtp'
+  if (env.RESEND_API_KEY?.trim() || env.VERCEL_ENV === 'production') return 'resend'
+  return 'smtp'
+}
+
+export function isHostingerSmtpEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return (env.HOSTINGER_SMTP_ENABLED || '').trim().toLowerCase() === 'true'
+}
+
+export function createResendClient(
+  env: Record<string, string | undefined> = process.env,
+): ResendClientLike | null {
+  const apiKey = env.RESEND_API_KEY?.trim() || ''
+  if (!apiKey) return null
+  return new Resend(apiKey) as unknown as ResendClientLike
 }
 
 /**
@@ -294,6 +364,75 @@ export function classifySmtpError(error: unknown): ClassifiedSmtpError {
   }
 }
 
+export function classifyResendError(error: {
+  name?: string
+  statusCode?: number | null
+  message?: string
+}): ClassifiedSmtpError {
+  const status = Number(error?.statusCode || 0)
+  const name = String(error?.name || '').toLowerCase()
+  const summary = sanitizeLogText(error?.message || error?.name || 'Resend API error', 180)
+  const lower = summary.toLowerCase()
+
+  if (status === 401 || name === 'missing_api_key' || name === 'invalid_api_key' || /invalid api key|unauthorized/.test(lower)) {
+    return {
+      errorClass: 'auth_failed',
+      code: status ? `RESEND_${status}` : 'RESEND_AUTH',
+      summary,
+      retryable: false,
+      tripCircuit: true,
+    }
+  }
+
+  if (status === 403 && /suspend|paused|disabled|domain|not verified|restricted/.test(lower)) {
+    return {
+      errorClass: 'account_suspended',
+      code: 'RESEND_403',
+      summary,
+      retryable: false,
+      tripCircuit: true,
+    }
+  }
+
+  if (status === 429 || name === 'rate_limit_exceeded' || /rate limit|too many requests/.test(lower)) {
+    return {
+      errorClass: 'rate_limited',
+      code: 'RESEND_429',
+      summary,
+      retryable: true,
+      tripCircuit: false,
+    }
+  }
+
+  if (status >= 500 || name === 'application_error' || name === 'internal_server_error') {
+    return {
+      errorClass: 'temporary_smtp',
+      code: status ? `RESEND_${status}` : 'RESEND_5XX',
+      summary,
+      retryable: true,
+      tripCircuit: false,
+    }
+  }
+
+  if (status === 400 || status === 422 || name === 'validation_error') {
+    return {
+      errorClass: 'recipient_rejected',
+      code: status ? `RESEND_${status}` : 'RESEND_VALIDATION',
+      summary,
+      retryable: false,
+      tripCircuit: false,
+    }
+  }
+
+  return {
+    errorClass: 'unknown',
+    code: status ? `RESEND_${status}` : 'RESEND_ERROR',
+    summary,
+    retryable: false,
+    tripCircuit: false,
+  }
+}
+
 export function isMissingTableError(error: unknown): boolean {
   const err = (error ?? {}) as { code?: string; message?: string }
   const code = String(err.code || '')
@@ -313,7 +452,36 @@ export function getDailyEmailLimit(env: Record<string, string | undefined> = pro
   return Math.min(Math.floor(parsed), 900)
 }
 
-export async function isCircuitOpen(db?: SupabaseClient | null): Promise<{ open: boolean; reason?: string }> {
+/**
+ * Provider-isolated circuit breaker check.
+ * - 'smtp' inspects hm_email_circuit_breaker (id='default'), keeping legacy Hostinger paused.
+ * - 'resend' inspects hm_email_rate_limits (scope='circuit:resend:open') so Hostinger 535 never blocks Resend.
+ */
+export async function isCircuitOpen(
+  db?: SupabaseClient | null,
+  provider: EmailProvider = 'smtp',
+): Promise<{ open: boolean; reason?: string }> {
+  if (provider === 'resend') {
+    if (localResendCircuit?.open && localResendCircuit.expiresAt > Date.now()) {
+      return { open: true, reason: localResendCircuit.reason || 'resend_circuit_open' }
+    }
+    if (!db) return { open: false }
+    try {
+      const { data, error } = await db
+        .from('hm_email_rate_limits')
+        .select('scope, expires_at')
+        .eq('scope', RESEND_CIRCUIT_SCOPE)
+        .maybeSingle()
+      if (error || !data) return { open: false }
+      if (Date.parse(String(data.expires_at)) > Date.now()) {
+        return { open: true, reason: 'resend_auth_or_suspension' }
+      }
+      return { open: false }
+    } catch {
+      return { open: false }
+    }
+  }
+
   if (!db) return { open: false }
   try {
     const { data, error } = await db
@@ -338,11 +506,32 @@ export async function tripCircuitBreaker(
   db: SupabaseClient | null | undefined,
   classified: ClassifiedSmtpError,
   referenceId: string,
+  provider: EmailProvider = 'smtp',
 ): Promise<boolean> {
-  // Non-SMTP structured alert log so external log monitors / Vercel alerts trigger immediately.
   console.error(
-    `[EMAIL_ALERT] circuit_breaker=OPEN ref=${referenceId} class=${classified.errorClass} code=${classified.code} reason="${classified.summary}"`,
+    `[EMAIL_ALERT] provider=${provider} circuit_breaker=OPEN ref=${referenceId} class=${classified.errorClass} code=${classified.code} reason="${classified.summary}"`,
   )
+
+  if (provider === 'resend') {
+    const expiresMs = Date.now() + 24 * 60 * 60 * 1000
+    localResendCircuit = { open: true, reason: classified.errorClass, expiresAt: expiresMs }
+    if (!db) return false
+    try {
+      const { error } = await db.from('hm_email_rate_limits').upsert(
+        {
+          scope: RESEND_CIRCUIT_SCOPE,
+          window_started_at: new Date().toISOString(),
+          hits: 1,
+          expires_at: new Date(expiresMs).toISOString(),
+        },
+        { onConflict: 'scope' },
+      )
+      return !error
+    } catch {
+      return false
+    }
+  }
+
   if (!db) return false
   try {
     const now = new Date().toISOString()
@@ -363,6 +552,17 @@ export async function tripCircuitBreaker(
       return false
     }
     return !error
+  } catch {
+    return false
+  }
+}
+
+export async function resetResendCircuitBreaker(db?: SupabaseClient | null): Promise<boolean> {
+  localResendCircuit = null
+  if (!db) return true
+  try {
+    const { error } = await db.from('hm_email_rate_limits').delete().eq('scope', RESEND_CIRCUIT_SCOPE)
+    return !error || isMissingTableError(error)
   } catch {
     return false
   }
@@ -398,7 +598,38 @@ async function recordEmailSendLog(
       status: entry.status,
     })
   } catch {
-    // Non-fatal: logging must never block a legitimate send outcome.
+    // Non-fatal
+  }
+}
+
+async function recordProviderAcceptanceEvent(
+  db: SupabaseClient | null | undefined,
+  entry: {
+    provider: EmailProvider
+    providerMessageId: string
+    referenceId: string
+    kind: string
+    toMasked: string
+    idempotencyKey: string
+  },
+): Promise<void> {
+  if (!db) return
+  try {
+    await db.from('hm_events').insert({
+      subject_id: SYSTEM_SUBJECT_ID,
+      kind: 'email.accepted',
+      dedupe: `email_accept:${entry.provider}:${entry.idempotencyKey}`.slice(0, 180),
+      details: {
+        provider: entry.provider,
+        providerMessageId: entry.providerMessageId,
+        referenceId: entry.referenceId,
+        kind: entry.kind,
+        toMasked: entry.toMasked,
+        deliveryState: 'accepted',
+      },
+    })
+  } catch {
+    // Non-fatal: acceptance event tracking must never fail an accepted send.
   }
 }
 
@@ -422,7 +653,7 @@ export async function takeRateLimit(opts: {
         console.warn(`[EMAIL_LIMIT] fallback limiter engaged: ${sanitizeLogText(error.message)}`)
       }
     } catch {
-      // Fall through to bounded in-memory limiter if persistent RPC unavailable.
+      // Fall through to bounded in-memory limiter
     }
   }
 
@@ -440,6 +671,157 @@ export async function takeRateLimit(opts: {
 
 export function resetFallbackRateLimitsForTests(): void {
   fallbackRateBuckets.clear()
+  localResendCircuit = null
+}
+
+async function sendViaResend(opts: {
+  input: SendEmailInput
+  ref: string
+  to: string
+  from: string
+  safeReplyTo?: string
+  safeSubject: string
+  env: Record<string, string | undefined>
+}): Promise<SendEmailResult> {
+  const { input, ref, to, from, safeReplyTo, safeSubject, env } = opts
+  const client = input.resendClient !== undefined ? input.resendClient : createResendClient(env)
+  if (!client) {
+    console.error(`[email:${ref}] kind=${input.kind} provider=resend RESEND_API_KEY missing`)
+    return {
+      sent: false,
+      provider: 'resend',
+      deliveryState: 'failed',
+      attempts: 0,
+      errorClass: 'config_missing',
+      errorCode: 'RESEND_API_KEY_MISSING',
+      errorSummary: 'Resend API key is not configured.',
+      acceptedCount: 0,
+      rejectedCount: 0,
+    }
+  }
+
+  const idempotencyKey = (input.idempotencyKey || `${input.kind}:${ref}`).slice(0, 180)
+  const maxRetries = Math.min(Math.max(input.maxRetries ?? MAX_TRANSIENT_RETRIES, 0), MAX_TRANSIENT_RETRIES)
+  const maxAttempts = 1 + maxRetries
+  let lastClassified: ClassifiedSmtpError | null = null
+  let attempts = 0
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    attempts = attempt
+    try {
+      const payload = {
+        from,
+        to: [to],
+        ...(safeReplyTo ? { replyTo: safeReplyTo } : {}),
+        subject: safeSubject,
+        ...(input.html ? { html: input.html } : {}),
+        ...(input.text ? { text: input.text } : {}),
+        tags: [
+          { name: 'reference_id', value: sanitizeTagValue(ref, 64) },
+          { name: 'kind', value: sanitizeTagValue(input.kind, 48) },
+        ],
+      }
+      const { data, error } = await client.emails.send(payload, { idempotencyKey })
+
+      if (!error && data?.id) {
+        const providerMessageId = String(data.id)
+        const toMasked = maskRecipient(to)
+        console.info(
+          `[email:${ref}] provider=resend kind=${input.kind} attempt=${attempt} to=${toMasked} status=accepted msgId=${providerMessageId}`,
+        )
+        await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: 'sent' })
+        await recordProviderAcceptanceEvent(input.db, {
+          provider: 'resend',
+          providerMessageId,
+          referenceId: ref,
+          kind: input.kind,
+          toMasked,
+          idempotencyKey,
+        })
+        return {
+          sent: true,
+          provider: 'resend',
+          providerMessageId,
+          deliveryState: 'accepted',
+          attempts,
+          acceptedCount: 1,
+          rejectedCount: 0,
+        }
+      }
+
+      const classified = classifyResendError(error || { message: 'Missing provider message ID' })
+      lastClassified = classified
+      console.error(
+        `[email:${ref}] provider=resend kind=${input.kind} attempt=${attempt} failed class=${classified.errorClass} code=${classified.code} retryable=${classified.retryable} message="${classified.summary}"`,
+      )
+      await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: classified.errorClass })
+
+      if (classified.tripCircuit) {
+        const opened = await tripCircuitBreaker(input.db, classified, ref, 'resend')
+        return {
+          sent: false,
+          provider: 'resend',
+          deliveryState: 'paused',
+          attempts,
+          errorClass: classified.errorClass,
+          errorCode: classified.code,
+          errorSummary: classified.summary,
+          acceptedCount: 0,
+          rejectedCount: 0,
+          circuitOpened: opened || true,
+        }
+      }
+
+      if (!classified.retryable || attempt >= maxAttempts) {
+        return {
+          sent: false,
+          provider: 'resend',
+          deliveryState: 'failed',
+          attempts,
+          errorClass: classified.errorClass,
+          errorCode: classified.code,
+          errorSummary: classified.summary,
+          acceptedCount: 0,
+          rejectedCount: 0,
+        }
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 350 * attempt))
+    } catch (error) {
+      const classified = classifySmtpError(error)
+      lastClassified = classified
+      console.error(
+        `[email:${ref}] provider=resend kind=${input.kind} attempt=${attempt} exception class=${classified.errorClass} code=${classified.code} message="${classified.summary}"`,
+      )
+      await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: classified.errorClass })
+      if (!classified.retryable || attempt >= maxAttempts) {
+        return {
+          sent: false,
+          provider: 'resend',
+          deliveryState: 'failed',
+          attempts,
+          errorClass: classified.errorClass,
+          errorCode: classified.code,
+          errorSummary: classified.summary,
+          acceptedCount: 0,
+          rejectedCount: 0,
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 350 * attempt))
+    }
+  }
+
+  return {
+    sent: false,
+    provider: 'resend',
+    deliveryState: 'failed',
+    attempts,
+    errorClass: lastClassified?.errorClass || 'unknown',
+    errorCode: lastClassified?.code || 'RESEND_ERROR',
+    errorSummary: lastClassified?.summary || 'Resend delivery failed.',
+    acceptedCount: 0,
+    rejectedCount: 0,
+  }
 }
 
 export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailResult> {
@@ -450,6 +832,7 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
   if (!isSafeEmailAddress(to)) {
     return {
       sent: false,
+      deliveryState: 'failed',
       attempts: 0,
       errorClass: 'invalid_recipient',
       errorCode: 'INVALID_RECIPIENT',
@@ -466,6 +849,7 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
   if (payloadBytes > MAX_MESSAGE_BYTES) {
     return {
       sent: false,
+      deliveryState: 'failed',
       attempts: 0,
       errorClass: 'payload_too_large',
       errorCode: 'PAYLOAD_TOO_LARGE',
@@ -475,15 +859,26 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
     }
   }
 
-  const circuit = await isCircuitOpen(input.db)
+  // If a caller injects a mocked SMTP transport (e.g. unit tests) without injecting resendClient,
+  // route directly to the SMTP path so legacy SMTP safety tests continue verifying Hostinger behavior.
+  const provider: EmailProvider =
+    input.resendClient !== undefined
+      ? 'resend'
+      : input.transport !== undefined
+        ? 'smtp'
+        : resolveEmailProvider(env)
+
+  const circuit = await isCircuitOpen(input.db, provider)
   if (circuit.open) {
-    console.warn(`[email:${ref}] kind=${input.kind} skipped circuit_open reason=${circuit.reason}`)
+    console.warn(`[email:${ref}] provider=${provider} kind=${input.kind} skipped circuit_open reason=${circuit.reason}`)
     return {
       sent: false,
+      provider,
+      deliveryState: 'paused',
       attempts: 0,
       errorClass: 'circuit_open',
       errorCode: 'CIRCUIT_OPEN',
-      errorSummary: `SMTP sending paused (${circuit.reason}).`,
+      errorSummary: `${provider === 'resend' ? 'Resend' : 'SMTP'} sending paused (${circuit.reason}).`,
       acceptedCount: 0,
       rejectedCount: 0,
     }
@@ -494,10 +889,35 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
     console.error(`[EMAIL_ALERT] daily_budget_exceeded ref=${ref} limit=${budget.limit}`)
     return {
       sent: false,
+      provider,
+      deliveryState: 'failed',
       attempts: 0,
       errorClass: 'rate_limited',
       errorCode: 'DAILY_LIMIT',
       errorSummary: 'Daily outgoing email budget reached.',
+      acceptedCount: 0,
+      rejectedCount: 0,
+    }
+  }
+
+  const from = input.from || resolveFromAddress(input.fromLabel || 'Helpamart', env)
+
+  if (provider === 'resend') {
+    return sendViaResend({ input, ref, to, from, safeReplyTo, safeSubject, env })
+  }
+
+  // Hostinger SMTP path stays disabled in Production unless explicitly re-enabled via env flag
+  // (or bypassed strictly via an injected unit-test transport).
+  if (input.transport === undefined && !isHostingerSmtpEnabled(env)) {
+    console.warn(`[email:${ref}] provider=smtp kind=${input.kind} skipped hostinger_disabled`)
+    return {
+      sent: false,
+      provider: 'smtp',
+      deliveryState: 'paused',
+      attempts: 0,
+      errorClass: 'circuit_open',
+      errorCode: 'HOSTINGER_DISABLED',
+      errorSummary: 'Hostinger SMTP sending is intentionally disabled.',
       acceptedCount: 0,
       rejectedCount: 0,
     }
@@ -508,6 +928,8 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
     console.error(`[email:${ref}] kind=${input.kind} SMTP configuration missing (check SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS)`)
     return {
       sent: false,
+      provider: 'smtp',
+      deliveryState: 'failed',
       attempts: 0,
       errorClass: 'config_missing',
       errorCode: 'SMTP_NOT_CONFIGURED',
@@ -517,7 +939,6 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
     }
   }
 
-  const from = input.from || resolveFromAddress(input.fromLabel, env)
   const maxRetries = Math.min(Math.max(input.maxRetries ?? MAX_TRANSIENT_RETRIES, 0), MAX_TRANSIENT_RETRIES)
   const maxAttempts = 1 + maxRetries
 
@@ -541,7 +962,7 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
       const response = sanitizeLogText(info.response || '', 160)
 
       console.info(
-        `[email:${ref}] kind=${input.kind} attempt=${attempt} to=${maskRecipient(to)} accepted=[${accepted
+        `[email:${ref}] provider=smtp kind=${input.kind} attempt=${attempt} to=${maskRecipient(to)} accepted=[${accepted
           .map(maskRecipient)
           .join(',')}] rejected=[${rejected.map(maskRecipient).join(',')}] response="${response}"`,
       )
@@ -550,6 +971,9 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
         await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: 'sent' })
         return {
           sent: true,
+          provider: 'smtp',
+          providerMessageId: info.messageId ? String(info.messageId) : undefined,
+          deliveryState: 'accepted',
           attempts,
           acceptedCount: accepted.length,
           rejectedCount: 0,
@@ -566,6 +990,8 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
       await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: 'rejected' })
       return {
         sent: false,
+        provider: 'smtp',
+        deliveryState: 'failed',
         attempts,
         errorClass: lastClassified.errorClass,
         errorCode: lastClassified.code,
@@ -577,14 +1003,16 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
       const classified = classifySmtpError(error)
       lastClassified = classified
       console.error(
-        `[email:${ref}] kind=${input.kind} attempt=${attempt} failed class=${classified.errorClass} code=${classified.code} retryable=${classified.retryable} message="${classified.summary}"`,
+        `[email:${ref}] provider=smtp kind=${input.kind} attempt=${attempt} failed class=${classified.errorClass} code=${classified.code} retryable=${classified.retryable} message="${classified.summary}"`,
       )
       await recordEmailSendLog(input.db, { referenceId: ref, kind: input.kind, status: classified.errorClass })
 
       if (classified.tripCircuit) {
-        const opened = await tripCircuitBreaker(input.db, classified, ref)
+        const opened = await tripCircuitBreaker(input.db, classified, ref, 'smtp')
         return {
           sent: false,
+          provider: 'smtp',
+          deliveryState: 'paused',
           attempts,
           errorClass: classified.errorClass,
           errorCode: classified.code,
@@ -598,6 +1026,8 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
       if (!classified.retryable || attempt >= maxAttempts) {
         return {
           sent: false,
+          provider: 'smtp',
+          deliveryState: 'failed',
           attempts,
           errorClass: classified.errorClass,
           errorCode: classified.code,
@@ -613,6 +1043,8 @@ export async function sendEmailSafe(input: SendEmailInput): Promise<SendEmailRes
 
   return {
     sent: false,
+    provider: 'smtp',
+    deliveryState: 'failed',
     attempts,
     errorClass: lastClassified?.errorClass || 'unknown',
     errorCode: lastClassified?.code || 'UNKNOWN',
@@ -715,6 +1147,7 @@ export interface EmailQueueRow {
   id: string
   reference_id: string
   kind: string
+  idempotency_key?: string
   recipient_email: string
   reply_to: string | null
   subject: string
@@ -730,6 +1163,7 @@ export async function processEmailQueue(
     batchSize?: number
     env?: Record<string, string | undefined>
     transport?: SmtpTransportLike | null
+    resendClient?: ResendClientLike | null
   },
 ): Promise<{
   processed: number
@@ -740,7 +1174,14 @@ export async function processEmailQueue(
   skipped?: string
 }> {
   const env = opts?.env ?? process.env
-  const circuit = await isCircuitOpen(db)
+  const provider: EmailProvider =
+    opts?.resendClient !== undefined
+      ? 'resend'
+      : opts?.transport !== undefined
+        ? 'smtp'
+        : resolveEmailProvider(env)
+
+  const circuit = await isCircuitOpen(db, provider)
   if (circuit.open) {
     return { processed: 0, sent: 0, retried: 0, dead: 0, paused: 0, skipped: 'circuit_open' }
   }
@@ -769,16 +1210,18 @@ export async function processEmailQueue(
     const result = await sendEmailSafe({
       referenceId: job.reference_id,
       kind: job.kind,
+      idempotencyKey: job.idempotency_key || `${job.kind}:${job.reference_id}`,
       to: job.recipient_email,
       replyTo: job.reply_to || undefined,
       subject: job.subject,
       html: job.html_body || undefined,
       text: job.text_body || undefined,
       messageId: `<${job.id}@helpamart.com>`,
-      maxRetries: 0, // Queue processor controls bounded retry backoff.
+      maxRetries: 0,
       db,
       env,
       transport: opts?.transport,
+      resendClient: opts?.resendClient,
     })
 
     const now = new Date().toISOString()
@@ -804,11 +1247,10 @@ export async function processEmailQueue(
         .update({
           status: 'paused',
           last_error_code: result.errorCode || result.errorClass,
-          last_error: result.errorSummary || 'Paused due to SMTP restriction',
+          last_error: result.errorSummary || 'Paused due to provider restriction',
           updated_at: now,
         })
         .eq('id', job.id)
-      // Stop immediately so we never hammer Hostinger with more auth/send attempts.
       break
     }
 
@@ -825,7 +1267,7 @@ export async function processEmailQueue(
           status: 'queued',
           next_retry_at: new Date(Date.now() + backoffMs).toISOString(),
           last_error_code: result.errorCode || result.errorClass || 'RETRY',
-          last_error: result.errorSummary || 'Transient SMTP error',
+          last_error: result.errorSummary || 'Transient delivery error',
           updated_at: now,
         })
         .eq('id', job.id)

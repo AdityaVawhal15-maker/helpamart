@@ -42,7 +42,9 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
     GOOGLE_MEET_ORGANIZER_EMAIL: env.GOOGLE_MEET_ORGANIZER_EMAIL.includes('@'),
     VITE_SUPABASE_PUBLISHABLE_KEY: env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_'),
     'key separation': env.VITE_SUPABASE_PUBLISHABLE_KEY !== env.SUPABASE_SERVICE_ROLE_KEY,
-    'browser variable exposure': !Object.keys(env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN/.test(k)),
+    'browser variable exposure': !Object.keys(env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN|RESEND_API_KEY/.test(k)),
+    'email provider': !env.EMAIL_PROVIDER || ['resend', 'smtp'].includes(env.EMAIL_PROVIDER.trim().toLowerCase()),
+    'resend key': env.EMAIL_PROVIDER?.trim().toLowerCase() !== 'resend' || !!env.RESEND_API_KEY?.trim(),
   }
   const failed = Object.keys(checks).filter(name => !checks[name])
   if (failed.length) throw Error('Production checks failed: '+failed.join(', '))

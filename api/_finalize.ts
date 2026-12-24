@@ -34,8 +34,6 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     return { success: false, error: 'no_email' }
   }
 
-  const from = resolveFromAddress('HELPAMART')
-
   // Validate Meet URL
   if (!opts.meetUrl || !opts.meetUrl.startsWith('https://meet.google.com/')) {
     console.error('[FINALIZE] mentor_email=FAILED (invalid meet URL)')
@@ -99,7 +97,9 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
   const result = await sendEmailSafe({
     referenceId: opts.bookingId,
     kind: 'booking_mentor',
-    from,
+    idempotencyKey: `booking_mentor:${opts.bookingId}`,
+    from: resolveFromAddress('Helpamart'),
+    replyTo: 'hello@helpamart.com',
     to: opts.mentorEmail,
     subject: `New HELPAMART session scheduled — ${opts.serviceTitle}`,
     html,
@@ -131,8 +131,6 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
     console.log('[FINALIZE] mentee_email=SKIPPED (no email)')
     return { success: false, error: 'no_email' }
   }
-
-  const from = resolveFromAddress('HELPAMART')
 
   // Validate Meet URL
   if (!opts.meetUrl || !opts.meetUrl.startsWith('https://meet.google.com/')) {
@@ -197,7 +195,9 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
   const result = await sendEmailSafe({
     referenceId: opts.bookingId,
     kind: 'booking_mentee',
-    from,
+    idempotencyKey: `booking_mentee:${opts.bookingId}`,
+    from: resolveFromAddress('Helpamart'),
+    replyTo: 'hello@helpamart.com',
     to: opts.menteeEmail,
     subject: `HELPAMART session confirmed — ${opts.serviceTitle} with ${opts.mentorName}`,
     html,

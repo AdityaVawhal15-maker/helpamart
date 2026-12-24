@@ -439,10 +439,14 @@ export async function sendUdaanEnrollmentNotification(
 
     inFlightNotificationIds.add(enrollment.id)
 
-    const fromAddress = resolveFromAddress('HELPAMART')
-    const adminRecipient = process.env.UDAAN_NOTIFICATION_EMAIL || 'hello@helpamart.com'
+    const fromAddress = resolveFromAddress('Helpamart')
+    const adminRecipient =
+      process.env.UDAAN_NOTIFICATION_EMAIL ||
+      process.env.CONTACT_NOTIFICATION_EMAIL ||
+      process.env.ADMIN_NOTIFICATION_EMAIL ||
+      'hello@helpamart.com'
 
-    // 3. Send detailed enrollment email to hello@helpamart.com
+    // 3. Send detailed enrollment email to private owner inbox (Reply-To student email)
     const adminSubject = `New Udaan 30 Enrollment — ${targetRecord.full_name}`
     const safeRecord = Object.fromEntries(Object.entries(targetRecord).map(([key, value]) =>
       [key, typeof value === 'string' ? value.replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -453,8 +457,10 @@ export async function sendUdaanEnrollmentNotification(
     const adminSend = await sendEmailSafe({
       referenceId: targetRecord.id,
       kind: 'udaan_admin',
+      idempotencyKey: `udaan_admin:${targetRecord.id}`,
       to: adminRecipient,
       from: fromAddress,
+      replyTo: targetRecord.email || 'hello@helpamart.com',
       subject: adminSubject,
       text: adminText,
       html: adminHtml,
@@ -485,8 +491,10 @@ export async function sendUdaanEnrollmentNotification(
       const studentSend = await sendEmailSafe({
         referenceId: targetRecord.id,
         kind: 'udaan_student',
+        idempotencyKey: `udaan_student:${targetRecord.id}`,
         to: targetRecord.email,
         from: fromAddress,
+        replyTo: 'hello@helpamart.com',
         subject: `Your Udaan 30 Mentorship is Confirmed! — ${targetRecord.journey}`,
         html: buildStudentConfirmationHtml(safeRecord),
         maxRetries: 1,

@@ -4,17 +4,21 @@ import {serverDb} from './_auth.js'
 import {processJobs} from './_operations.js'
 import {processEmailQueue} from './_emailService.js'
 import {handleContactEnquiry, handlePublicCareers} from './_careers.js'
+import {handleResendWebhook} from './_resendWebhook.js'
+import {resolveEmailProvider} from './_emailService.js'
 
 export default async function handler(req:VercelRequest,res:VercelResponse) {
   const route=typeof req.query?.route==='string'?req.query.route:''
   if(route==='careers') return await handlePublicCareers(req,res)
   if(route==='contact') return await handleContactEnquiry(req,res)
+  if(route==='resend-webhook') return await handleResendWebhook(req,res)
   res.setHeader('Cache-Control','no-store')
   const requestId=crypto.randomUUID()
   const url='https://evprwbxuwrmevnutrfpj.supabase.co'
   const matched=process.env.SUPABASE_URL===url && process.env.VITE_SUPABASE_URL===url
   const operations=process.env.HELPAMART_OPERATIONS==='enabled'
-  const summary={requestId,project:matched?'evprwbxuwrmevnutrfpj':null,matched,operations,publicSchema:false,serverSchema:false}
+  const emailProvider=resolveEmailProvider(process.env)
+  const summary={requestId,project:matched?'evprwbxuwrmevnutrfpj':null,matched,operations,emailProvider,publicSchema:false,serverSchema:false}
   if(req.method!=='GET') return res.status(405).end()
   try{
     if(!matched || !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_')) throw Error()

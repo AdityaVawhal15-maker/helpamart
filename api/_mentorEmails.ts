@@ -221,13 +221,14 @@ export async function dispatchMentorNotification(opts: {
   }
 
   const msg = buildMentorEmail(opts.payload)
-  const from = resolveFromAddress('HELPAMART', env)
+  const from = resolveFromAddress('Helpamart', env)
   const ref = `${opts.payload.kind}:${opts.payload.mentorId.slice(0, 8)}`
   const idempotencyKey = `${opts.payload.kind}:${opts.payload.mentorId}:${opts.payload.revisionId || 'latest'}`
 
   const sendRes = await sendEmailSafe({
     referenceId: ref,
     kind: opts.payload.kind,
+    idempotencyKey,
     to: recipient,
     from,
     replyTo: 'hello@helpamart.com',

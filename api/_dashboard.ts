@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { isMissingTableError } from './_emailService.js'
+import {
+  isCircuitOpen,
+  isHostingerSmtpEnabled,
+  isMissingTableError,
+  resetResendCircuitBreaker,
+  resolveEmailProvider,
+} from './_emailService.js'
 
 const views: Record<string, [string, string, string, boolean?]> = {
   users: ['hm_profiles', 'id,full_name,email,updated_at', 'updated_at'],
@@ -33,6 +39,11 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
   const enabled = process.env.HELPAMART_OPERATIONS === 'enabled'
   if (req.method === 'POST') {
     const { action, subject, value = '' } = req.body || {}
+    if (action === 'circuit.reset.resend') {
+      const ok = await resetResendCircuitBreaker(db)
+      if (!ok) return res.status(503).json({ error: 'Could not reset Resend circuit breaker.' })
+      return res.json({ saved: true })
+    }
     if (action === 'circuit.reset') {
       const { error } = await db
         .from('hm_email_circuit_breaker')
@@ -170,6 +181,7 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
     } catch {
       // Optional table
     }
+    const resendCircuit = await isCircuitOpen(db, 'resend')
     return res.json({
       enabled,
       rows: [],
@@ -179,8 +191,12 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
         mentorShareBps: 7000,
         platformShareBps: 3000,
         dailyEmailLimit: Number(process.env.EMAIL_DAILY_LIMIT || 500),
-        smtpSender: 'hello@helpamart.com',
+        primaryProvider: resolveEmailProvider(process.env),
+        resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+        hostingerSmtpEnabled: isHostingerSmtpEnabled(process.env),
+        smtpSender: 'Helpamart <hello@helpamart.com>',
         circuit,
+        resendCircuit,
       },
     })
   }

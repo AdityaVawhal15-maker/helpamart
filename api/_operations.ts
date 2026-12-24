@@ -51,6 +51,8 @@ async function deliver(db:SupabaseClient) {
     const result=await sendEmailSafe({
       referenceId:job.id,
       kind:event.data.kind,
+      idempotencyKey:`ops:${job.id}`,
+      replyTo:'hello@helpamart.com',
       to:email,
       subject,
       messageId:'<'+job.id+'@helpamart.com>',

@@ -33,6 +33,10 @@
       "destination": "/api/health?route=contact"
     },
     {
+      "source": "/api/resend-webhook",
+      "destination": "/api/health?route=resend-webhook"
+    },
+    {
       "source": "/api/admin-careers",
       "destination": "/api/admin-mentors?view=careers"
     },

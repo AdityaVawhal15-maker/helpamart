@@ -132,7 +132,7 @@ export default function Contact() {
                   regarding <span className="font-semibold text-ink">{topic}</span> has been{' '}
                   {submittedDelayed
                     ? 'saved securely (email confirmation may be delayed)'
-                    : 'routed to our team'}{' '}
+                    : 'saved securely and queued for our team'}{' '}
                   (reference{' '}
                   <span className="font-mono font-semibold text-ink">{submittedRef}</span>). For
                   follow-ups, email{' '}

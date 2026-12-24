@@ -708,16 +708,22 @@ export default function MentorReview() {
               </div>
 
               <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-3 text-sm">
-                <h2 className="text-base font-semibold text-ink">Email Safety &amp; Circuit Breaker</h2>
-                <p>Official sender: <strong>{String((settingsData as any)?.smtpSender || 'hello@helpamart.com')}</strong></p>
-                <p>Daily sending cap: <strong>{String((settingsData as any)?.dailyEmailLimit || 500)} / 24h</strong> (Hostinger max: 1,000)</p>
+                <h2 className="text-base font-semibold text-ink">Email Providers &amp; Circuit Breakers</h2>
+                <p>Primary provider: <strong className="uppercase">{String((settingsData as any)?.primaryProvider || 'resend')}</strong> ({(settingsData as any)?.resendConfigured ? 'API key configured' : 'API key missing'})</p>
+                <p>Official sender: <strong>{String((settingsData as any)?.smtpSender || 'Helpamart <hello@helpamart.com>')}</strong></p>
+                <p>Daily sending cap: <strong>{String((settingsData as any)?.dailyEmailLimit || 500)} / 24h</strong></p>
                 <p>
-                  Circuit state:{' '}
-                  <StatusPill value={String((settingsData as any)?.circuit?.state || 'unknown')} />
+                  Resend circuit:{' '}
+                  <StatusPill value={(settingsData as any)?.resendCircuit?.open ? 'paused' : 'closed'} />
+                </p>
+                <p>
+                  Hostinger SMTP:{' '}
+                  <StatusPill value={(settingsData as any)?.hostingerSmtpEnabled ? 'enabled' : 'paused'} />{' '}
+                  <span className="text-xs text-secondary">(legacy circuit: {String((settingsData as any)?.circuit?.state || 'unknown')})</span>
                 </p>
                 {(settingsData as any)?.circuit?.available && (settingsData as any)?.circuit?.state === 'open' && (
-                  <button type="button" disabled={busy} onClick={() => void resetCircuitBreaker()} className="btn-ink mt-2">
-                    Reset circuit breaker
+                  <button type="button" disabled={busy} onClick={() => void resetCircuitBreaker()} className="btn-outline mt-2 text-xs">
+                    Reset Hostinger SMTP circuit
                   </button>
                 )}
               </div>

@@ -539,18 +539,23 @@ export async function dispatchContactEnquiryEmail(opts: {
   db?: SupabaseClient | null
   env?: Record<string, string | undefined>
   transport?: SmtpTransportLike | null
+  resendClient?: import('./_emailService.js').ResendClientLike | null
 }): Promise<{
   saved: boolean
   sent: boolean
   queued: boolean
   acknowledged: boolean
+  provider?: string
+  deliveryState?: string
+  ownerMessageId?: string
+  customerMessageId?: string
   ownerStatus: string
   customerStatus: string
   errorClass?: string
 }> {
   const env = opts.env ?? process.env
   const privateInbox = resolvePrivateInbox('contact', env)
-  const from = resolveFromAddress('Helpamart Enquiries', env)
+  const from = resolveFromAddress('Helpamart', env)
   const ref = opts.data.referenceId
 
   // 1. Durable submission-first persistence in hm_contact_enquiries.
@@ -574,16 +579,20 @@ export async function dispatchContactEnquiryEmail(opts: {
   const ownerMsg = buildContactEnquiryEmail(opts.data)
   const customerMsg = buildContactAcknowledgementEmail(opts.data)
 
-  // 2. Send owner notification (zero retries on EAUTH/535/suspension via sendEmailSafe).
+  // 2. Send owner notification (zero retries on fatal auth/suspension errors).
   let ownerStatus: 'sent' | 'queued' | 'paused' | 'failed' = 'failed'
   let ownerErrorClass: string | undefined
   let ownerErrorCode: string | undefined
   let ownerErrorSummary: string | undefined
+  let ownerMessageId: string | undefined
+  let ownerProvider: string | undefined
+  let customerMessageId: string | undefined
 
   if (privateInbox) {
     const ownerRes = await sendEmailSafe({
       referenceId: ref,
       kind: 'contact_owner',
+      idempotencyKey: `contact_owner:${ref}`,
       to: privateInbox,
       from,
       replyTo: isSafeEmailAddress(opts.data.email) ? opts.data.email : undefined,
@@ -594,9 +603,12 @@ export async function dispatchContactEnquiryEmail(opts: {
       db: opts.db,
       env,
       transport: opts.transport,
+      resendClient: opts.resendClient,
     })
+    ownerProvider = ownerRes.provider
     if (ownerRes.sent) {
       ownerStatus = 'sent'
+      ownerMessageId = ownerRes.providerMessageId
     } else {
       ownerErrorClass = ownerRes.errorClass
       ownerErrorCode = ownerRes.errorCode
@@ -646,6 +658,7 @@ export async function dispatchContactEnquiryEmail(opts: {
       const custRes = await sendEmailSafe({
         referenceId: ref,
         kind: 'contact_acknowledgement',
+        idempotencyKey: `contact_acknowledgement:${ref}`,
         to: opts.data.email,
         from,
         replyTo: 'hello@helpamart.com',
@@ -656,9 +669,11 @@ export async function dispatchContactEnquiryEmail(opts: {
         db: opts.db,
         env,
         transport: opts.transport,
+        resendClient: opts.resendClient,
       })
       if (custRes.sent) {
         customerStatus = 'sent'
+        customerMessageId = custRes.providerMessageId
       } else if (opts.db) {
         const queuedCust = await enqueueEmailJob(opts.db, {
           referenceId: ref,
@@ -721,6 +736,10 @@ export async function dispatchContactEnquiryEmail(opts: {
     sent: ownerStatus === 'sent',
     queued,
     acknowledged: customerStatus === 'sent',
+    provider: ownerProvider,
+    deliveryState: ownerStatus === 'sent' ? 'accepted' : queued ? 'queued' : 'failed',
+    ownerMessageId,
+    customerMessageId,
     ownerStatus,
     customerStatus,
     errorClass: ownerErrorClass,
