@@ -12,9 +12,12 @@ export function Protected({children, admin=false}: {children: ReactNode; admin?:
 }
 
 function AdminChallenge({children}: {children:ReactNode}) {
+  const { logout } = useAuth()
   const [access,setAccess] = useState<'checking'|'denied'|'enroll'|'verify'|'verified'>('checking')
   const [factor,setFactor] = useState('')
   const [qr,setQr] = useState('')
+  const [manualKey,setManualKey] = useState('')
+  const [copiedKey,setCopiedKey] = useState(false)
   const [code,setCode] = useState('')
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -54,6 +57,7 @@ function AdminChallenge({children}: {children:ReactNode}) {
       const image = data.totp.qr_code
       if (!image.startsWith('data:image/svg+xml;utf-8,')) throw Error()
       setQr('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(image.slice(image.indexOf(',')+1)))
+      setManualKey(data.totp.secret || '')
       setFactor(data.id)
       setAccess('verify')
     } catch {
@@ -69,6 +73,7 @@ function AdminChallenge({children}: {children:ReactNode}) {
       const {error} = await supabase.auth.mfa.challengeAndVerify({factorId:factor,code})
       if (error) throw error
       setQr('')
+      setManualKey('')
       const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
       const {data:{user}} = await supabase.auth.getUser()
       if (assurance.error || assurance.data.currentLevel !== 'aal2' || !user ||
@@ -79,21 +84,143 @@ function AdminChallenge({children}: {children:ReactNode}) {
       setError('Verification failed. Check your code and device clock, then retry.')
     } finally { setCode(''); setBusy(false) }
   }
+  async function copyManualKey() {
+    if (!manualKey) return
+    try {
+      await navigator.clipboard.writeText(manualKey)
+      setCopiedKey(true)
+      setTimeout(() => setCopiedKey(false), 2000)
+    } catch {
+      setCopiedKey(false)
+    }
+  }
   if(access==='verified') return children
-  return <main className="max-w-lg mx-auto px-6 py-32 min-h-screen">
-    <h1 className="text-display-md mb-4">Administrator access</h1>
-    {access==='checking' && 'Checking permissions…'}
-    {access==='denied' && 'Unable to verify administrator permissions.'}
-    {access==='enroll' && <button className="btn-ink" disabled={busy} onClick={()=>void startEnroll()}>Set up authenticator</button>}
-    {access==='verify' && <>
-      {qr && <><p>Scan this private code with your authenticator.</p><img alt="Authenticator enrollment QR code" className="w-52" src={qr}/></>}
-      <form onSubmit={e=>{e.preventDefault();void verify()}}>
-        <label className="field-label">Authenticator code<input className="field-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
-        <button className="btn-ink" type="submit" disabled={busy || !/^\d{6}$/.test(code)}>Verify code</button>
-      </form>
-    </>}
-    <p role="alert">{error}</p>
-  </main>
+  return (
+    <main className="min-h-screen bg-ivory flex items-center justify-center px-5 py-24">
+      <div className="w-full max-w-md bg-white border border-warm-grey rounded-3xl p-8 sm:p-10 shadow-[var(--shadow-soft)] space-y-6">
+        <div className="flex flex-col items-center text-center gap-3">
+          <img
+            src="/brand/helpamart-monogram.svg"
+            alt="Helpamart"
+            width={40}
+            height={39}
+            className="h-10 w-auto"
+          />
+          <span className="inline-flex items-center rounded-full bg-lavender px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink">
+            Security Verification
+          </span>
+          <h1 className="text-display-md text-ink">Administrator access</h1>
+        </div>
+
+        {access==='checking' && (
+          <div className="py-6 text-center space-y-3" role="status" aria-live="polite">
+            <div className="w-7 h-7 rounded-full border-2 border-ink border-t-transparent animate-spin mx-auto" />
+            <p className="text-sm text-secondary">Checking permissions…</p>
+          </div>
+        )}
+
+        {access==='denied' && (
+          <div className="space-y-4 text-center" role="alert">
+            <p className="text-sm font-medium text-ink">Unable to verify administrator permissions.</p>
+            <p className="text-xs text-secondary leading-relaxed">
+              This workspace requires a verified owner administrator account with authenticator MFA enabled.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => { void logout() }}
+              >
+                Switch account
+              </button>
+              <Link to="/" className="btn-ink">
+                Return home
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {access==='enroll' && (
+          <div className="space-y-4 text-center">
+            <p className="text-sm text-secondary leading-relaxed">
+              Protect the Helpamart Admin Command Center by enrolling a TOTP authenticator app such as Google Authenticator or Microsoft Authenticator.
+            </p>
+            <button className="btn-ink w-full justify-center" disabled={busy} onClick={()=>void startEnroll()}>
+              {busy ? 'Generating setup code…' : 'Set up authenticator'}
+            </button>
+          </div>
+        )}
+
+        {access==='verify' && (
+          <div className="space-y-5">
+            {qr ? (
+              <div className="space-y-4 text-center">
+                <p className="text-sm text-secondary">
+                  Scan this private QR code with Google Authenticator or Microsoft Authenticator, then enter the 6-digit code below.
+                </p>
+                <div className="inline-flex p-3 bg-white border border-warm-grey rounded-2xl mx-auto">
+                  <img alt="Authenticator enrollment QR code" className="w-48 h-48" src={qr}/>
+                </div>
+                {manualKey && (
+                  <div className="bg-ivory border border-warm-grey rounded-xl p-3 text-left">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-secondary mb-1">Manual setup key</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <code className="text-xs font-mono text-ink break-all">{manualKey}</code>
+                      <button
+                        type="button"
+                        onClick={() => void copyManualKey()}
+                        className="text-xs font-semibold text-ink underline underline-offset-2 shrink-0"
+                      >
+                        {copiedKey ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-secondary text-center">
+                Enter the current 6-digit code from your authenticator app to unlock this session.
+              </p>
+            )}
+
+            <form className="space-y-4" onSubmit={e=>{e.preventDefault();void verify()}}>
+              <label className="field-label block text-center">
+                Authenticator code
+                <input
+                  className="field-input mt-2 text-center font-mono text-2xl tracking-[0.45em]"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={code}
+                  disabled={busy}
+                  autoFocus
+                  onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}
+                />
+              </label>
+              <button className="btn-ink w-full justify-center" type="submit" disabled={busy || !/^\d{6}$/.test(code)}>
+                {busy ? 'Verifying…' : 'Verify code'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-xl bg-coral/15 border border-coral px-3.5 py-2.5 text-xs font-medium text-ink text-center">
+            {error}
+          </p>
+        )}
+
+        {access !== 'checking' && access !== 'denied' && (
+          <div className="pt-2 border-t border-warm-grey text-center">
+            <button type="button" onClick={() => { void logout() }} className="text-xs text-secondary hover:text-ink underline underline-offset-4">
+              Sign out
+            </button>
+          </div>
+        )}
+      </div>
+    </main>
+  )
 }
 
 export default function AccountSecurity() {

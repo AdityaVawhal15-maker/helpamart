@@ -1,46 +1,207 @@
-import type {SupabaseClient} from '@supabase/supabase-js'
-import type {VercelRequest,VercelResponse} from '@vercel/node'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { VercelRequest, VercelResponse } from '@vercel/node'
+import { isMissingTableError } from './_emailService.js'
 
-const views: Record<string,[string,string,string,boolean?]>={
-  users:['hm_profiles','id,full_name,updated_at','updated_at'],
-  bookings:['hm_bookings','id,service_title,status,start_at,end_at,payment_status','start_at'],
-  payments:['hm_bookings','id,price_cents,currency,payment_status,paid_at,cashfree_order_id','created_at'],
-  refunds:['hm_bookings','id,price_cents,currency,payment_status,status,cashfree_order_id','updated_at'],
-  community:['hm_moderation','id,reason,state,created_at,post:hm_community_posts(title,body),reply:hm_community_replies(body)','created_at',true],
-  udaan:['hm_udaan_enrollments','id,journey,payment_status,amount_cents,enrollment_status,mentor_id,ends_at','created_at'],
-  notifications:['hm_deliveries','id,state,attempts,due_at,event:hm_events(kind)','updated_at',true],
-  audit:['hm_review_history','id,mentor_id,actor_id,action,previous_state,next_state,note,created_at','created_at'],
-  operations:['hm_events','id,kind,actor_id,subject_id,details,created_at','created_at',true],
+const views: Record<string, [string, string, string, boolean?]> = {
+  users: ['hm_profiles', 'id,full_name,email,updated_at', 'updated_at'],
+  mentors: ['hm_mentors', 'id,name,role,company,slug,status,verification_state,is_verified,archived_at,language_details,services,updated_at', 'updated_at'],
+  bookings: ['hm_bookings', 'id,service_title,status,start_at,end_at,price_cents,currency,payment_status,mentor_id', 'start_at'],
+  payments: ['hm_bookings', 'id,service_title,price_cents,currency,payment_status,paid_at,cashfree_order_id,status', 'created_at'],
+  payouts: ['hm_payouts', 'id,mentor_id,amount_cents,currency,status,created_at,paid_at', 'created_at'],
+  refunds: ['hm_bookings', 'id,price_cents,currency,payment_status,status,cashfree_order_id', 'updated_at'],
+  community: ['hm_moderation', 'id,reason,state,created_at,post:hm_community_posts(title,body),reply:hm_community_replies(body)', 'created_at', true],
+  udaan: ['hm_udaan_enrollments', 'id,full_name,journey,payment_status,amount_cents,enrollment_status,mentor_id,ends_at', 'created_at'],
+  enquiries: ['hm_contact_enquiries', 'id,reference_id,name,email,topic,message,owner_email_status,customer_email_status,created_at', 'created_at'],
+  notifications: ['hm_email_queue', 'id,reference_id,kind,recipient_email,status,attempts,max_attempts,last_error_code,last_error,next_retry_at,sent_at,created_at', 'created_at'],
+  audit: ['hm_review_history', 'id,mentor_id,actor_id,action,previous_state,next_state,note,created_at', 'created_at'],
+  operations: ['hm_events', 'id,kind,actor_id,subject_id,details,created_at', 'created_at', true],
 }
-export async function dashboard(db:SupabaseClient,userId:string,req:VercelRequest,res:VercelResponse){
-  const enabled=process.env.HELPAMART_OPERATIONS==='enabled'
-  if(req.method==='POST'){
-    const {action,subject,value=''}=req.body||{}
-    if(!enabled || typeof subject!=='string' || !/^[a-f0-9-]{36}$/.test(subject) ||
-      typeof value!=='string' || value.length>400 || !['notify','udaan.assign','udaan.complete','booking.cancel','delivery.retry','hidden','dismissed'].includes(action)) return res.status(400).json({error:'Action unavailable.'})
-    const result=['hidden','dismissed'].includes(action)?
-      await db.rpc('hm_moderate',{report:subject,actor:userId,decision:action}):
-      await db.rpc('hm_manage',{subject,actor:userId,action,value})
-    if(result.error || !result.data) return res.status(409).json({error:'Action declined. Refresh the current record.'})
-    return res.json({saved:true})
+
+async function safeCount(db: SupabaseClient, table: string, configure?: (q: any) => any): Promise<number> {
+  try {
+    let q: any = db.from(table).select('id', { count: 'exact', head: true })
+    if (configure) q = configure(q)
+    const { count, error } = await q
+    if (error) return 0
+    return count || 0
+  } catch {
+    return 0
   }
-  const view=String(req.query.view)
-  if(view==='overview'){
-    const counts=await Promise.all(['hm_profiles','hm_mentors','hm_bookings','hm_udaan_enrollments'].map(async table=>{
-      const result=await db.from(table).select('id',{count:'exact',head:true})
-      if(result.error) throw result.error
-      return [table.slice(3),result.count]
-    }))
-    return res.json({counts:Object.fromEntries(counts),enabled})
+}
+
+export async function dashboard(db: SupabaseClient, userId: string, req: VercelRequest, res: VercelResponse) {
+  const enabled = process.env.HELPAMART_OPERATIONS === 'enabled'
+  if (req.method === 'POST') {
+    const { action, subject, value = '' } = req.body || {}
+    if (action === 'circuit.reset') {
+      const { error } = await db
+        .from('hm_email_circuit_breaker')
+        .upsert({ id: 'default', state: 'closed', reason: null, last_error_code: null, last_error: null, updated_at: new Date().toISOString() })
+      if (error) return res.status(503).json({ error: isMissingTableError(error) ? 'Email reliability migration pending.' : 'Could not reset circuit breaker.' })
+      return res.json({ saved: true })
+    }
+    if (
+      !enabled ||
+      typeof subject !== 'string' ||
+      !/^[a-f0-9-]{36}$/.test(subject) ||
+      typeof value !== 'string' ||
+      value.length > 400 ||
+      !['notify', 'udaan.assign', 'udaan.complete', 'booking.cancel', 'delivery.retry', 'hidden', 'dismissed'].includes(action)
+    ) {
+      return res.status(400).json({ error: 'Action unavailable.' })
+    }
+    const result = ['hidden', 'dismissed'].includes(action)
+      ? await db.rpc('hm_moderate', { report: subject, actor: userId, decision: action })
+      : await db.rpc('hm_manage', { subject, actor: userId, action, value })
+    if (result.error || !result.data) return res.status(409).json({ error: 'Action declined. Refresh the current record.' })
+    return res.json({ saved: true })
   }
-  const offset=Number(req.query.offset||0)
-  if(!Object.hasOwn(views,view) || !Number.isSafeInteger(offset) || offset<0 || offset>100000) return res.status(400).end()
-  const [table,fields,order,advanced]=views[view]
-  if(advanced && !enabled) return res.status(503).json({error:'Operations migration pending.'})
-  let query=db.from(table).select(fields).order(order,{ascending:false}).order('id').range(offset,offset+19)
-  if(view==='payments') query=query.gt('price_cents',0)
-  if(view==='refunds') query=query.or('payment_status.eq.refunded,and(status.eq.cancelled,payment_status.eq.completed)')
-  const result=await query
-  if(result.error) throw result.error
-  return res.json({rows:result.data,enabled})
+
+  const view = String(req.query.view)
+  if (view === 'overview') {
+    const [
+      profiles,
+      mentorsTotal,
+      mentorsSubmitted,
+      mentorsUnderReview,
+      mentorsChanges,
+      mentorsApproved,
+      mentorsPublished,
+      mentorsSuspended,
+      bookingsTotal,
+      bookingsUpcoming,
+      bookingsCompleted,
+      bookingsCancelled,
+      udaanTotal,
+      enquiriesCount,
+      failedEmailCount,
+    ] = await Promise.all([
+      safeCount(db, 'hm_profiles'),
+      safeCount(db, 'hm_mentors', q => q.is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('verification_state', 'submitted').is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('verification_state', 'under_review').is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('verification_state', 'changes_requested').is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('verification_state', 'approved').is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('status', 'published').is('archived_at', null)),
+      safeCount(db, 'hm_mentors', q => q.eq('verification_state', 'suspended').is('archived_at', null)),
+      safeCount(db, 'hm_bookings'),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'confirmed').gt('start_at', new Date().toISOString())),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'completed')),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'cancelled')),
+      safeCount(db, 'hm_udaan_enrollments'),
+      safeCount(db, 'hm_contact_enquiries'),
+      safeCount(db, 'hm_email_queue', q => q.in('status', ['paused', 'dead'])),
+    ])
+
+    let grossRevenueCents = 0
+    try {
+      const { data: paid } = await db
+        .from('hm_bookings')
+        .select('price_cents')
+        .eq('payment_status', 'completed')
+        .gt('price_cents', 0)
+        .limit(1000)
+      if (Array.isArray(paid)) {
+        grossRevenueCents = paid.reduce((sum, r) => sum + (Number(r.price_cents) || 0), 0)
+      }
+    } catch {
+      grossRevenueCents = 0
+    }
+
+    const mentorEarningsCents = Math.floor((grossRevenueCents * 7000 + 5000) / 10000)
+    const platformCommissionCents = grossRevenueCents - mentorEarningsCents
+
+    let circuitState: { state: string; reason: string | null; available: boolean } = {
+      state: 'unknown',
+      reason: null,
+      available: false,
+    }
+    try {
+      const { data: cb, error: cbErr } = await db
+        .from('hm_email_circuit_breaker')
+        .select('state, reason')
+        .eq('id', 'default')
+        .maybeSingle()
+      if (!cbErr && cb) {
+        circuitState = { state: cb.state, reason: cb.reason, available: true }
+      }
+    } catch {
+      circuitState = { state: 'unknown', reason: null, available: false }
+    }
+
+    return res.json({
+      counts: {
+        profiles,
+        mentors: mentorsTotal,
+        submitted: mentorsSubmitted,
+        under_review: mentorsUnderReview,
+        changes_requested: mentorsChanges,
+        approved: mentorsApproved,
+        published: mentorsPublished,
+        suspended: mentorsSuspended,
+        bookings: bookingsTotal,
+        upcoming_sessions: bookingsUpcoming,
+        completed_sessions: bookingsCompleted,
+        cancelled_bookings: bookingsCancelled,
+        udaan_enrollments: udaanTotal,
+        contact_enquiries: enquiriesCount,
+        failed_notifications: failedEmailCount,
+      },
+      revenue: {
+        grossRevenueCents,
+        mentorEarningsCents,
+        platformCommissionCents,
+        currency: 'INR',
+      },
+      circuitState,
+      enabled,
+    })
+  }
+
+  if (view === 'settings') {
+    let circuit = { state: 'unknown', reason: null as string | null, last_error_code: null as string | null, available: false }
+    try {
+      const { data, error } = await db
+        .from('hm_email_circuit_breaker')
+        .select('state, reason, last_error_code')
+        .eq('id', 'default')
+        .maybeSingle()
+      if (!error && data) circuit = { ...data, available: true }
+    } catch {
+      // Optional table
+    }
+    return res.json({
+      enabled,
+      rows: [],
+      settings: {
+        minSessionPriceCents: 4900,
+        maxSessionPriceCents: 5000000,
+        mentorShareBps: 7000,
+        platformShareBps: 3000,
+        dailyEmailLimit: Number(process.env.EMAIL_DAILY_LIMIT || 500),
+        smtpSender: 'hello@helpamart.com',
+        circuit,
+      },
+    })
+  }
+
+  const offset = Number(req.query.offset || 0)
+  if (!Object.hasOwn(views, view) || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    return res.status(400).end()
+  }
+  const [table, fields, order, advanced] = views[view]
+  if (advanced && !enabled) return res.status(503).json({ error: 'Operations workflows await activation.' })
+
+  let query = db.from(table).select(fields).order(order, { ascending: false }).order('id').range(offset, offset + 19)
+  if (view === 'payments') query = query.gt('price_cents', 0)
+  if (view === 'refunds') query = query.or('payment_status.eq.refunded,and(status.eq.cancelled,payment_status.eq.completed)')
+
+  const result = await query
+  if (result.error) {
+    if (isMissingTableError(result.error)) {
+      return res.json({ rows: [], enabled, migrationPending: true, table })
+    }
+    throw result.error
+  }
+  return res.json({ rows: result.data, enabled })
 }

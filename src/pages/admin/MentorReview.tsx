@@ -1,94 +1,789 @@
-import Operations from './Operations'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Activity,
+  AlertCircle,
+  Bell,
+  Briefcase,
+  CalendarCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  CreditCard,
+  ExternalLink,
+  FileText,
+  LayoutDashboard,
+  Mail,
+  Menu,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
-import { Link } from 'react-router-dom'
+import { calculateRevenueSplit, formatInr } from '@/lib/revenue'
 
-const transitions: Record<string,string[]> = {
-  submitted:['start','approve','changes_requested','reject'], under_review:['approve','changes_requested','reject'],
-  approved:['suspend'], suspended:['reactivate'],
+type SectionId =
+  | 'overview'
+  | 'applications'
+  | 'mentors'
+  | 'users'
+  | 'bookings'
+  | 'payments'
+  | 'payouts'
+  | 'enquiries'
+  | 'udaan'
+  | 'notifications'
+  | 'audit'
+  | 'settings'
+
+type Application = {
+  id: string
+  user_id?: string
+  slug?: string
+  updated_at: string
+  name: string
+  role: string
+  company?: string
+  location?: string
+  intro?: string
+  about?: string
+  photo_url?: string
+  verification_state: string
+  status?: string
+  archived_at?: string | null
+  skills?: string[]
+  categories?: string[]
+  education?: string
+  years_experience?: number
+  linkedin_url?: string
+  website_url?: string
+  language_details?: Array<{ name?: string; code?: string }>
+  services?: Array<{ title?: string; durationMinutes?: number; priceCents?: number; currency?: string }>
+  review_requested_at?: string
+  history?: Array<{ action: string; note?: string; previous_state?: string; next_state?: string; created_at: string }>
 }
-type Application = { verification_state:string; id: string; updated_at: string; name: string; role: string; photo_url?: string; [key: string]: unknown }
 
-async function reviewRequest(body?: object,offset=0,state="submitted") {
+const SIDEBAR_ITEMS: Array<{ id: SectionId; label: string; icon: typeof LayoutDashboard }> = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'applications', label: 'Mentor Applications', icon: ClipboardCheck },
+  { id: 'mentors', label: 'Mentor Directory', icon: Users },
+  { id: 'users', label: 'Students', icon: Users },
+  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'payments', label: 'Revenue & Payments', icon: CreditCard },
+  { id: 'payouts', label: 'Mentor Payouts', icon: Wallet },
+  { id: 'enquiries', label: 'Contact Enquiries', icon: Mail },
+  { id: 'udaan', label: 'Udaan 30', icon: Sparkles },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'audit', label: 'Audit Logs', icon: FileText },
+  { id: 'settings', label: 'Platform Settings', icon: Settings },
+]
+
+const TRANSITIONS: Record<string, string[]> = {
+  submitted: ['start', 'approve', 'changes_requested', 'reject'],
+  under_review: ['approve', 'changes_requested', 'reject'],
+  changes_requested: ['start', 'approve', 'reject'],
+  approved: ['suspend'],
+  suspended: ['reactivate'],
+}
+
+const STATUS_BADGE: Record<string, string> = {
+  submitted: 'bg-lavender text-ink',
+  under_review: 'bg-lavender/70 text-ink',
+  changes_requested: 'bg-coral/20 text-ink',
+  approved: 'bg-lime text-ink',
+  published: 'bg-lime text-ink',
+  rejected: 'bg-warm-grey text-secondary',
+  suspended: 'bg-coral/25 text-ink',
+  sent: 'bg-lime text-ink',
+  queued: 'bg-lavender text-ink',
+  paused: 'bg-coral/25 text-ink',
+  dead: 'bg-coral/35 text-ink',
+  completed: 'bg-lime text-ink',
+  confirmed: 'bg-lime text-ink',
+  cancelled: 'bg-warm-grey text-secondary',
+}
+
+async function adminFetch(path: string, body?: object) {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw Error('Sign in with an administrator account.')
-  const response = await fetch('/api/admin-mentors?offset='+offset+'&state='+state, {
+  const res = await fetch(path, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + data.session.access_token, 'Content-Type': 'application/json' },
-    body: body && JSON.stringify(body),
+    headers: {
+      Authorization: 'Bearer ' + data.session.access_token,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
   })
-  const result = await response.json()
-  if (!response.ok) throw Error(result.error)
-  return result
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) throw Error(json.error || 'Request failed.')
+  return json
+}
+
+function StatusPill({ value }: { value: string }) {
+  const key = String(value || '').toLowerCase()
+  const cls = STATUS_BADGE[key] || 'bg-warm-grey text-ink'
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${cls}`}>
+      {key.replaceAll('_', ' ') || '—'}
+    </span>
+  )
 }
 
 export default function MentorReview() {
-  const { loading, user } = useAuth()
-  const [rows, setRows] = useState<Application[]>([])
-  const [message, setMessage] = useState('')
+  const { user, logout } = useAuth()
+  const [section, setSection] = useState<SectionId>('overview')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  // Overview state
+  const [overview, setOverview] = useState<{
+    counts: Record<string, number>
+    revenue?: { grossRevenueCents: number; mentorEarningsCents: number; platformCommissionCents: number }
+    circuitState?: { state: string; reason: string | null; available: boolean }
+    enabled?: boolean
+  } | null>(null)
+
+  // Applications state
+  const [appStateFilter, setAppStateFilter] = useState('submitted')
+  const [apps, setApps] = useState<Application[]>([])
+  const [appOffset, setAppOffset] = useState(0)
+  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [docs, setDocs] = useState<Record<string, string[]>>({})
+
+  // Generic table view state
+  const [rows, setRows] = useState<Array<Record<string, unknown> & { id: string }>>([])
+  const [tableOffset, setTableOffset] = useState(0)
+  const [migrationPending, setMigrationPending] = useState(false)
+  const [settingsData, setSettingsData] = useState<Record<string, unknown> | null>(null)
+
   const [busy, setBusy] = useState(false)
-  const [notes,setNotes]=useState<Record<string,string>>({})
-  const [docs,setDocs]=useState<Record<string,string[]>>({})
-  const [filter,changeFilter]=useState("submitted")
-  const [offset,setOffset]=useState(0)
-  const [revision,refresh]=useState(0)
+  const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+
   useEffect(() => {
-    let current = true
-    setRows([])
-    if (!loading) {
-      setBusy(true)
-      reviewRequest(undefined,offset,filter).then(data => { if (current) setRows(data.applications) })
-        .catch(error => { if (current) setMessage(error.message) })
-        .finally(() => { if (current) setBusy(false) })
-    }
-    return () => { current = false }
-  }, [loading, user?.id,offset,revision,filter])
-  async function decide(row: Application, decision: string) {
+    let live = true
     setBusy(true)
+    setBanner(null)
+    setMigrationPending(false)
+
+    const load = async () => {
+      if (section === 'overview') {
+        const data = await adminFetch('/api/admin-mentors?view=overview')
+        if (live) setOverview(data)
+      } else if (section === 'applications') {
+        const data = await adminFetch(`/api/admin-mentors?offset=${appOffset}&state=${appStateFilter}`)
+        if (live) setApps(data.applications || [])
+      } else if (section === 'settings') {
+        const data = await adminFetch('/api/admin-mentors?view=settings')
+        if (live) setSettingsData(data.settings || null)
+      } else {
+        const data = await adminFetch(`/api/admin-mentors?view=${section}&offset=${tableOffset}`)
+        if (live) {
+          setRows(data.rows || [])
+          setMigrationPending(Boolean(data.migrationPending))
+        }
+      }
+    }
+
+    load()
+      .catch(err => {
+        if (live) setBanner({ tone: 'err', text: (err as Error).message || 'Unable to load view.' })
+      })
+      .finally(() => {
+        if (live) setBusy(false)
+      })
+
+    return () => {
+      live = false
+    }
+  }, [section, appStateFilter, appOffset, tableOffset, refreshTick])
+
+  const filteredApps = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return apps
+    return apps.filter(
+      a =>
+        a.name?.toLowerCase().includes(q) ||
+        a.role?.toLowerCase().includes(q) ||
+        a.company?.toLowerCase().includes(q) ||
+        (a.skills || []).some(s => s.toLowerCase().includes(q)),
+    )
+  }, [apps, search])
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter(r => JSON.stringify(r).toLowerCase().includes(q))
+  }, [rows, search])
+
+  async function decide(app: Application, decision: string) {
+    const memo = notes[app.id]?.trim() || null
+    if (decision === 'reject' && !memo) {
+      setBanner({ tone: 'err', text: 'Please enter a reason before rejecting this application.' })
+      return
+    }
+    if (decision === 'archive' && !window.confirm(`Archive ${app.name}'s mentor profile? Historical bookings remain preserved.`)) {
+      return
+    }
+    setBusy(true)
+    setBanner(null)
     try {
-      const result = await reviewRequest({ id: row.id, updatedAt: row.updated_at, decision, note:notes[row.id]?.trim() || null })
-      if(decision==='documents'){
-        setDocs({[row.id]:result.documents})
-        setMessage(result.documents.length?'Private links expire in 60 seconds.':'No credentials uploaded.')
+      const res = await adminFetch('/api/admin-mentors', {
+        id: app.id,
+        updatedAt: app.updated_at,
+        decision,
+        note: memo,
+      })
+      if (decision === 'documents') {
+        setDocs({ [app.id]: res.documents || [] })
+        setBanner({
+          tone: 'ok',
+          text: res.documents?.length ? 'Private document links expire in 60 seconds.' : 'No verification documents uploaded.',
+        })
         return
       }
       setDocs({})
-      setNotes(prev=>({...prev,[row.id]:''}))
-      refresh(r=>r+1)
-      setMessage('Decision saved.')
-    } catch (error) {
-      setMessage((error as Error).message)
-    } finally { setBusy(false) }
+      setNotes(prev => ({ ...prev, [app.id]: '' }))
+      const emailNote = res.notificationStatus ? ` (Email status: ${res.notificationStatus})` : ''
+      setBanner({ tone: 'ok', text: `Decision saved${emailNote}.` })
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
   }
-  return <main className="mx-auto min-h-screen max-w-3xl px-6 py-32">
-    <Operations/>
-    <div className="flex flex-wrap gap-5"><Link to="/admin/meet" className="underline">Google Meet setup</Link><Link to="/admin/careers" className="underline">Careers administration</Link></div>
-    <h1 className="text-display-md font-display my-6">Mentor applications</h1>
-    <select className="field-input" aria-label="Application status" value={filter} onChange={e=>{changeFilter(e.target.value);setOffset(0);setDocs({});setMessage('')}}>
-      {['submitted','under_review','changes_requested','approved','rejected','suspended'].map(f=><option key={f} value={f}>{f.replaceAll('_',' ')}</option>)}
-    </select>
-    <p role="status">{busy || loading ? 'Loading…' : message || (!rows.length && 'No matching applications.')}</p>
-    {rows.map(row => <article key={row.id} className="bg-white rounded-2xl p-6 my-6">
-      <p className="text-xs break-all">{row.id}</p><h2 className="font-semibold">{row.name} · {row.role}</h2>
-      {row.photo_url?.startsWith(import.meta.env.VITE_SUPABASE_URL + '/storage/v1/object/public/avatars/') &&
-        <img src={row.photo_url} alt="" className="h-20 w-20 rounded-full" />}
-      <dl className="my-4 text-sm">{Object.entries(row).filter(([key]) => !['id','updated_at','photo_url','name','role'].includes(key)).map(([key,value]) =>
-        <div key={key} className="mb-3"><dt className="font-semibold capitalize">{key.replaceAll('_',' ')}</dt>
-          <dd className="whitespace-pre-wrap break-words">{typeof value === 'string' ? value : JSON.stringify(value,null,2)}</dd></div>)}</dl>
-      <label>Internal note<textarea className="block border rounded-xl w-full my-3 p-2" maxLength={3000} value={notes[row.id]||''}
-        onChange={e=>setNotes({...notes,[row.id]:e.target.value})}/></label>
-      <div className="flex gap-3 flex-wrap">
-        {[...(transitions[row.verification_state]||[]),'note','documents'].map(action=>
-          <button key={action} disabled={busy || (action==='note' && !notes[row.id]?.trim())}
-            onClick={()=>decide(row,action)} className="btn-outline capitalize">
-            {action==='approve'?'Approve and publish':action==='note'?'Save note':action==='documents'?'View credentials':action.replaceAll('_',' ')}
-          </button>)}
-        {docs[row.id]?.map((url,i)=><a key={i} href={url} target="_blank" rel="noreferrer" className="underline">Credential {i+1}</a>)}
+
+  async function resetCircuitBreaker() {
+    if (!window.confirm('Reset the SMTP circuit breaker to CLOSED? Only do this after confirming Hostinger SMTP credentials work.')) return
+    setBusy(true)
+    try {
+      await adminFetch('/api/admin-mentors?view=settings', { action: 'circuit.reset', subject: 'default' })
+      setBanner({ tone: 'ok', text: 'SMTP circuit breaker reset to closed.' })
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const activeItem = SIDEBAR_ITEMS.find(i => i.id === section) || SIDEBAR_ITEMS[0]
+  const counts = overview?.counts || {}
+  const revenue = overview?.revenue || { grossRevenueCents: 0, mentorEarningsCents: 0, platformCommissionCents: 0 }
+
+  return (
+    <div className="min-h-screen bg-ivory text-ink flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-warm-grey bg-white sticky top-0 h-screen">
+        <div className="px-6 py-5 border-b border-warm-grey flex items-center gap-3">
+          <img src="/brand/helpamart-monogram.svg" alt="Helpamart" width={30} height={29} className="h-7 w-auto" />
+          <div>
+            <p className="text-sm font-semibold text-ink leading-none">Helpamart</p>
+            <p className="text-[11px] text-secondary mt-1">Admin Command</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Admin navigation">
+          {SIDEBAR_ITEMS.map(item => {
+            const Icon = item.icon
+            const active = section === item.id
+            const badge =
+              item.id === 'applications' && counts.submitted
+                ? counts.submitted
+                : item.id === 'notifications' && counts.failed_notifications
+                  ? counts.failed_notifications
+                  : null
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSection(item.id)
+                  setTableOffset(0)
+                  setSearch('')
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                  active ? 'bg-ink text-white' : 'text-secondary hover:bg-ivory hover:text-ink'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {badge !== null && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      active ? 'bg-lime text-ink' : 'bg-coral/20 text-ink'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+
+          <div className="pt-4 mt-4 border-t border-warm-grey space-y-1">
+            <Link
+              to="/admin/careers"
+              className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory hover:text-ink"
+            >
+              <Briefcase className="w-4 h-4" />
+              Careers Admin
+            </Link>
+            <Link
+              to="/admin/meet"
+              className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory hover:text-ink"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Google Meet &amp; Security
+            </Link>
+          </div>
+        </nav>
+
+        <div className="p-4 border-t border-warm-grey space-y-2">
+          <div className="flex items-center gap-2 text-xs text-secondary">
+            <span className="w-2 h-2 rounded-full bg-lime border border-ink/20" />
+            <span className="truncate">{user?.email || 'Owner Admin'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="text-xs font-medium text-secondary hover:text-ink underline underline-offset-4"
+          >
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-ink/40" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-white h-full flex flex-col p-4 overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-warm-grey mb-3">
+              <span className="text-sm font-semibold text-ink">Admin Command</span>
+              <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              {SIDEBAR_ITEMS.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSection(item.id)
+                    setTableOffset(0)
+                    setMobileMenuOpen(false)
+                  }}
+                  className={`w-full text-left rounded-xl px-3.5 py-2.5 text-sm font-medium ${
+                    section === item.id ? 'bg-ink text-white' : 'text-secondary hover:bg-ivory'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+              <Link to="/admin/careers" className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory">
+                Careers Admin
+              </Link>
+              <Link to="/admin/meet" className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory">
+                Google Meet &amp; Security
+              </Link>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-warm-grey px-5 sm:px-8 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              className="lg:hidden p-2 rounded-xl border border-warm-grey"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-secondary">
+                Admin / {activeItem.label}
+              </p>
+              <h1 className="text-lg sm:text-xl font-semibold text-ink truncate">{activeItem.label}</h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:flex items-center gap-2 rounded-full border border-warm-grey bg-ivory px-3.5 py-1.5">
+              <Search className="w-3.5 h-3.5 text-secondary" />
+              <input
+                type="search"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search current view…"
+                aria-label="Search current view"
+                className="bg-transparent text-xs text-ink outline-none w-40"
+              />
+            </div>
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-lime/60 px-3 py-1 text-[11px] font-semibold text-ink">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              MFA Verified
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRefreshTick(t => t + 1)}
+              className="p-2 rounded-full border border-warm-grey hover:bg-ivory disabled:opacity-50"
+              aria-label="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </header>
+
+        <main className="p-5 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {banner && (
+            <div
+              role="status"
+              className={`rounded-2xl border px-4 py-3 text-sm font-medium flex items-center gap-2 ${
+                banner.tone === 'ok'
+                  ? 'bg-lime/25 border-lime text-ink'
+                  : 'bg-coral/15 border-coral text-ink'
+              }`}
+            >
+              {banner.tone === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+              <span>{banner.text}</span>
+            </div>
+          )}
+
+          {/* OVERVIEW */}
+          {section === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {[
+                  { label: 'Published Mentors', value: counts.published ?? 0 },
+                  { label: 'Pending Applications', value: counts.submitted ?? 0 },
+                  { label: 'Registered Students', value: counts.profiles ?? 0 },
+                  { label: 'Upcoming Sessions', value: counts.upcoming_sessions ?? 0 },
+                  { label: 'Gross Revenue', value: formatInr(revenue.grossRevenueCents) },
+                  { label: 'Helpamart Share (30%)', value: formatInr(revenue.platformCommissionCents) },
+                  { label: 'Mentor Share (70%)', value: formatInr(revenue.mentorEarningsCents) },
+                  { label: 'Failed / Paused Emails', value: counts.failed_notifications ?? 0 },
+                ].map(kpi => (
+                  <div key={kpi.label} className="rounded-2xl bg-white border border-warm-grey p-5">
+                    <p className="text-xs font-medium text-secondary">{kpi.label}</p>
+                    <p className="mt-2 text-2xl font-semibold text-ink tabular-nums">{kpi.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-ink" />
+                    <h2 className="text-base font-semibold text-ink">Needs your attention</h2>
+                  </div>
+                  <div className="space-y-2.5 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => { setSection('applications'); setAppStateFilter('submitted') }}
+                      className="w-full flex items-center justify-between rounded-xl border border-warm-grey px-4 py-3 hover:bg-ivory"
+                    >
+                      <span>Pending mentor applications</span>
+                      <StatusPill value={`${counts.submitted ?? 0} open`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSection('enquiries')}
+                      className="w-full flex items-center justify-between rounded-xl border border-warm-grey px-4 py-3 hover:bg-ivory"
+                    >
+                      <span>Contact enquiries</span>
+                      <span className="font-semibold tabular-nums">{counts.contact_enquiries ?? 0}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSection('notifications')}
+                      className="w-full flex items-center justify-between rounded-xl border border-warm-grey px-4 py-3 hover:bg-ivory"
+                    >
+                      <span>Failed or paused notifications</span>
+                      <span className="font-semibold tabular-nums">{counts.failed_notifications ?? 0}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-4">
+                  <h2 className="text-base font-semibold text-ink">Mentor pipeline breakdown</h2>
+                  <div className="space-y-3">
+                    {[
+                      { label: 'Submitted', value: counts.submitted ?? 0 },
+                      { label: 'Under review', value: counts.under_review ?? 0 },
+                      { label: 'Changes requested', value: counts.changes_requested ?? 0 },
+                      { label: 'Approved', value: counts.approved ?? 0 },
+                      { label: 'Suspended', value: counts.suspended ?? 0 },
+                    ].map(bar => {
+                      const total = Math.max(counts.mentors ?? 1, 1)
+                      const pct = Math.min(100, Math.round((bar.value / total) * 100))
+                      return (
+                        <div key={bar.label} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-secondary">{bar.label}</span>
+                            <span className="font-semibold text-ink tabular-nums">{bar.value}</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-ivory overflow-hidden">
+                            <div className="h-full rounded-full bg-ink transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MENTOR APPLICATIONS */}
+          {section === 'applications' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2">
+                {['submitted', 'under_review', 'changes_requested', 'approved', 'rejected', 'suspended'].map(state => (
+                  <button
+                    key={state}
+                    type="button"
+                    onClick={() => { setAppStateFilter(state); setAppOffset(0); setDocs({}) }}
+                    className={`rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                      appStateFilter === state ? 'bg-ink text-white' : 'bg-white border border-warm-grey text-secondary hover:text-ink'
+                    }`}
+                  >
+                    {state.replaceAll('_', ' ')}
+                  </button>
+                ))}
+              </div>
+
+              {!busy && !filteredApps.length && (
+                <div className="rounded-2xl bg-white border border-warm-grey p-12 text-center text-sm text-secondary">
+                  No applications in <strong>{appStateFilter.replaceAll('_', ' ')}</strong> status.
+                </div>
+              )}
+
+              {filteredApps.map(app => {
+                const firstService = app.services?.[0]
+                const previewSplit = firstService?.priceCents ? calculateRevenueSplit(firstService.priceCents) : null
+                return (
+                  <article key={app.id} className="rounded-3xl bg-white border border-warm-grey p-6 space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="flex items-start gap-4">
+                        {app.photo_url?.startsWith(import.meta.env.VITE_SUPABASE_URL + '/storage/v1/object/public/avatars/') ? (
+                          <img src={app.photo_url} alt="" className="w-16 h-16 rounded-2xl object-cover border border-warm-grey" />
+                        ) : (
+                          <div className="w-16 h-16 rounded-2xl bg-lavender flex items-center justify-center text-lg font-semibold text-ink">
+                            {app.name?.slice(0, 1) || 'M'}
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-lg font-semibold text-ink">{app.name}</h2>
+                            <StatusPill value={app.verification_state} />
+                          </div>
+                          <p className="text-sm text-secondary">{app.role}{app.company ? ` · ${app.company}` : ''}</p>
+                          <p className="text-xs text-secondary mt-1">{app.location || 'Location not set'} · {app.years_experience ?? 0} yrs exp</p>
+                        </div>
+                      </div>
+                      {app.slug && app.verification_state === 'approved' && (
+                        <Link
+                          to={`/mentor/${app.slug}`}
+                          target="_blank"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink underline underline-offset-4"
+                        >
+                          View public profile <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
+                      <div className="rounded-2xl bg-ivory border border-warm-grey p-4 space-y-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">Profile Summary</p>
+                        <p className="text-ink leading-relaxed">{app.intro || app.about || 'No biography provided.'}</p>
+                        {app.education && <p className="text-xs text-secondary"><strong>Education:</strong> {app.education}</p>}
+                        {app.skills?.length ? <p className="text-xs text-secondary"><strong>Skills:</strong> {app.skills.join(', ')}</p> : null}
+                      </div>
+
+                      <div className="rounded-2xl bg-ivory border border-warm-grey p-4 space-y-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">Pricing &amp; 70/30 Split</p>
+                        {previewSplit ? (
+                          <div className="space-y-1 text-xs">
+                            <p>Student pays: <strong>{formatInr(previewSplit.priceCents)}</strong></p>
+                            <p>Mentor share (70%): <strong>{formatInr(previewSplit.mentorShareCents)}</strong></p>
+                            <p>Helpamart share (30%): <strong>{formatInr(previewSplit.platformShareCents)}</strong></p>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-secondary">No priced services configured yet.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="field-label">
+                        Review note / reason (sent to mentor on changes requested or rejection)
+                        <textarea
+                          rows={2}
+                          maxLength={3000}
+                          value={notes[app.id] || ''}
+                          onChange={e => setNotes(prev => ({ ...prev, [app.id]: e.target.value }))}
+                          placeholder="Add clear instructions, feedback, or an internal note…"
+                          className="field-input mt-1 py-2.5"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {(TRANSITIONS[app.verification_state] || []).map(action => (
+                        <button
+                          key={action}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void decide(app, action)}
+                          className={action === 'approve' ? 'btn-ink capitalize' : 'btn-outline capitalize'}
+                        >
+                          {action === 'approve' ? 'Approve and publish' : action.replaceAll('_', ' ')}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={busy || !notes[app.id]?.trim()}
+                        onClick={() => void decide(app, 'note')}
+                        className="btn-outline"
+                      >
+                        Save note
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => void decide(app, 'documents')} className="btn-outline">
+                        View credentials
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => void decide(app, app.archived_at ? 'restore' : 'archive')} className="btn-outline">
+                        {app.archived_at ? 'Restore profile' : 'Archive profile'}
+                      </button>
+                    </div>
+
+                    {docs[app.id]?.length ? (
+                      <div className="flex flex-wrap gap-3 pt-2 border-t border-warm-grey">
+                        {docs[app.id].map((url, idx) => (
+                          <a key={idx} href={url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-ink underline">
+                            Private credential {idx + 1} (60s)
+                          </a>
+                        ))}
+                      </div>
+                    ) : null}
+                  </article>
+                )
+              })}
+
+              <div className="flex gap-3">
+                <button type="button" className="btn-outline" disabled={busy || appOffset === 0} onClick={() => setAppOffset(Math.max(0, appOffset - 25))}>
+                  Previous
+                </button>
+                <button type="button" className="btn-outline" disabled={busy || apps.length < 25} onClick={() => setAppOffset(appOffset + 25)}>
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PLATFORM SETTINGS */}
+          {section === 'settings' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-3 text-sm">
+                <h2 className="text-base font-semibold text-ink">Revenue &amp; Pricing Policy</h2>
+                <p>Default split: <strong>70% Mentor / 30% Helpamart</strong></p>
+                <p>Min session price: <strong>{formatInr(Number((settingsData as any)?.minSessionPriceCents || 4900))}</strong></p>
+                <p>Max session price: <strong>{formatInr(Number((settingsData as any)?.maxSessionPriceCents || 5000000))}</strong></p>
+                <p className="text-xs text-secondary pt-2">Live payments remain disabled pending owner approval of tax, fee, refund, and settlement policies.</p>
+              </div>
+
+              <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-3 text-sm">
+                <h2 className="text-base font-semibold text-ink">Email Safety &amp; Circuit Breaker</h2>
+                <p>Official sender: <strong>{String((settingsData as any)?.smtpSender || 'hello@helpamart.com')}</strong></p>
+                <p>Daily sending cap: <strong>{String((settingsData as any)?.dailyEmailLimit || 500)} / 24h</strong> (Hostinger max: 1,000)</p>
+                <p>
+                  Circuit state:{' '}
+                  <StatusPill value={String((settingsData as any)?.circuit?.state || 'unknown')} />
+                </p>
+                {(settingsData as any)?.circuit?.available && (settingsData as any)?.circuit?.state === 'open' && (
+                  <button type="button" disabled={busy} onClick={() => void resetCircuitBreaker()} className="btn-ink mt-2">
+                    Reset circuit breaker
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* GENERIC DATA VIEWS */}
+          {section !== 'overview' && section !== 'applications' && section !== 'settings' && (
+            <div className="space-y-4">
+              {migrationPending && (
+                <div className="rounded-2xl bg-lavender/40 border border-lavender px-4 py-3 text-sm text-ink">
+                  This view requires the pending database migration to be approved and applied.
+                </div>
+              )}
+
+              {!busy && !filteredRows.length && !migrationPending && (
+                <div className="rounded-2xl bg-white border border-warm-grey p-12 text-center text-sm text-secondary">
+                  No records found.
+                </div>
+              )}
+
+              {filteredRows.length > 0 && (
+                <div className="rounded-2xl bg-white border border-warm-grey overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-ivory border-b border-warm-grey text-secondary uppercase tracking-wider">
+                      <tr>
+                        {Object.keys(filteredRows[0]).slice(0, 6).map(col => (
+                          <th key={col} className="px-4 py-3 font-semibold whitespace-nowrap">
+                            {col.replaceAll('_', ' ')}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-warm-grey">
+                      {filteredRows.map(row => (
+                        <tr key={row.id} className="hover:bg-ivory/60">
+                          {Object.entries(row).slice(0, 6).map(([col, val]) => (
+                            <td key={col} className="px-4 py-3 max-w-xs truncate text-ink">
+                              {val === null || val === undefined
+                                ? '—'
+                                : ['status', 'verification_state', 'payment_status', 'owner_email_status', 'customer_email_status'].includes(col)
+                                  ? <StatusPill value={String(val)} />
+                                  : typeof val === 'object'
+                                    ? JSON.stringify(val)
+                                    : String(val)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="flex gap-3">
+                <button type="button" className="btn-outline" disabled={busy || tableOffset === 0} onClick={() => setTableOffset(Math.max(0, tableOffset - 20))}>
+                  Previous
+                </button>
+                <button type="button" className="btn-outline" disabled={busy || rows.length < 20} onClick={() => setTableOffset(tableOffset + 20)}>
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
       </div>
-    </article>)}
-    <button className="btn-outline" disabled={busy || offset===0} onClick={()=>setOffset(offset-25)}>Previous</button>
-    <button className="btn-outline" disabled={busy || rows.length<25} onClick={()=>setOffset(offset+25)}>Next</button>
-    <button className="btn-outline mt-6"  onClick={() => location.reload()}>Refresh applications</button>
-  </main>
+    </div>
+  )
 }

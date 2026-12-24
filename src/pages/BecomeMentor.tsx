@@ -27,6 +27,7 @@ import {
   parseMentorLanguageEntries,
 } from '@/components/ui/MentorshipLanguageSelector'
 import type { MentorLanguageEntry } from '@/i18n/catalogue'
+import RevenueAgreementCard from '@/components/mentor/RevenueAgreementCard'
 import { ease } from '@/lib/motion'
 
 type AvailRule = { weekday: number; startTime: string; endTime: string; enabled: boolean }
@@ -1825,11 +1826,14 @@ function StepSubmit({
   onSubmitPrototype: () => void
   onBack: () => void
 }) {
+  const [agreedRevenue, setAgreedRevenue] = useState(false)
+  const firstPaidService = services.find(s => s.priceCents > 0)
   const activeDaysCount = availability.filter(r => r.enabled).length
   const checks = [
     { label: 'Basic information', detail: `${fullName} · ${roleTitle}`, done: Boolean(fullName && roleTitle) },
     { label: 'Expertise & languages', detail: `${categories.length} areas selected`, done: categories.length > 0 },
     { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 && services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents })) },
+    { label: '70/30 revenue agreement', detail: agreedRevenue ? 'Accepted' : 'Confirmation required', done: agreedRevenue },
   ]
   const ready = checks.every(c => c.done)
 
@@ -1884,10 +1888,14 @@ function StepSubmit({
           ))}
         </div>
 
+        <RevenueAgreementCard
+          priceCents={firstPaidService?.priceCents || 29900}
+          agreed={agreedRevenue}
+          onAgreeChange={setAgreedRevenue}
+        />
+
         <div className="rounded-2xl bg-lavender/45 border border-ink/10 p-4 text-xs text-ink leading-relaxed">
-          <strong>Publishing &amp; review note:</strong> Submitting enters your profile into the
-          Helpamart review and publishing workflow. Verification badges are awarded only after
-          review confirms applicable details.
+          <strong>Publishing &amp; review note:</strong> Your mentor application will be carefully reviewed by our team before it goes live on Helpamart. Pending profiles remain private until approved, and we&apos;ll notify you when your status changes.
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-warm-grey">
