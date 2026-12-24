@@ -100,14 +100,14 @@ function bookingDb(row, winner=true) {
     let write
     const q = {
       select(){return q},eq(){return q},in(){return q},is(){return q},
-      update(data){write=data;writes.push(data);return q},
+      update(data){write=data;if(table==='hm_bookings')writes.push(data);return q},
       maybeSingle(){
         if (table==='hm_mentors') return {data:{name:'Mentor'}}
         if (write) return {data:winner ? {id:row.id}:null}
         return {data:{...row}}
       },
       // oxlint-disable-next-line unicorn/no-thenable -- mirrors PostgREST query builders in this fixture
-      then(fn){ Object.assign(row,write);fn({error:null}) },
+      then(fn){ if(table==='hm_bookings')Object.assign(row,write);fn({error:null}) },
     }
     return q
   }}

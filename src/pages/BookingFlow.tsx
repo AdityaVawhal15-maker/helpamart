@@ -49,10 +49,10 @@ type BookingResult = {
 type Step = 'experience' | 'personalize' | 'review' | 'payment' | 'processing' | 'done'
 
 const STEP_META = [
-  { key: 'experience', num: '01', label: 'Choose your experience' },
-  { key: 'personalize', num: '02', label: 'Make it yours' },
-  { key: 'review', num: '03', label: 'Review your session' },
-  { key: 'payment', num: '04', label: 'Secure your booking' },
+  { key: 'experience', num: '01', label: 'Choose your session' },
+  { key: 'personalize', num: '02', label: 'Personalize your session' },
+  { key: 'review', num: '03', label: 'Review and pay' },
+  { key: 'payment', num: '04', label: "You're booked" },
 ] as const
 
 function formatPrice(priceCents: number, currency = 'INR') {
@@ -91,7 +91,34 @@ export default function BookingFlow() {
   const [processingStage, setProcessingStage] = useState('Securing your session…')
   const [phone, setPhone] = useState('')
   const [notes, setNotes] = useState('')
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null)
+  const [holdCountdown, setHoldCountdown] = useState<string | null>(null)
   const [idempotencyKey] = useState(() => crypto.randomUUID())
+
+  const paymentsMode =
+    import.meta.env.HELPAMART_PAYMENTS_MODE ||
+    (import.meta.env.HELPAMART_SANDBOX ? 'sandbox' : 'disabled')
+  const paymentsReady = paymentsMode === 'sandbox' || paymentsMode === 'live'
+
+  useEffect(() => {
+    if (!holdExpiresAt) {
+      setHoldCountdown(null)
+      return
+    }
+    const tick = () => {
+      const ms = Date.parse(holdExpiresAt) - Date.now()
+      if (!Number.isFinite(ms) || ms <= 0) {
+        setHoldCountdown('Expired')
+        return
+      }
+      const mins = Math.floor(ms / 60000)
+      const secs = Math.floor((ms % 60000) / 1000)
+      setHoldCountdown(`${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`)
+    }
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [holdExpiresAt])
 
   const [mentorInfo, setMentorInfo] = useState<{
     id: string
@@ -232,6 +259,10 @@ export default function BookingFlow() {
     }
   }, [slug, selectedService?.id])
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [step])
+
   if (!selectedService || !selectedStartAt) {
     return <Navigate to={`/mentor/${slug}`} replace />
   }
@@ -287,7 +318,7 @@ export default function BookingFlow() {
   }
 
   async function confirmBooking() {
-    if (!selectedService || submitting || isSelfBooking || !import.meta.env.HELPAMART_SANDBOX) return
+    if (!selectedService || submitting || isSelfBooking || !paymentsReady) return
     if (!user) {
       navigate(`/login?next=/mentor/${slug}`)
       return
@@ -326,31 +357,34 @@ export default function BookingFlow() {
 
       if (!res.ok) {
         const errData = json as { error?: string }
-        throw new Error(errData.error || 'Failed to initiate payment. Please try again.')
+        throw new Error(errData.error || 'Checkout could not start. Please try again.')
       }
 
-      const { booking_id, payment_session_id, order_id, cashfree_environment } = json as {
+      const { booking_id, payment_session_id, order_id, cashfree_environment, expires_at } = json as {
         booking_id: string
         payment_session_id: string
         order_id: string
         cashfree_environment?: string
+        expires_at?: string
       }
 
       if (json.resume) {
-        setProcessingStage('Verifying your payment…')
+        setProcessingStage('Confirming your payment…')
         navigate('/booking-payment-result?order_id=' + encodeURIComponent(order_id))
         return
       }
-      if (cashfree_environment !== 'sandbox' || json.amount_cents !== displayPriceCents) {
-        throw Error('Payments are unavailable.')
+      const expectedEnv = paymentsMode === 'live' ? 'production' : 'sandbox'
+      if (cashfree_environment !== expectedEnv || json.amount_cents !== displayPriceCents) {
+        throw Error('Online payments are currently unavailable. Please try again later or contact Helpamart support.')
       }
+      if (expires_at) setHoldExpiresAt(expires_at)
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
       sessionStorage.setItem('cashfreeEnvironment', cashfree_environment)
       setStep('payment')
     } catch (err: unknown) {
-      const msg = (err as Error).message || 'Booking failed. Please try again.'
+      const msg = (err as Error).message || 'Your connection was interrupted. Please try again.'
       toast(msg, 'error')
       setStep('review')
     } finally {
@@ -373,6 +407,7 @@ export default function BookingFlow() {
           <BookingSuccessDisplay
             bookingId={booking.id}
             mentorName={booking.mentorName}
+            mentorPhoto={mentorInfo.photoUrl}
             serviceTitle={selectedService.title}
             studentName={user?.name}
             startAt={booking.startAt}
@@ -437,7 +472,11 @@ export default function BookingFlow() {
               Step 04 · Secure your booking
             </p>
             <h1 className="text-display-md font-display text-ink mb-1">Complete payment</h1>
-            <p className="text-secondary text-sm mb-8">Secure sandbox payment via Cashfree</p>
+            <p className="text-secondary text-sm mb-8">
+              {paymentsMode === 'live'
+                ? 'Secure payment via Cashfree'
+                : 'Secure sandbox payment via Cashfree'}
+            </p>
 
             <CashfreeCheckout
               bookingId={bookingId}
@@ -507,26 +546,39 @@ export default function BookingFlow() {
           )}
         </div>
 
-        {/* Stepper */}
-        <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-8" aria-label="Booking steps">
+        {/* Compact calm 4-stage progress indicator */}
+        <ol className="relative mb-8 flex items-center justify-between gap-2" aria-label="Booking progress">
+          <div className="absolute left-4 right-4 top-4 h-[2px] bg-[#191B18]/10 -z-0" aria-hidden="true">
+            <motion.div
+              className="h-full bg-[#263D31] origin-left"
+              initial={false}
+              animate={{ scaleX: activeStepIndex / (STEP_META.length - 1) }}
+              transition={{ duration: reduce ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+            />
+          </div>
           {STEP_META.map((item, idx) => {
             const done = idx < activeStepIndex
             const active = idx === activeStepIndex
             return (
-              <li
-                key={item.key}
-                className={`rounded-2xl border px-3 py-2.5 text-left transition-colors ${
-                  active
-                    ? 'border-ink bg-ink text-white'
-                    : done
-                      ? 'border-ink/15 bg-lime/65 text-ink'
-                      : 'border-warm-grey bg-white text-secondary'
-                }`}
-              >
-                <span className="block text-[10px] font-bold uppercase tracking-wider opacity-80">
-                  {item.num}
+              <li key={item.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center flex-1">
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border text-[11px] font-bold transition-colors ${
+                    done
+                      ? 'bg-[#263D31] border-[#263D31] text-[#C8EF83]'
+                      : active
+                        ? 'bg-[#191B18] border-[#191B18] text-white shadow-sm'
+                        : 'bg-[#F8F7F2] border-[#191B18]/18 text-[#60665F]'
+                  }`}
+                >
+                  {done ? '✓' : item.num}
                 </span>
-                <span className="block text-xs font-semibold truncate">{item.label}</span>
+                <span
+                  className={`text-[10.5px] sm:text-xs leading-tight font-medium ${
+                    active ? 'text-[#191B18] font-semibold' : 'text-[#60665F]'
+                  }`}
+                >
+                  {item.label}
+                </span>
               </li>
             )
           })}
@@ -639,7 +691,7 @@ export default function BookingFlow() {
               <div className="bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-8 space-y-6">
                 <div>
                   <p className="text-xs text-secondary uppercase tracking-wider font-semibold mb-1">
-                    02 · Make it yours
+                    02 · Personalize your session
                   </p>
                   <h2 className="font-display font-bold text-xl text-ink">
                     Prepare for a focused conversation
@@ -737,10 +789,10 @@ export default function BookingFlow() {
 
                 {/* Optional Goal Question */}
                 <div>
-                  <label htmlFor="booking-goal-notes" className="field-label mb-1.5 flex items-center gap-1.5">
-                    <MessageSquareHeart className="h-4 w-4 text-ink" aria-hidden="true" />
-                    What would make this conversation meaningful for you?
-                    <span className="text-secondary font-normal">(optional)</span>
+                  <label htmlFor="booking-goal-notes" className="field-label mb-1.5 !flex items-center gap-1.5 flex-wrap">
+                    <MessageSquareHeart className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
+                    <span>What would make this conversation meaningful for you?</span>
+                    <span className="text-secondary font-normal text-xs">(optional)</span>
                   </label>
                   <textarea
                     id="booking-goal-notes"
@@ -928,26 +980,42 @@ export default function BookingFlow() {
                     </p>
                   </div>
 
-                  {!import.meta.env.HELPAMART_SANDBOX ? (
-                    <p
+                  {!paymentsReady ? (
+                    <div
                       role="status"
-                      className="rounded-2xl border border-warm-grey bg-ivory px-4 py-3 text-sm font-medium text-ink"
+                      className="rounded-2xl border border-[#191B18]/12 bg-[#F8F7F2] px-4 py-3.5 text-sm text-[#191B18] leading-relaxed"
                     >
-                      Payments are temporarily unavailable.
-                    </p>
+                      <p className="font-semibold">Online payments are currently unavailable.</p>
+                      <p className="mt-1 text-xs text-[#60665F]">
+                        Please try again later or contact Helpamart support at hello@helpamart.com.
+                      </p>
+                    </div>
                   ) : (
-                    <label className="field-label block">
-                      Payment phone number
-                      <input
-                        className="field-input mt-1.5"
-                        type="tel"
-                        autoComplete="tel-national"
-                        maxLength={10}
-                        placeholder="10 digits"
-                        value={phone}
-                        onChange={e => setPhone(e.target.value.replace(/\D/g, ''))}
-                      />
-                    </label>
+                    <div className="space-y-3">
+                      {holdCountdown && (
+                        <p className="text-xs font-semibold text-[#263D31] bg-[#C8EF83]/35 border border-[#263D31]/15 rounded-xl px-3 py-2 flex items-center justify-between">
+                          <span>Slot reserved</span>
+                          <span className="font-mono tabular-nums">{holdCountdown}</span>
+                        </p>
+                      )}
+                      {paymentsMode === 'sandbox' && (
+                        <p className="text-[11px] font-semibold text-[#263D31] bg-[#EAE7F8]/60 rounded-xl px-3 py-1.5">
+                          Sandbox test mode — no real charges.
+                        </p>
+                      )}
+                      <label className="field-label block">
+                        Payment phone number
+                        <input
+                          className="field-input mt-1.5"
+                          type="tel"
+                          autoComplete="tel-national"
+                          maxLength={10}
+                          placeholder="10 digits"
+                          value={phone}
+                          onChange={e => setPhone(e.target.value.replace(/\D/g, ''))}
+                        />
+                      </label>
+                    </div>
                   )}
 
                   {step === 'processing' && (
@@ -957,21 +1025,23 @@ export default function BookingFlow() {
                     </p>
                   )}
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 pb-20 lg:pb-0">
                     <button
                       type="button"
                       onClick={confirmBooking}
                       disabled={
-                        !import.meta.env.HELPAMART_SANDBOX ||
+                        !paymentsReady ||
                         isSelfBooking ||
                         step === 'processing' ||
                         submitting ||
                         checkingPrice ||
                         phone.length !== 10
                       }
-                      className="btn-ink w-full disabled:opacity-55 disabled:cursor-not-allowed"
+                      className="btn-ink w-full !bg-[#191B18] hover:!bg-[#263D31] disabled:opacity-55 disabled:cursor-not-allowed"
                     >
-                      {step === 'processing' ? t('booking.confirming') : t('booking.confirmBtn')}
+                      {step === 'processing'
+                        ? t('booking.confirming')
+                        : `Pay ${formatPrice(displayPriceCents, displayCurrency)} & Secure Session →`}
                     </button>
                     <button
                       type="button"
@@ -984,6 +1054,33 @@ export default function BookingFlow() {
                     </button>
                   </div>
                 </aside>
+
+                {/* Mobile sticky bottom payment action */}
+                <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-[#191B18]/12 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10.5px] text-[#60665F]">Total due</p>
+                    <p className="text-lg font-display font-bold text-[#191B18] leading-tight">
+                      {formatPrice(displayPriceCents, displayCurrency)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={confirmBooking}
+                    disabled={
+                      !paymentsReady ||
+                      isSelfBooking ||
+                      step === 'processing' ||
+                      submitting ||
+                      checkingPrice ||
+                      phone.length !== 10
+                    }
+                    className="btn-ink !min-h-[46px] text-xs px-5 disabled:opacity-55"
+                  >
+                    {step === 'processing'
+                      ? 'Securing…'
+                      : `Pay ${formatPrice(displayPriceCents, displayCurrency)} →`}
+                  </button>
+                </div>
               </div>
             )}
           </motion.div>

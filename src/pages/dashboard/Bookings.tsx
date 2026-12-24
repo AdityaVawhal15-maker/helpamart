@@ -30,7 +30,7 @@ export default function Bookings() {
   const [choices,setChoices]=useState<{id:string;slots:{start:string}[]}>()
   const [resuming, setResuming] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming')
+  const [activeTab, setActiveTab] = useState<'upcoming' | 'payment_pending' | 'preparing' | 'completed' | 'cancelled' | 'refunds'>('upcoming')
   const [prepOpenId, setPrepOpenId] = useState<string | null>(null)
   const [prepDrafts, setPrepDrafts] = useState<Record<string, { q1: string; q2: string; q3: string; privateNote: string }>>({})
 
@@ -60,15 +60,17 @@ export default function Bookings() {
       navigate('/login?next=/dashboard/bookings')
       return
     }
+    let active = true
+    const studentId = user.id
     async function fetchBookings() {
-      if (!user) return
       try {
         const { data, error } = await supabase
           .from('hm_bookings')
-          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,status,timezone,payment_status,price_cents,currency,meet_link,session_language,notes,mentors:hm_mentors(name, slug, photo_url)')
-          .eq('mentee_id', user.id)
+          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,status,timezone,payment_status,price_cents,currency,meet_link,calendar_event_id,calendar_status,session_language,notes,mentors:hm_mentors(name, slug, photo_url)')
+          .eq('mentee_id', studentId)
           .order('start_at', { ascending: false })
 
+        if (!active) return
         if (error) {
           console.error('[Bookings] fetch error:', error)
           return
@@ -100,10 +102,25 @@ export default function Bookings() {
       } catch (e) {
         console.error('[Bookings] unexpected error:', e)
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
-    fetchBookings()
+    void fetchBookings()
+
+    // Real-time student dashboard sync + safe fallback poll
+    const channel = supabase
+      .channel(`bookings:mentee_id=eq.${studentId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hm_bookings', filter: `mentee_id=eq.${studentId}` },
+        () => { void fetchBookings() },
+      )
+      .subscribe()
+
+    return () => {
+      active = false
+      void supabase.removeChannel(channel)
+    }
   }, [user, authLoading, navigate])
 
   if (authLoading) {
@@ -175,9 +192,22 @@ export default function Bookings() {
   }
 
   const now = new Date()
-  const upcoming = bookings.filter(b => new Date(b.startAt) >= now && b.status !== 'cancelled')
-  const past = bookings.filter(b => new Date(b.startAt) < now || b.status === 'cancelled')
-  const shown = activeTab === 'upcoming' ? upcoming : past
+  const upcoming = bookings.filter(b => new Date(b.startAt) >= now && b.status === 'confirmed')
+  const paymentPending = bookings.filter(b => ['reserved', 'pending', 'payment_pending'].includes(b.status) && b.paymentStatus !== 'completed')
+  const preparing = bookings.filter(b => b.status === 'paid_pending_meeting')
+  const completed = bookings.filter(b => b.status === 'completed' || (b.status === 'confirmed' && new Date(b.startAt) < now))
+  const cancelled = bookings.filter(b => b.status === 'cancelled' || b.status === 'expired')
+  const refunds = bookings.filter(b => ['refund_pending', 'refunded'].includes(b.paymentStatus || '') || b.status === 'refund_pending')
+  const tabMap = { upcoming, payment_pending: paymentPending, preparing, completed, cancelled, refunds }
+  const shown = tabMap[activeTab]
+  const tabDefs: Array<{ id: typeof activeTab; label: string; count: number }> = [
+    { id: 'upcoming', label: 'Upcoming', count: upcoming.length },
+    { id: 'payment_pending', label: 'Payment pending', count: paymentPending.length },
+    { id: 'preparing', label: 'Preparing Meet', count: preparing.length },
+    { id: 'completed', label: 'Completed', count: completed.length },
+    { id: 'cancelled', label: 'Cancelled', count: cancelled.length },
+    { id: 'refunds', label: 'Refunds', count: refunds.length },
+  ]
 
   return (
     <div className="min-h-screen bg-ivory">
@@ -189,16 +219,19 @@ export default function Bookings() {
         >
           <h1 className="text-display-md font-display text-navy mb-6">My Bookings</h1>
 
-          <div className="flex gap-1 p-1 bg-ivory-dark rounded-xl mb-8 max-w-xs">
-            {(['upcoming', 'past'] as const).map(tab => (
+          <div className="flex flex-wrap gap-1.5 p-1.5 bg-ivory-dark rounded-2xl mb-8" role="tablist" aria-label="Booking status filter">
+            {tabDefs.map(tab => (
               <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`flex-1 py-2 rounded-lg text-sm font-medium transition-all capitalize ${
-                  activeTab === tab ? 'bg-white text-navy shadow-soft' : 'text-grey hover:text-navy'
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === tab.id ? 'bg-white text-navy shadow-soft' : 'text-grey hover:text-navy'
                 }`}
               >
-                {tab} {tab === 'upcoming' ? `(${upcoming.length})` : `(${past.length})`}
+                {tab.label} ({tab.count})
               </button>
             ))}
           </div>
@@ -209,7 +242,7 @@ export default function Bookings() {
             <div className="text-center py-20">
               <Calendar className="h-10 w-10 text-grey-mid mx-auto mb-4" />
               <p className="text-display-md font-display text-navy mb-2">
-                {activeTab === 'upcoming' ? 'No upcoming sessions.' : 'No past sessions.'}
+                {activeTab === 'upcoming' ? 'No upcoming sessions.' : 'No sessions in this view.'}
               </p>
               {activeTab === 'upcoming' && (
                 <a href="/find-mentor" className="mt-4 inline-flex items-center gap-2 bg-navy text-white px-6 py-3 rounded-xl font-semibold hover:bg-navy-mid transition-all">

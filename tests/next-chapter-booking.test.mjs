@@ -235,7 +235,7 @@ test('BookingFlow, MentorProfile, Reservation, and Admin protect self-booking an
   assert.match(profile, /isOwnProfile/)
   assert.match(reservation, /mentor\.user_id === userId/)
   assert.match(reservation, /sanitizeGoalNotes/)
-  assert.match(reservation, /update\(\{ notes: sanitizedNotes/)
+  assert.match(reservation, /patch\.notes = sanitizedNotes/)
   assert.match(adminUi, /Retry Meeting Provisioning/)
   assert.match(bell, /Mark all as read/)
   assert.doesNotMatch(flow, /₹99/)

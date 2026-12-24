@@ -3,14 +3,22 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { defineConfig } from 'vite'
 
+const target = process.env.VERCEL_ENV ?? ''
+const isNonProd = ['preview', 'development'].includes(target)
+const hasCreds = !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
+const sandboxReady = isNonProd && process.env.CASHFREE_ENVIRONMENT === 'sandbox' && hasCreds
+const liveReady =
+  target === 'production' &&
+  process.env.CASHFREE_LIVE_ENABLED === 'true' &&
+  process.env.CASHFREE_ENVIRONMENT === 'production' &&
+  hasCreds
+const paymentsMode = liveReady ? 'live' : sandboxReady ? 'sandbox' : 'disabled'
+
 export default defineConfig({
   define: {
-    // Expose a boolean only. Checkout never runs in a Production bundle.
-    'import.meta.env.HELPAMART_SANDBOX': JSON.stringify(
-      ['preview', 'development'].includes(process.env.VERCEL_ENV ?? '') &&
-      process.env.CASHFREE_ENVIRONMENT === 'sandbox' &&
-      !!process.env.CASHFREE_APP_ID?.trim() && !!process.env.CASHFREE_SECRET_KEY?.trim()
-    ),
+    // Boolean / enum flags only — zero credentials ever enter client bundles.
+    'import.meta.env.HELPAMART_SANDBOX': JSON.stringify(sandboxReady),
+    'import.meta.env.HELPAMART_PAYMENTS_MODE': JSON.stringify(paymentsMode),
   },
   plugins: [react(), tailwindcss()],
   resolve: {

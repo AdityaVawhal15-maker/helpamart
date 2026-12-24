@@ -1,28 +1,22 @@
 /**
- * BookingSuccessDisplay
+ * BookingSuccessDisplay — Premium Editorial Digital Session Pass
  *
- * Dedicated confirmation display for Helpamart bookings ("Your next chapter begins.").
- * Shows honest Google Meet status (never fabricates a URL), booking reference,
- * copy meeting link, session countdown, Add to Calendar (Google Calendar + .ics export),
- * and honest email queue status.
+ * Renders an authentic confirmation invitation with Helpamart branding, mentor photo,
+ * dotted ticket divider, verified payment status, honest Google Meet status (never fabricates
+ * URLs), copy link, Google Calendar + .ics export, and downloadable printable receipt.
  */
 
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
-  Calendar,
   CalendarPlus,
   Check,
-  CheckCircle2,
-  Clock,
   Copy,
   Download,
-  Globe,
-  IndianRupee,
-  Sparkles,
+  FileText,
   VideoIcon,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   buildGoogleCalendarUrl,
   downloadIcsFile,
@@ -34,6 +28,7 @@ import {
 interface BookingSuccessDisplayProps {
   bookingId?: string
   mentorName: string
+  mentorPhoto?: string | null
   serviceTitle?: string
   studentName?: string
   startAt: string
@@ -50,17 +45,21 @@ interface BookingSuccessDisplayProps {
 
 function formatPrice(cents: number, curr = 'INR') {
   if (cents === 0) return 'Complimentary'
-  const amount = Math.round(cents / 100)
-  if (curr === 'INR') return `₹${amount}`
-  if (curr === 'USD') return `$${amount}`
-  if (curr === 'EUR') return `€${amount}`
-  if (curr === 'GBP') return `£${amount}`
-  return `${curr} ${amount}`
+  const amount = cents / 100
+  const hasDecimals = cents % 100 !== 0
+  if (curr === 'INR') {
+    return `₹${new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: hasDecimals ? 2 : 0,
+    }).format(amount)}`
+  }
+  return `${curr} ${amount.toFixed(hasDecimals ? 2 : 0)}`
 }
 
 export default function BookingSuccessDisplay({
   bookingId,
   mentorName,
+  mentorPhoto,
   serviceTitle,
   studentName,
   startAt,
@@ -69,7 +68,6 @@ export default function BookingSuccessDisplay({
   meetUrl,
   priceCents,
   currency,
-  isFirstSession,
   notes,
   calendarStatus,
   emailStatus = 'pending',
@@ -83,12 +81,16 @@ export default function BookingSuccessDisplay({
   const countdown = formatSessionCountdown(startAt)
   const displayPrice = formatPrice(priceCents, currency)
   const isPaid = priceCents > 0
-  const shortRef = bookingId ? `HM-${bookingId.slice(0, 8).toUpperCase()}` : null
+  const shortRef = bookingId ? `HM-${bookingId.slice(0, 8).toUpperCase()}` : 'HM-BOOKING'
+  const durationMinutes = Math.max(
+    1,
+    Math.round((Date.parse(endAt) - Date.parse(startAt)) / 60000),
+  )
 
   const calendarEvent = {
     id: bookingId,
-    title: `${serviceTitle || '1:1 Mentorship'} with ${mentorName}`,
-    description: notes ? `Your goal for this session:\n${notes}` : undefined,
+    title: `Helpamart | 1:1 Mentorship with ${mentorName}`,
+    description: serviceTitle ? `Session: ${serviceTitle}` : undefined,
     startAt,
     endAt,
     meetUrl: hasRealMeet ? meetUrl : null,
@@ -109,6 +111,7 @@ export default function BookingSuccessDisplay({
     return new Date(iso).toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
+      hour12: true,
       timeZone: timezone || 'Asia/Kolkata',
     })
   }
@@ -124,190 +127,226 @@ export default function BookingSuccessDisplay({
     }
   }
 
-  const emailLabel =
-    emailStatus === 'sent'
-      ? 'Confirmation email sent'
-      : 'Email confirmation pending'
+  function downloadReceipt() {
+    const safe = (v: string) =>
+      v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${safe(shortRef)}</title>
+<style>body{font-family:Inter,-apple-system,sans-serif;background:#F8F7F2;color:#191B18;padding:40px}
+.card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E5E2D9;border-radius:16px;padding:32px}
+h1{font-size:22px;margin:0 0 4px}.meta{font-size:12px;color:#60665F;margin:0 0 24px}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:10px 0;border-bottom:1px solid #EEECE5}
+td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-size:16px;padding-top:16px}</style></head>
+<body><div class="card"><h1>Helpamart Payment Receipt</h1>
+<p class="meta">Booking Reference: ${safe(shortRef)} · ${safe(formatTimezoneLabel(timezone))}</p>
+<table>
+<tr><td>Mentor</td><td>${safe(mentorName)}</td></tr>
+<tr><td>Session</td><td>${safe(serviceTitle || '1:1 Mentorship')} (${durationMinutes} min)</td></tr>
+<tr><td>Date</td><td>${safe(formatDate(startAt))}</td></tr>
+<tr><td>Time</td><td>${safe(formatTime(startAt))} – ${safe(formatTime(endAt))}</td></tr>
+<tr><td>Status</td><td>${isPaid ? 'Paid &amp; Verified' : 'Confirmed'}</td></tr>
+<tr class="total"><td>Total Amount</td><td>${safe(displayPrice)}</td></tr>
+</table>
+<p style="margin-top:24px;font-size:12px;color:#60665F">Official support: hello@helpamart.com · https://helpamart.com</p>
+</div></body></html>`
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `helpamart-receipt-${shortRef}.html`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   return (
-    <div className="relative z-10 text-center">
-      {/* Animated icon */}
-      <motion.div
-        initial={reduce ? false : { scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ delay: 0.1, duration: 0.45, ease: [0.34, 1.56, 0.64, 1] }}
-        className="w-16 h-16 rounded-2xl bg-lime border border-ink/15 flex items-center justify-center mx-auto mb-5"
-      >
-        <CheckCircle2 className="h-8 w-8 text-ink" aria-hidden="true" />
-      </motion.div>
-
-      <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
+    <div className="relative z-10 text-left">
+      {/* Pass header with Helpamart monogram + animated check */}
+      <div className="flex items-center justify-between gap-3 mb-5">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#191B18] font-display text-[11px] font-extrabold text-[#C8EF83]">
+            HM
+          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#263D31]">
+            Session Pass
+          </span>
+        </div>
         {countdown && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-lavender/70 border border-ink/10 px-3.5 py-1 text-xs font-semibold text-ink">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="rounded-full bg-[#EAE7F8] px-3 py-1 text-[11px] font-semibold text-[#191B18]">
             {countdown}
           </span>
         )}
-        {shortRef && (
-          <span className="inline-flex items-center rounded-full bg-ivory border border-warm-grey px-3 py-1 font-mono text-[11px] font-semibold text-ink">
-            Ref: {shortRef}
-          </span>
-        )}
       </div>
 
-      {/* Title */}
-      <motion.h1
-        initial={reduce ? false : { opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.24, duration: 0.45 }}
-        className="text-display-md font-display text-ink mb-2"
-      >
-        {firstName ? `Congratulations, ${firstName}!` : 'Your next chapter begins.'}
-      </motion.h1>
-
-      {/* Subtitle */}
-      <motion.p
-        initial={reduce ? false : { opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3, duration: 0.45 }}
-        className="text-secondary text-sm mb-6 leading-relaxed"
-      >
-        Your next chapter with <strong className="text-ink">{mentorName}</strong> is officially booked.
-        {serviceTitle ? ` (${serviceTitle})` : ''}
-      </motion.p>
-
-      {isFirstSession && !isPaid && (
-        <p className="inline-flex items-center rounded-full bg-lavender px-3 py-1 text-xs text-ink font-semibold mb-5">
-          First session with this mentor — complimentary
-        </p>
-      )}
-
-      {/* Session details card */}
-      <div className="bg-ivory border border-warm-grey rounded-2xl p-5 text-left space-y-3.5 mb-5">
-        <div className="flex items-start gap-3">
-          <Calendar className="h-4 w-4 text-ink mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-secondary">Date</p>
-            <p className="text-sm font-semibold text-ink">{formatDate(startAt)}</p>
-          </div>
+      {/* Confirmation hero */}
+      <div className="flex items-start gap-4">
+        <motion.div
+          initial={reduce ? false : { scale: 0.7, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#C8EF83] border border-[#263D31]/15"
+        >
+          <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true">
+            <motion.path
+              d="M5 12.5 L10 17.5 L19 7"
+              fill="none"
+              stroke="#191B18"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              initial={reduce ? false : { pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={{ delay: 0.15, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            />
+          </svg>
+        </motion.div>
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#191B18] leading-tight">
+            {firstName ? `You're booked, ${firstName}!` : "You're booked!"}
+          </h1>
+          <p className="mt-1 text-sm text-[#60665F] leading-relaxed">
+            {hasRealMeet
+              ? `Your conversation with ${mentorName} is confirmed.`
+              : `Your payment is secured with ${mentorName}.`}
+          </p>
         </div>
+      </div>
 
-        <div className="flex items-start gap-3">
-          <Clock className="h-4 w-4 text-ink mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-secondary">Time</p>
-            <p className="text-sm font-semibold text-ink">
-              {formatTime(startAt)} – {formatTime(endAt)}
-            </p>
+      {/* Dotted ticket divider */}
+      <div className="my-6 border-t border-dashed border-[#191B18]/18" aria-hidden="true" />
+
+      {/* Mentor row */}
+      <div className="flex items-center gap-3.5 mb-5">
+        {mentorPhoto ? (
+          <img
+            src={mentorPhoto}
+            alt={mentorName}
+            className="h-12 w-12 rounded-2xl object-cover object-top border border-[#191B18]/10 shrink-0"
+          />
+        ) : (
+          <div className="h-12 w-12 rounded-2xl bg-[#EAE7F8] flex items-center justify-center font-display font-bold text-lg text-[#191B18] shrink-0">
+            {mentorName.slice(0, 1)}
           </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-bold text-base text-[#191B18] truncate">{mentorName}</p>
+          <p className="text-xs text-[#60665F] truncate">{serviceTitle || '1:1 Mentorship Session'}</p>
         </div>
+        <span className="font-mono text-[11px] font-semibold text-[#263D31] bg-[#F8F7F2] border border-[#191B18]/10 rounded-lg px-2.5 py-1 shrink-0">
+          {shortRef}
+        </span>
+      </div>
 
-        <div className="flex items-start gap-3">
-          <Globe className="h-4 w-4 text-ink mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-secondary">Timezone</p>
-            <p className="text-sm font-semibold text-ink">{formatTimezoneLabel(timezone)}</p>
-          </div>
+      {/* Structured schedule grid */}
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 rounded-2xl bg-[#F8F7F2] border border-[#191B18]/8 p-4 text-sm mb-5">
+        <div>
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Date</dt>
+          <dd className="mt-0.5 font-semibold text-[#191B18]">{formatDate(startAt)}</dd>
         </div>
-
-        <div className="flex items-start gap-3">
-          <IndianRupee className="h-4 w-4 text-ink mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] uppercase tracking-wider text-secondary">Amount</p>
-            <p className="text-sm font-semibold text-ink">
-              {displayPrice}
-              {isPaid ? ' — Verified & Paid' : ''}
-            </p>
-          </div>
+        <div>
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Time</dt>
+          <dd className="mt-0.5 font-semibold text-[#191B18]">
+            {formatTime(startAt)} – {formatTime(endAt)}
+          </dd>
         </div>
-
+        <div>
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Duration · Zone</dt>
+          <dd className="mt-0.5 text-xs font-medium text-[#191B18]">
+            {durationMinutes} min · {formatTimezoneLabel(timezone)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Payment</dt>
+          <dd className="mt-0.5 text-xs font-semibold text-[#217A50]">
+            {displayPrice}{isPaid ? ' · Paid' : ''}
+          </dd>
+        </div>
         {notes && (
-          <div className="pt-2 border-t border-warm-grey">
-            <p className="text-[11px] uppercase tracking-wider text-secondary mb-1">Your goal</p>
-            <p className="text-xs text-ink/85 leading-relaxed whitespace-pre-line">{notes}</p>
+          <div className="col-span-2 pt-2 border-t border-[#191B18]/8">
+            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Your agenda</dt>
+            <dd className="mt-0.5 text-xs text-[#191B18]/85 whitespace-pre-line">{notes}</dd>
           </div>
         )}
+      </dl>
 
-        <div className="pt-2 border-t border-warm-grey grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5 text-ink">
-            <span className={`h-2 w-2 rounded-full ${hasRealMeet ? 'bg-lime border border-ink/25' : 'bg-coral'}`} aria-hidden="true" />
-            <span>{hasRealMeet ? 'Meeting link ready' : 'Meeting link pending'}</span>
-          </div>
-          <div className="flex items-center gap-1.5 text-ink">
-            <span className={`h-2 w-2 rounded-full ${calendarStatus === 'created' ? 'bg-lime border border-ink/25' : 'bg-lavender-deep'}`} aria-hidden="true" />
-            <span>{calendarStatus === 'created' ? 'Calendar invite sent' : 'Add to calendar below'}</span>
-          </div>
-          <div className="flex items-center gap-1.5 text-secondary sm:col-span-2">
-            <span className={`h-2 w-2 rounded-full ${emailStatus === 'sent' ? 'bg-lime border border-ink/25' : 'bg-coral/70'}`} aria-hidden="true" />
-            <span>{emailLabel}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Google Meet Status */}
+      {/* Primary Meet action or truthful pending recovery notice */}
       {hasRealMeet ? (
-        <div className="space-y-2.5 mb-3">
+        <div className="space-y-2.5 mb-4">
           <a
             href={meetUrl!}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-ink w-full text-sm"
+            className="btn-ink w-full text-sm !bg-[#191B18] hover:!bg-[#263D31]"
           >
-            <VideoIcon className="h-4 w-4" aria-hidden="true" />
-            Open Google Meet
+            <VideoIcon className="h-4 w-4 text-[#C8EF83]" aria-hidden="true" />
+            Join Google Meet
           </a>
           <button
             type="button"
             onClick={() => void copyMeetLink()}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-warm-grey bg-ivory px-4 py-2 text-xs font-semibold text-ink hover:border-ink transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-[#191B18]/14 bg-white px-4 py-2 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
           >
-            {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-            {copied ? 'Meeting link copied' : 'Copy Meeting Link'}
+            {copied ? <Check className="h-3.5 w-3.5 text-[#217A50]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+            {copied ? 'Meeting link copied' : 'Copy meeting link'}
           </button>
         </div>
       ) : (
-        <div className="rounded-2xl border border-lavender-deep/25 bg-lavender/35 px-4 py-3 text-xs text-ink mb-3 text-left leading-relaxed">
-          <strong className="font-semibold">Your payment is confirmed.</strong> We&apos;re preparing your Google Meet link — do not pay again. You can safely close this page and check My Bookings.
+        <div className="rounded-2xl border border-[#263D31]/16 bg-[#EAE7F8]/55 px-4 py-3.5 text-xs text-[#191B18] mb-4 leading-relaxed">
+          <p className="font-semibold text-[#263D31]">Payment received successfully.</p>
+          <p className="mt-1">
+            We&apos;re preparing your Google Meet link. Your session is secured. You don&apos;t need to pay again. We&apos;ll notify you as soon as your meeting is ready.
+          </p>
         </div>
       )}
 
-      {/* Add to Calendar Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
+      {/* Calendar + Receipt utility grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
         <a
           href={buildGoogleCalendarUrl(calendarEvent)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 rounded-full border border-warm-grey bg-white px-4 py-2.5 text-xs font-semibold text-ink hover:border-ink transition-colors"
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors"
         >
-          <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
-          Add to Calendar
+          <CalendarPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Calendar
         </a>
         <button
           type="button"
-          onClick={() => downloadIcsFile(calendarEvent, `helpamart-${bookingId || 'session'}.ics`)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-full border border-warm-grey bg-white px-4 py-2.5 text-xs font-semibold text-ink hover:border-ink transition-colors cursor-pointer"
+          onClick={() => downloadIcsFile(calendarEvent, `helpamart-${shortRef}.ics`)}
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
         >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          Download .ics
+          <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          .ics file
+        </button>
+        <button
+          type="button"
+          onClick={downloadReceipt}
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
+        >
+          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Receipt
         </button>
       </div>
 
-      {/* Secondary Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {/* Status footer strip */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#60665F] pb-4 border-b border-[#191B18]/10">
+        <span>{calendarStatus === 'created' ? 'Calendar invite sent' : 'Use Add to Calendar above'}</span>
+        <span>·</span>
+        <span>{emailStatus === 'sent' ? 'Confirmation email sent' : 'Email confirmation queued'}</span>
+      </div>
+
+      {/* Bottom navigation actions */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => navigate('/dashboard/bookings')}
-          className="btn-outline w-full text-xs !min-h-[42px]"
+          className="btn-outline text-xs !min-h-[42px]"
         >
           View My Bookings
         </button>
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard/bookings')}
-          className="inline-flex items-center justify-center rounded-full bg-ivory border border-warm-grey px-4 py-2.5 text-xs font-semibold text-ink hover:border-ink transition-colors cursor-pointer"
-        >
-          Prepare for conversation
-        </button>
+        <Link to="/contact" className="text-xs font-semibold text-[#263D31] hover:underline">
+          Contact support
+        </Link>
       </div>
     </div>
   )

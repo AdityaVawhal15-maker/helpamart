@@ -85,21 +85,20 @@ function extractMeetEntryPoint(event: Record<string, unknown>): {
 
 function buildDescription(input: CalendarBookingInput): string {
   const shortRef = `HM-${input.bookingId.slice(0, 8).toUpperCase()}`
-  const lines = [
-    `Helpamart 1:1 Mentorship Session — ${input.serviceTitle}`,
-    `Booking Reference: ${shortRef}`,
-    `Mentor: ${input.mentorName}`,
-    `Student: ${input.studentName}`,
-  ]
-  if (input.sessionLanguage) lines.push(`Preferred Language: ${input.sessionLanguage}`)
-  if (input.notes?.trim()) {
-    lines.push('', "Student's Session Goal:", input.notes.trim())
-  }
-  lines.push(
-    '',
-    'Manage booking: https://helpamart.com/dashboard/bookings',
-    'Mentor dashboard: https://helpamart.com/mentor-dashboard/bookings',
+  const durationMinutes = Math.max(
+    1,
+    Math.round((Date.parse(input.endAt) - Date.parse(input.startAt)) / 60000),
   )
+  const lines = [
+    'Your Helpamart mentoring session is confirmed.',
+    '',
+    `Service: ${input.serviceTitle}`,
+    `Mentor: ${input.mentorName}`,
+    `Booking ID: ${shortRef}`,
+    `Duration: ${durationMinutes} min`,
+  ]
+  if (input.sessionLanguage) lines.push(`Language: ${input.sessionLanguage}`)
+  lines.push('', 'Manage your booking:', 'https://helpamart.com/dashboard/bookings')
   return lines.join('\n')
 }
 
@@ -139,14 +138,13 @@ export async function upsertBookingCalendarEvent(
   const prefix = opts.logPrefix ?? '[CALENDAR]'
   const reqTag = opts.requestId ? ` req=${opts.requestId}` : ''
   const eventId = bookingCalendarEventId(input.bookingId)
-  const shortRef = `HM-${input.bookingId.slice(0, 8).toUpperCase()}`
   const timeZone = input.timezone === 'Asia/Calcutta' ? 'Asia/Kolkata' : input.timezone || 'Asia/Kolkata'
 
   const baseUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
   const insertUrl = `${baseUrl}?conferenceDataVersion=1&sendUpdates=all`
   const payload = {
     id: eventId,
-    summary: `${input.serviceTitle} — ${input.mentorName} × ${input.studentName} (${shortRef})`,
+    summary: `Helpamart | 1:1 Mentorship with ${input.mentorName}`,
     description: buildDescription(input),
     start: { dateTime: new Date(input.startAt).toISOString(), timeZone },
     end: { dateTime: new Date(input.endAt).toISOString(), timeZone },

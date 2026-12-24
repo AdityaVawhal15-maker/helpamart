@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { getMentorBookings, markBookingCompleted, type MentorBooking } from '@/lib/mentor'
 import { downloadIcsFile, formatSessionCountdown, isRealMeetUrl } from '@/lib/calendar'
-import { calculateRevenueSplit } from '@/lib/revenue'
+import { calculateRevenueSplit, formatInr } from '@/lib/revenue'
 
 const STATUS_STYLES: Record<string, string> = {
   pending: 'bg-orange/10 text-orange',
@@ -203,7 +203,7 @@ export default function MentorBookings() {
                           </span>
                           {split && (
                             <span className="text-[11px] font-medium text-ink/80">
-                              Session ₹{Math.round(priceCents / 100)} · Mentor 70% share ₹{Math.round(split.mentorShareCents / 100)} (payout pending reconciliation)
+                              Gross {formatInr(priceCents)} · Your 70% share {formatInr(split.mentorShareCents)} (pending payout reconciliation)
                             </span>
                           )}
                         </div>
@@ -236,8 +236,7 @@ export default function MentorBookings() {
                             downloadIcsFile(
                               {
                                 id: b.id,
-                                title: `${b.serviceTitle || 'Mentorship Session'} with ${b.menteeName}`,
-                                description: b.notes ? `Learner's goal:\n${b.notes}` : undefined,
+                                title: `Helpamart | 1:1 Mentorship with ${b.menteeName}`,
                                 startAt: b.startAt,
                                 endAt: b.endAt || new Date(start.getTime() + 45 * 60_000).toISOString(),
                                 meetUrl: hasRealMeet ? b.meetLink : null,

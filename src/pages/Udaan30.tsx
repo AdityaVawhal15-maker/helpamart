@@ -13,12 +13,6 @@ import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 import { ease } from '@/lib/motion'
 import UdaanJourneyExperience from '@/components/udaan/UdaanJourneyExperience'
 
-declare global {
-  interface Window {
-    Cashfree?: any
-  }
-}
-
 export type JourneyType =
   | 'Career & Growth'
   | 'Technology & AI'
@@ -259,7 +253,7 @@ export default function Udaan30() {
       }
       if (data.cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
       const sdkLoaded = await loadCashfreeSdk()
-      if (!sdkLoaded || !data.payment_session_id) {
+      if (!sdkLoaded || !data.payment_session_id || !window.Cashfree) {
         throw new Error('Could not initialize Cashfree checkout session.')
       }
       setSubmittedRef(data.order_id || null)

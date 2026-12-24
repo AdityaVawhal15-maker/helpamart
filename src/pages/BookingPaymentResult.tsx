@@ -27,11 +27,13 @@ type PaymentState = 'loading' | 'verifying' | 'success' | 'failed' | 'pending' |
 interface BookingDetails {
   id: string
   mentorName: string
+  mentorPhoto?: string | null
   serviceTitle: string
   startAt: string
   endAt: string
   timezone: string
   meetUrl: string
+  calendarStatus?: string | null
   amount: number
   currency: string
 }
@@ -75,7 +77,7 @@ export default function BookingPaymentResult() {
     let active = true
     const verifyAndFinalize = async () => {
       setState('verifying')
-      setProcessingLabel('Verifying your payment')
+      setProcessingLabel('Confirming your payment…')
 
       try {
         // Get fresh session token
@@ -119,17 +121,19 @@ export default function BookingPaymentResult() {
         setResumeId(verifyData.canResume ? verifyData.bookingId : '')
 
         if (verifyData.paymentStatus === 'completed') {
-          setProcessingLabel('Securing your session')
+          setProcessingLabel('Payment received.')
           // If booking already has a Meet link (e.g. from prior finalization or recovery), display success immediately
           if (verifyData.meetLink) {
             setBooking({
               id: verifyData.bookingId,
               mentorName: verifyData.mentorName,
+              mentorPhoto: verifyData.mentorPhoto || null,
               serviceTitle: verifyData.serviceTitle,
               startAt: verifyData.startAt,
               endAt: verifyData.endAt,
               timezone: verifyData.timezone,
               meetUrl: verifyData.meetLink,
+              calendarStatus: verifyData.calendarStatus || null,
               amount: verifyData.amount,
               currency: verifyData.currency,
             })
@@ -138,7 +142,7 @@ export default function BookingPaymentResult() {
           }
 
           // Step 2: Call book-finalize to complete the flow
-          setProcessingLabel('Preparing your meeting')
+          setProcessingLabel('Preparing your Google Meet…')
           const finalizeRes = await fetch('/api/book-finalize', {
             method: 'POST',
             headers: {
@@ -154,11 +158,13 @@ export default function BookingPaymentResult() {
             setBooking({
               id: verifyData.bookingId,
               mentorName: verifyData.mentorName,
+              mentorPhoto: verifyData.mentorPhoto || null,
               serviceTitle: verifyData.serviceTitle,
               startAt: verifyData.startAt,
               endAt: verifyData.endAt,
               timezone: verifyData.timezone,
               meetUrl: '',
+              calendarStatus: verifyData.calendarStatus || null,
               amount: verifyData.amount,
               currency: verifyData.currency,
             })
@@ -166,7 +172,7 @@ export default function BookingPaymentResult() {
             return
           }
 
-          setProcessingLabel('Updating your mentorship journey')
+          setProcessingLabel('Your session is confirmed.')
           const finalizeData = await finalizeRes.json()
           if (!active) return
 
@@ -174,11 +180,13 @@ export default function BookingPaymentResult() {
           setBooking({
             id: finalizeData.booking.id,
             mentorName: verifyData.mentorName,
+            mentorPhoto: verifyData.mentorPhoto || null,
             serviceTitle: verifyData.serviceTitle,
             startAt: verifyData.startAt,
             endAt: verifyData.endAt,
             timezone: verifyData.timezone,
             meetUrl: finalizeData.booking.meetUrl,
+            calendarStatus: finalizeData.booking.calendarStatus || null,
             amount: verifyData.amount,
             currency: verifyData.currency,
           })
@@ -186,11 +194,11 @@ export default function BookingPaymentResult() {
           setState('success')
         } else if (verifyData.paymentStatus === 'failed') {
           setState('failed')
-          setErrorMsg(verifyData.error || 'Payment was not successful')
+          setErrorMsg("Your payment wasn't completed. You can try again.")
         } else if (verifyData.paymentStatus === 'pending') {
           setState('pending')
           setErrorMsg(
-            'Payment is still being processed. It may take a few minutes. Check your email for confirmation.',
+            "We're checking your payment with Cashfree. Please don't pay again — check My Bookings in a few moments.",
           )
         }
       } catch (err: any) {
@@ -253,7 +261,7 @@ export default function BookingPaymentResult() {
               </p>
             </div>
             <ol className="text-left max-w-xs mx-auto space-y-2 text-xs pt-2 border-t border-warm-grey">
-              {['Verifying your payment', 'Securing your session', 'Preparing your meeting', 'Updating your mentorship journey'].map(stage => {
+              {['Confirming your payment…', 'Payment received.', 'Preparing your Google Meet…', 'Your session is confirmed.'].map(stage => {
                 const active = processingLabel === stage
                 return (
                   <li key={stage} className={`flex items-center gap-2 ${active ? 'font-semibold text-ink' : 'text-secondary'}`}>
@@ -269,12 +277,14 @@ export default function BookingPaymentResult() {
             <BookingSuccessDisplay
               bookingId={booking.id}
               mentorName={booking.mentorName}
+              mentorPhoto={booking.mentorPhoto}
               serviceTitle={booking.serviceTitle}
               studentName={user?.name}
               startAt={booking.startAt}
               endAt={booking.endAt}
               timezone={booking.timezone}
               meetUrl={booking.meetUrl}
+              calendarStatus={booking.calendarStatus}
               priceCents={booking.amount}
               currency={booking.currency}
               isFirstSession={false}

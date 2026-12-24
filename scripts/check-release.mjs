@@ -17,16 +17,22 @@ for (const file of ['vercel.json', 'index.html', 'package.json']) {
 }
 
 // This gate uses only read-only schema queries against the configured production project.
-// Never expose a service key via a VITE_ variable, a redirect or a preview build.
+// Never expose a service key or Cashfree credential via a VITE_ variable, redirect or preview build.
 if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--production')) {
   const env = process.env
-  const names = ['VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY',
+  const names = [
+    'VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY',
     'APP_URL','ADMIN_SECRET','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GOOGLE_MEET_ORGANIZER_EMAIL',
     'SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASS','SMTP_FROM','GOOGLE_MEET_REDIRECT_URI','ADMIN_NOTIFICATION_EMAIL','CRON_SECRET',
-    'CASHFREE_APP_ID','CASHFREE_SECRET_KEY','CASHFREE_ENVIRONMENT']
+    'CASHFREE_APP_ID','CASHFREE_SECRET_KEY','CASHFREE_ENVIRONMENT',
+  ]
   const missing = names.filter(name => !env[name]?.trim())
   if (missing.length) throw Error('Missing settings: '+missing.join(', '))
   const project = 'https://evprwbxuwrmevnutrfpj.supabase.co'
+  const liveEnabled = env.CASHFREE_LIVE_ENABLED === 'true'
+  const validCashfreeEnv = liveEnabled
+    ? env.CASHFREE_ENVIRONMENT === 'production'
+    : env.CASHFREE_ENVIRONMENT === 'sandbox'
   // Report only fixed check names. Never print a value or a credential fragment.
   const checks = {
     'retired project': !Object.values(env).some(value => value?.includes(retiredProject)),
@@ -37,12 +43,12 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
     'operations flags': (env.VITE_OPERATIONS === 'enabled') === (env.HELPAMART_OPERATIONS === 'enabled'),
     ADMIN_NOTIFICATION_EMAIL: env.ADMIN_NOTIFICATION_EMAIL.includes('@'),
     CRON_SECRET: env.CRON_SECRET.trim().length >= 32,
-    CASHFREE_ENVIRONMENT: env.CASHFREE_ENVIRONMENT === 'sandbox',
+    CASHFREE_ENVIRONMENT: validCashfreeEnv,
     ADMIN_SECRET: env.ADMIN_SECRET.trim().length >= 32,
     GOOGLE_MEET_ORGANIZER_EMAIL: env.GOOGLE_MEET_ORGANIZER_EMAIL.includes('@'),
     VITE_SUPABASE_PUBLISHABLE_KEY: env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_'),
     'key separation': env.VITE_SUPABASE_PUBLISHABLE_KEY !== env.SUPABASE_SERVICE_ROLE_KEY,
-    'browser variable exposure': !Object.keys(env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN|RESEND_API_KEY/.test(k)),
+    'browser variable exposure': !Object.keys(env).some(k => k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN|RESEND_API_KEY|CASHFREE/.test(k)),
     'email provider': !env.EMAIL_PROVIDER || ['resend', 'smtp'].includes(env.EMAIL_PROVIDER.trim().toLowerCase()),
     'resend key': env.EMAIL_PROVIDER?.trim().toLowerCase() !== 'resend' || !!env.RESEND_API_KEY?.trim(),
   }
@@ -57,7 +63,13 @@ if (process.env.VERCEL_ENV === 'production' || process.argv.includes('--producti
   await import('./check-schema.mjs')
 }
 
-if (process.env.VERCEL_ENV==='preview') {
-  if(process.env.CASHFREE_ENVIRONMENT!=='sandbox' || Object.keys(process.env).some(k=>k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN/.test(k))) throw Error('Unsafe preview settings')
+if (process.env.VERCEL_ENV === 'preview') {
+  if (
+    process.env.CASHFREE_ENVIRONMENT !== 'sandbox' ||
+    process.env.CASHFREE_LIVE_ENABLED === 'true' ||
+    Object.keys(process.env).some(k => k.startsWith('VITE_') && /SECRET|PASS|SERVICE_ROLE|REFRESH_TOKEN|RESEND_API_KEY|CASHFREE/.test(k))
+  ) {
+    throw Error('Unsafe preview settings')
+  }
   await import('./check-schema.mjs')
 }

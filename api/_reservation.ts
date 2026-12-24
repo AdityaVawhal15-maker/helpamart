@@ -106,10 +106,11 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   const id = crypto.randomUUID()
   const orderId = 'BOOK-' + id
   const sanitizedNotes = sanitizeGoalNotes(body.notes)
+  const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString()
   const payload = {
     id, mentor_id: mentor.id, mentee_id: userId, mentor_email: organizer.email, student_email: student.email,
     service_title: service.title, service_id: service.id || service.title, start_at: slot.start, end_at: slot.end,
-    timezone: mentor.timezone, price_cents: price,
+    timezone: mentor.timezone, price_cents: price, expires_at: expiresAt,
     session_language: language?.code ?? selected, idempotency_key: key, cashfree_order_id: orderId,
     service_price_cents: price,
     ...(sanitizedNotes ? { notes: sanitizedNotes } : {}),
@@ -118,18 +119,18 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
     payload, mentor_revision: mentor.updated_at,
   })
   if (writeError) {
-    if (['23505','23P01','23514'].includes(writeError.code)) return { error: 'Slot or price changed. Refresh availability.' }
+    if (['23505','23P01','23514'].includes(writeError.code)) return { error: 'Someone just booked this time. Please choose another available slot.' }
     throw writeError
   }
-  // Persist optional student session goal directly because the current reserve_helpamart_session
-  // RPC inserts a fixed column subset without `notes`. Best-effort so reservation is never lost.
-  if (sanitizedNotes) {
-    const { error: notesError } = await db
-      .from('hm_bookings')
-      .update({ notes: sanitizedNotes, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .eq('mentee_id', userId)
-    if (notesError) console.warn('[RESERVATION] notes update skipped')
-  }
-  return { id, student, orderId, price_cents: price }
+  // Persist expires_at and optional student goal directly because the current reserve_helpamart_session
+  // RPC inserts a fixed column subset. Best-effort so reservation is never lost.
+  const patch: Record<string, string> = { expires_at: expiresAt, updated_at: new Date().toISOString() }
+  if (sanitizedNotes) patch.notes = sanitizedNotes
+  const { error: patchError } = await db
+    .from('hm_bookings')
+    .update(patch)
+    .eq('id', id)
+    .eq('mentee_id', userId)
+  if (patchError) console.warn('[RESERVATION] metadata update skipped')
+  return { id, student, orderId, price_cents: price, mentorId: mentor.id, serviceId: service.id || service.title, expiresAt }
 }

@@ -1,6 +1,7 @@
 import { successfulPayment } from './_cashfree.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { resolveFromAddress, sendEmailSafe } from './_emailService.js'
+import { isSafeEmailAddress, resolveFromAddress, sendEmailSafe } from './_emailService.js'
+import { calculateRevenueSplit, formatInr } from '../src/lib/revenue.js'
 import {
   GoogleMeetError,
   MEET_CALENDAR_SCOPE,
@@ -102,6 +103,26 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
      <p style="font-size:14px;">View your sessions in your <a href="https://helpamart.com/mentor-dashboard/bookings" style="color:#B77A22;font-weight:600;">Mentor Dashboard →</a></p>`,
   )
 
+  const ownerEmail =
+    process.env.CONTACT_NOTIFICATION_EMAIL ||
+    process.env.ADMIN_NOTIFICATION_EMAIL ||
+    'ourhelpatrust10@gmail.com'
+  const shortRef = `HM-${opts.bookingId.slice(0, 8).toUpperCase()}`
+  const split = opts.priceCents > 0 ? calculateRevenueSplit(opts.priceCents) : null
+  const text = [
+    `Hello ${opts.mentorName},`,
+    '',
+    `New mentorship booking confirmed: ${opts.serviceTitle}`,
+    `Student: ${opts.menteeName}`,
+    `Date: ${dateStr}`,
+    `Time: ${startTime} (${opts.timezone})`,
+    `Gross Amount: ${priceDisplay}`,
+    ...(split ? [`Your 70% share (pending): ${formatInr(split.mentorShareCents)}`] : []),
+    `Booking Reference: ${shortRef}`,
+    `Google Meet: ${opts.meetUrl}`,
+    'Dashboard: https://helpamart.com/mentor-dashboard/bookings',
+  ].join('\n')
+
   const result = await sendEmailSafe({
     referenceId: opts.bookingId,
     kind: 'booking_mentor',
@@ -109,11 +130,40 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.mentorEmail,
-    subject: `New HELPAMART session scheduled — ${opts.serviceTitle}`,
+    subject: `New mentorship booking | ${opts.menteeName}`,
     html,
+    text,
     maxRetries: 1,
     db,
   })
+  if (isSafeEmailAddress(ownerEmail)) {
+    const ownerSubject = `Booking confirmed ${shortRef} — ${priceDisplay}`
+    const ownerText = [
+      `Booking Reference: ${shortRef}`,
+      `Internal ID: ${opts.bookingId}`,
+      `Verified Payment: ${priceDisplay}`,
+      ...(split
+        ? [
+            `Mentor Allocation (70%): ${formatInr(split.mentorShareCents)}`,
+            `Helpamart Gross Share (30%): ${formatInr(split.platformShareCents)}`,
+          ]
+        : []),
+      `Status: Confirmed (Meet ready)`,
+      `Owner Inbox: ${ownerEmail}`,
+    ].join('\n')
+    await sendEmailSafe({
+      referenceId: opts.bookingId,
+      kind: 'booking_owner',
+      idempotencyKey: `booking_owner:${opts.bookingId}`,
+      from: resolveFromAddress('Helpamart'),
+      replyTo: 'hello@helpamart.com',
+      to: ownerEmail,
+      subject: ownerSubject,
+      text: ownerText,
+      maxRetries: 1,
+      db,
+    }).catch(() => undefined)
+  }
   if (result.sent) {
     console.log('[FINALIZE] mentor_email=SENT')
     return { success: true }
@@ -200,6 +250,22 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
      <p style="font-size:14px;">View your sessions in <a href="https://helpamart.com/dashboard/bookings" style="color:#B77A22;font-weight:600;">My Bookings →</a></p>`,
   )
 
+  const shortRef = `HM-${opts.bookingId.slice(0, 8).toUpperCase()}`
+  const firstName = opts.menteeName.trim().split(/\s+/)[0] || opts.menteeName
+  const text = [
+    `Hi ${firstName},`,
+    '',
+    `Your session with ${opts.mentorName} is confirmed.`,
+    `Session: ${opts.serviceTitle}`,
+    `Date: ${dateStr}`,
+    `Time: ${startTime} (${opts.timezone})`,
+    `Amount Paid: ${priceDisplay}`,
+    `Booking Reference: ${shortRef}`,
+    `Google Meet: ${opts.meetUrl}`,
+    'Manage booking: https://helpamart.com/dashboard/bookings',
+    'Support: hello@helpamart.com',
+  ].join('\n')
+
   const result = await sendEmailSafe({
     referenceId: opts.bookingId,
     kind: 'booking_mentee',
@@ -207,8 +273,9 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.menteeEmail,
-    subject: `HELPAMART session confirmed — ${opts.serviceTitle} with ${opts.mentorName}`,
+    subject: `Your Helpamart session is confirmed | ${shortRef}`,
     html,
+    text,
     maxRetries: 1,
     db,
   })
