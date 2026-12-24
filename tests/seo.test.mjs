@@ -11,8 +11,9 @@ test('all public pages have distinct descriptions, titles, and a connected graph
     const graph=jsonLd['@graph']
     titles.add(title)
     descriptions.add(description)
-    assert.equal(graph.find(n=>n['@type']==='WebPage').url,url)
+    assert.equal(graph.find(n=>['WebPage','AboutPage','ContactPage'].includes(n['@type'])).url,url)
     assert.equal(graph.find(n=>n['@type']==='Organization').logo,logoUrl)
+    assert.equal(graph.find(n=>n['@type']==='Organization').sameAs.length,3)
     assert.equal(graph.filter(n=>n['@type']==='BreadcrumbList').length,path==='/'?0:1)
     assert.ok(!JSON.stringify(graph).includes('JobPosting'))
   }

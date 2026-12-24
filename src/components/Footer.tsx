@@ -12,11 +12,11 @@ const PLATFORM_LINKS = [
 ]
 
 const DISCOVER_LINKS = [
-  { label: 'About', to: '/about' },
+  { label: 'About Helpamart', to: '/about' },
   { label: 'Careers', to: '/careers' },
   { label: 'Stories', to: '/stories' },
   { label: 'Community', to: '/community' },
-  { label: 'Contact', to: '/contact' },
+  { label: 'Contact Us', to: '/contact' },
 ]
 
 const SUPPORT_LINKS = [

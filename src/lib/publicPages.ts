@@ -1,31 +1,36 @@
 export const productionOrigin = 'https://helpamart.com'
 export const logoUrl = productionOrigin + '/brand/helpamart-logo-on-light-bg.png'
+export const officialSocialUrls = [
+  'https://www.instagram.com/helpamart/',
+  'https://www.linkedin.com/company/145319912/',
+  'https://x.com/HelpaMart_India',
+]
 
 export const publicPages = new Map([
   ['/', {
-    title: 'Helpamart — Guidance That Changes Lives',
+    title: 'Helpamart — Your Journey. The Right Guidance.',
     heading: 'You don’t have to figure it all out alone.',
-    description: 'Find experienced mentors for one-to-one guidance on careers, education and business. Explore Udaan 30, become a mentor or join the Helpamart team.',
+    description: 'Connect with experienced mentors, discover personalized guidance and build your future through meaningful conversations, practical learning and structured growth.',
   }],
   ['/find-mentor', {
     title: 'Find a Mentor | Helpamart',
     heading: 'Find a Mentor',
-    description: 'Explore mentor profiles by expertise and language. Compare session options and find someone who has already walked the path you’re considering.',
+    description: 'Discover experienced mentors across technology, careers, academics, business and personal growth. Explore profiles and book personalized mentorship sessions.',
   }],
   ['/become-a-mentor', {
     title: 'Become a Mentor | Helpamart',
     heading: 'Become a Mentor',
-    description: 'Share your experience on Helpamart. Create your mentor profile, choose session topics and availability, and submit your application for review.',
+    description: 'Share your expertise, create your mentorship profile, set your own session pricing and help others achieve meaningful progress.',
   }],
   ['/udaan-30', {
-    title: 'Udaan 30 | Helpamart',
+    title: 'Udaan 30 — Your 30-Day Growth Journey | Helpamart',
     heading: 'Udaan 30',
-    description: 'Explore Udaan 30, a month of focused mentorship. Choose a track, set a goal and see how 30 days of guidance can help you take the next step.',
+    description: 'Take the next step toward your goals with a structured 30-day mentorship journey, personalized direction and meaningful milestones.',
   }],
   ['/careers', {
-    title: 'Careers at Helpamart | Explore Opportunities',
+    title: 'Careers at Helpamart',
     heading: 'Careers at Helpamart',
-    description: 'Meet the teams building Helpamart, learn how our unpaid internship programme works and explore opportunities to make mentorship more accessible.',
+    description: 'Explore career and internship opportunities at Helpamart across technology, artificial intelligence, design, marketing, research and operations.',
   }],
   ['/careers/jobs', {
     title: 'Open Internship Roles | Careers at Helpamart',
@@ -33,14 +38,14 @@ export const publicPages = new Map([
     description: 'Check current internship openings at Helpamart. Filter roles by team or work mode and review responsibilities, eligibility and application details.',
   }],
   ['/about', {
-    title: 'About Helpamart | Our Mission and Vision',
+    title: 'About Helpamart — Our Mission and Vision',
     heading: 'About Helpamart',
-    description: 'Learn why Helpamart connects people facing career, education and business decisions with experienced practitioners for personal guidance.',
+    description: 'Discover Helpamart’s mission to make meaningful mentorship, practical knowledge and professional guidance accessible to everyone.',
   }],
   ['/contact', {
     title: 'Contact Us | Helpamart',
     heading: 'Contact Us',
-    description: 'Contact Helpamart for help with mentor bookings, onboarding or Udaan 30. Send a question, share feedback or discuss a collaboration.',
+    description: 'Connect with the Helpamart team for mentorship enquiries, platform support, partnerships and general questions.',
   }],
   ['/how-it-works', {title: 'How Mentorship Works | Helpamart', heading: 'How mentorship works', description: 'Learn how to choose a mentor, prepare for a conversation and turn advice from your session into practical next steps.'}],
   ['/stories', {title: 'Mentorship Stories | Helpamart', heading: 'Mentorship stories', description: 'Read stories about the questions people bring to mentors and the decisions that follow a meaningful conversation.'}],
@@ -78,12 +83,13 @@ export function structuredData(path: string, name: string, description: string, 
     ...(path.startsWith('/careers/jobs/') ? [['Open internship roles', home + 'careers/jobs']] : []),
     [name, url],
   ]
+  const pageType = path === '/about' ? 'AboutPage' : path === '/contact' ? 'ContactPage' : 'WebPage'
   return {
     '@context': 'https://schema.org',
     '@graph': [
-      {...publisher, '@type':'Organization', name:'Helpamart', url:home, email:'hello@helpamart.com', logo:logoUrl},
+      {...publisher, '@type':'Organization', name:'Helpamart', url:home, email:'hello@helpamart.com', logo:logoUrl, sameAs:officialSocialUrls},
       {...site, '@type':'WebSite', name:'Helpamart', url:home, publisher},
-      {'@type':'WebPage', '@id':url+'#webpage', url, name, description, isPartOf:site,
+      {'@type':pageType, '@id':url+'#webpage', url, name, description, isPartOf:site,
         ...(path !== '/' && {breadcrumb:{'@id':url+'#breadcrumb'}})},
       ...(path === '/' ? [] : [{
         '@type':'BreadcrumbList', '@id':url+'#breadcrumb',
