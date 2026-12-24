@@ -18,6 +18,21 @@ import { NotificationBell } from './ui/NotificationBell'
 
 const EXPLORE_ITEMS = [
   {
+    title: 'Learning Studio (Courses)',
+    desc: 'Practical learning experiences starting with the ₹9 AI course.',
+    to: '/courses',
+  },
+  {
+    title: 'Direction Finder',
+    desc: 'Rule-based guide to pick the Helpamart format that fits your stage.',
+    to: '/direction-finder',
+  },
+  {
+    title: 'Human Library',
+    desc: 'Editorial stories of real, approved mentors on Helpamart.',
+    to: '/human-library',
+  },
+  {
     title: 'How Helpamart Works',
     desc: 'From finding someone relevant to leaving with clear next steps.',
     to: '/how-it-works',
@@ -186,7 +201,7 @@ export default function Navbar({ transparent = false }: Props) {
   }
 
   const isTransparent = transparent && !scrolled && !mobileOpen && !exploreOpen
-  const isExploreRoute = ['/how-it-works', '/stories', '/community', '/about', '/pricing', '/careers', '/help'].some(p =>
+  const isExploreRoute = ['/courses', '/direction-finder', '/human-library', '/how-it-works', '/stories', '/community', '/about', '/pricing', '/careers', '/help'].some(p =>
     pathname.startsWith(p),
   )
 

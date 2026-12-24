@@ -15,6 +15,8 @@ const views: Record<string, [string, string, string, boolean?]> = {
   notifications: ['hm_email_queue', 'id,reference_id,kind,recipient_email,status,attempts,max_attempts,last_error_code,last_error,next_retry_at,sent_at,created_at', 'created_at'],
   audit: ['hm_review_history', 'id,mentor_id,actor_id,action,previous_state,next_state,note,created_at', 'created_at'],
   operations: ['hm_events', 'id,kind,actor_id,subject_id,details,created_at', 'created_at', true],
+  courses: ['hm_courses', 'id,slug,title,course_date,price_cents,currency,level,status,instructor_name,delivery_mode,capacity,created_at', 'created_at'],
+  course_registrations: ['hm_course_registrations', 'id,reference_id,course_slug,course_title,amount_cents,full_name,email,phone,current_status,institution,ai_level,coding_experience,learning_objective,preferred_language,enrollment_status,payment_status,created_at', 'created_at'],
 }
 
 async function safeCount(db: SupabaseClient, table: string, configure?: (q: any) => any): Promise<number> {

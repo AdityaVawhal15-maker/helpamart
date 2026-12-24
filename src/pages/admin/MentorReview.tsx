@@ -386,6 +386,13 @@ export default function MentorReview() {
 
           <div className="pt-4 mt-4 border-t border-warm-grey space-y-1">
             <Link
+              to="/admin/courses"
+              className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory hover:text-ink"
+            >
+              <Sparkles className="w-4 h-4" />
+              Learning Studio
+            </Link>
+            <Link
               to="/admin/careers"
               className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory hover:text-ink"
             >
@@ -445,6 +452,9 @@ export default function MentorReview() {
                   {item.label}
                 </button>
               ))}
+              <Link to="/admin/courses" className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory">
+                Learning Studio
+              </Link>
               <Link to="/admin/careers" className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-secondary hover:bg-ivory">
                 Careers Admin
               </Link>
