@@ -73,6 +73,13 @@ export default function AdminCareers() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [notes, setNotes] = useState<Record<string, string>>({})
+  const [selectedJobIds, setSelectedJobIds] = useState<string[]>([])
+  const [bulkMode, setBulkMode] = useState('')
+  const [bulkLocation, setBulkLocation] = useState('')
+  const [bulkDuration, setBulkDuration] = useState('')
+  const [bulkWeekly, setBulkWeekly] = useState('')
+  const [bulkOpenings, setBulkOpenings] = useState('')
+  const [bulkDeadline, setBulkDeadline] = useState('')
 
   async function loadData() {
     setBusy(true)
@@ -99,6 +106,50 @@ export default function AdminCareers() {
   useEffect(() => {
     if (!loading && user) void loadData()
   }, [loading, user?.id, tab, roleFilter, sinceDate])
+
+  function toggleJobSelection(id: string) {
+    setSelectedJobIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+  }
+
+  function toggleAllJobs() {
+    setSelectedJobIds(prev => (prev.length === jobs.length ? [] : jobs.map(j => j.id)))
+  }
+
+  async function applyBulkUpdate(status?: 'draft' | 'published' | 'closed') {
+    if (!selectedJobIds.length) {
+      setMessage('Select at least one role first.')
+      return
+    }
+    const label = status ? `${status} ${selectedJobIds.length} role(s)` : `update details on ${selectedJobIds.length} role(s)`
+    if (status === 'published' && !window.confirm(`Publish ${selectedJobIds.length} selected role(s) live on /careers/jobs? Confirm work mode, location, duration, and disclosures are approved.`)) {
+      return
+    }
+    if (status !== 'published' && !window.confirm(`Proceed to ${label}?`)) {
+      return
+    }
+    setBusy(true)
+    try {
+      const payload: Record<string, unknown> = {
+        action: 'job.bulk_update',
+        ids: selectedJobIds,
+      }
+      if (status) payload.status = status
+      if (bulkMode) payload.workMode = bulkMode
+      if (bulkLocation.trim()) payload.location = bulkLocation.trim()
+      if (bulkDuration.trim()) payload.duration = bulkDuration.trim()
+      if (bulkWeekly.trim()) payload.weeklyCommitment = bulkWeekly.trim()
+      if (bulkOpenings.trim()) payload.openingsCount = Number(bulkOpenings.trim())
+      if (bulkDeadline) payload.applicationDeadline = bulkDeadline
+
+      const res = await adminCareersRequest('', payload)
+      setMessage(`Updated ${res.updatedCount || selectedJobIds.length} role(s).`)
+      setSelectedJobIds([])
+      await loadData()
+    } catch (e) {
+      setMessage((e as Error).message)
+      setBusy(false)
+    }
+  }
 
   async function updateJobStatus(id: string, status: 'draft' | 'published' | 'closed') {
     if (status === 'published' && !window.confirm('Publish this internship role live on /careers/jobs? Confirm work mode, location, duration, and disclosures are verified.')) {
@@ -244,42 +295,99 @@ export default function AdminCareers() {
       )}
 
       {tab === 'jobs' ? (
-        <div className="bg-white border border-warm-grey rounded-2xl divide-y divide-warm-grey">
-          {jobs.length === 0 && !busy && (
-            <p className="p-6 text-sm text-secondary">
-              No database roles found. Confirm the Careers migration has been applied after backup verification.
-            </p>
-          )}
-          {jobs.map(job => (
-            <div key={job.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <p className="text-xs uppercase tracking-wider text-secondary">
-                  {job.department?.name || 'Department'} · {job.work_mode} · {job.location}
-                </p>
-                <h2 className="font-display text-lg font-medium text-ink">{job.title}</h2>
-                <p className="text-xs text-secondary mt-0.5">
-                  Status: <strong className="uppercase text-ink">{job.status}</strong> · /careers/jobs/{job.slug}
-                </p>
+        <div className="space-y-4">
+          {/* Bulk Configuration & Publication Controls */}
+          {jobs.length > 0 && (
+            <div className="bg-white border border-warm-grey rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-sm font-semibold text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={jobs.length > 0 && selectedJobIds.length === jobs.length}
+                    onChange={toggleAllJobs}
+                    className="h-4 w-4 accent-ink"
+                  />
+                  <span>Select all ({selectedJobIds.length}/{jobs.length} selected)</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy || !selectedJobIds.length} onClick={() => void applyBulkUpdate()} className="btn-outline !min-h-[36px] !py-1 !px-3.5 text-xs">
+                    Apply details
+                  </button>
+                  <button type="button" disabled={busy || !selectedJobIds.length} onClick={() => void applyBulkUpdate('published')} className="btn-ink !min-h-[36px] !py-1 !px-3.5 text-xs">
+                    Bulk publish
+                  </button>
+                  <button type="button" disabled={busy || !selectedJobIds.length} onClick={() => void applyBulkUpdate('draft')} className="btn-outline !min-h-[36px] !py-1 !px-3.5 text-xs">
+                    Bulk draft
+                  </button>
+                  <button type="button" disabled={busy || !selectedJobIds.length} onClick={() => void applyBulkUpdate('closed')} className="btn-outline !min-h-[36px] !py-1 !px-3.5 text-xs">
+                    Bulk close
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {job.status !== 'published' && (
-                  <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'published')} className="btn-ink !min-h-[38px] !py-1.5 !px-4 text-xs">
-                    Publish
-                  </button>
-                )}
-                {job.status !== 'draft' && (
-                  <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'draft')} className="btn-outline !min-h-[38px] !py-1.5 !px-4 text-xs">
-                    Unpublish
-                  </button>
-                )}
-                {job.status !== 'closed' && (
-                  <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'closed')} className="btn-outline !min-h-[38px] !py-1.5 !px-4 text-xs">
-                    Close
-                  </button>
-                )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <select value={bulkMode} onChange={e => setBulkMode(e.target.value)} className="field-input text-xs" aria-label="Bulk work mode">
+                  <option value="">Work mode…</option>
+                  <option value="Remote">Remote</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="On-site">On-site</option>
+                </select>
+                <input type="text" placeholder="Location" value={bulkLocation} onChange={e => setBulkLocation(e.target.value)} className="field-input text-xs" />
+                <input type="text" placeholder="Duration (e.g. 8 weeks)" value={bulkDuration} onChange={e => setBulkDuration(e.target.value)} className="field-input text-xs" />
+                <input type="text" placeholder="Weekly hrs (e.g. 15 hrs/wk)" value={bulkWeekly} onChange={e => setBulkWeekly(e.target.value)} className="field-input text-xs" />
+                <input type="number" min={1} max={500} placeholder="Openings" value={bulkOpenings} onChange={e => setBulkOpenings(e.target.value)} className="field-input text-xs" />
+                <input type="date" value={bulkDeadline} onChange={e => setBulkDeadline(e.target.value)} className="field-input text-xs" aria-label="Bulk deadline" />
               </div>
             </div>
-          ))}
+          )}
+
+          <div className="bg-white border border-warm-grey rounded-2xl divide-y divide-warm-grey">
+            {jobs.length === 0 && !busy && (
+              <p className="p-6 text-sm text-secondary">
+                No database roles found. Confirm the Careers migration has been applied after backup verification.
+              </p>
+            )}
+            {jobs.map(job => (
+              <div key={job.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${job.title}`}
+                    checked={selectedJobIds.includes(job.id)}
+                    onChange={() => toggleJobSelection(job.id)}
+                    className="mt-1.5 h-4 w-4 accent-ink shrink-0"
+                  />
+                  <div>
+                    <p className="text-xs uppercase tracking-wider text-secondary">
+                      {job.department?.name || 'Department'} · {job.work_mode} · {job.location}
+                      {job.duration ? ` · ${job.duration}` : ''}
+                    </p>
+                    <h2 className="font-display text-lg font-medium text-ink">{job.title}</h2>
+                    <p className="text-xs text-secondary mt-0.5">
+                      Status: <strong className="uppercase text-ink">{job.status}</strong> · /careers/jobs/{job.slug}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {job.status !== 'published' && (
+                    <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'published')} className="btn-ink !min-h-[38px] !py-1.5 !px-4 text-xs">
+                      Publish
+                    </button>
+                  )}
+                  {job.status !== 'draft' && (
+                    <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'draft')} className="btn-outline !min-h-[38px] !py-1.5 !px-4 text-xs">
+                      Unpublish
+                    </button>
+                  )}
+                  {job.status !== 'closed' && (
+                    <button type="button" disabled={busy} onClick={() => updateJobStatus(job.id, 'closed')} className="btn-outline !min-h-[38px] !py-1.5 !px-4 text-xs">
+                      Close
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : tab === 'pipeline' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

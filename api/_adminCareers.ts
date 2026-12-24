@@ -166,6 +166,77 @@ export async function handleAdminCareers(
       return res.json({ saved: true, job: data })
     }
 
+    if (action === 'job.bulk_update') {
+      const rawIds = Array.isArray(body.ids) ? body.ids : []
+      const ids = rawIds
+        .map(v => String(v || '').trim())
+        .filter(id => /^[a-f0-9-]{36}$/.test(id))
+        .slice(0, 100)
+      if (!ids.length) {
+        return res.status(400).json({ error: 'Select at least one role to update.' })
+      }
+
+      const patch: Record<string, unknown> = {}
+      if (typeof body.status === 'string' && body.status) {
+        if (!ALLOWED_JOB_STATUSES.includes(body.status as any)) {
+          return res.status(400).json({ error: 'Invalid status value.' })
+        }
+        const now = new Date().toISOString()
+        patch.status = body.status
+        if (body.status === 'published') {
+          patch.published_at = now
+          patch.closed_at = null
+        } else if (body.status === 'closed') {
+          patch.closed_at = now
+        }
+      }
+      if (typeof body.workMode === 'string' && body.workMode) {
+        if (!ALLOWED_WORK_MODES.includes(body.workMode as any)) {
+          return res.status(400).json({ error: 'Invalid work mode.' })
+        }
+        patch.work_mode = body.workMode
+      }
+      if (typeof body.location === 'string' && body.location.trim()) {
+        patch.location = body.location.trim().slice(0, 120)
+      }
+      if (typeof body.duration === 'string' && body.duration.trim()) {
+        patch.duration = body.duration.trim().slice(0, 100)
+      }
+      if (typeof body.weeklyCommitment === 'string' && body.weeklyCommitment.trim()) {
+        patch.weekly_commitment = body.weeklyCommitment.trim().slice(0, 100)
+      }
+      if (typeof body.compensationSummary === 'string' && body.compensationSummary.trim()) {
+        patch.compensation_summary = body.compensationSummary.trim().slice(0, 300)
+      }
+      if (body.openingsCount !== undefined && body.openingsCount !== null && body.openingsCount !== '') {
+        const count = Number(body.openingsCount)
+        if (!Number.isInteger(count) || count < 1 || count > 500) {
+          return res.status(400).json({ error: 'Openings count must be a positive whole number.' })
+        }
+        patch.openings_count = count
+      }
+      if (typeof body.applicationDeadline === 'string' && body.applicationDeadline.trim()) {
+        const rawDate = body.applicationDeadline.trim()
+        const parsed = Date.parse(rawDate.length === 10 ? `${rawDate}T23:59:59.000Z` : rawDate)
+        if (!Number.isFinite(parsed)) {
+          return res.status(400).json({ error: 'Invalid application deadline date.' })
+        }
+        patch.application_deadline = new Date(parsed).toISOString()
+      }
+
+      if (!Object.keys(patch).length) {
+        return res.status(400).json({ error: 'Provide at least one field or status to update.' })
+      }
+
+      const { data, error } = await db
+        .from('hm_career_jobs')
+        .update(patch)
+        .in('id', ids)
+        .select('id, status')
+      if (error) throw error
+      return res.json({ saved: true, updatedCount: (data || []).length })
+    }
+
     if (action === 'application.status') {
       const id = String(body.id || '').trim()
       const status = String(body.status || '')
