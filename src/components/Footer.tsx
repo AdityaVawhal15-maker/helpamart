@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Instagram, Linkedin, Twitter } from 'lucide-react'
+import { ArrowUpRight, Instagram, Linkedin } from 'lucide-react'
+import type { SVGProps } from 'react'
 import { HelpamartLogo } from './HelpamartLogo'
 
 const PLATFORM_LINKS = [
@@ -24,6 +25,21 @@ const SUPPORT_LINKS = [
   { label: 'Privacy Policy', to: '/privacy' },
 ]
 
+// Official modern X logo (replaces the retired Twitter bird).
+function XIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  )
+}
+
+const SOCIAL_LINKS = [
+  { id: 'instagram', tooltip: 'Instagram', href: 'https://www.instagram.com/helpamart/', Icon: Instagram },
+  { id: 'linkedin', tooltip: 'LinkedIn', href: 'https://www.linkedin.com/company/145319912/', Icon: Linkedin },
+  { id: 'x', tooltip: 'X (formerly Twitter)', href: 'https://x.com/HelpaMart_India', Icon: XIcon },
+]
+
 export default function Footer() {
   return (
     <footer className="bg-ink text-white border-t border-white/10">
@@ -42,33 +58,32 @@ export default function Footer() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="https://twitter.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Helpamart on X (Twitter)"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/75 hover:border-lime hover:text-lime transition-colors"
-              >
-                <Twitter className="h-4 w-4" aria-hidden="true" />
-              </a>
-              <a
-                href="https://linkedin.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Helpamart on LinkedIn"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/75 hover:border-lime hover:text-lime transition-colors"
-              >
-                <Linkedin className="h-4 w-4" aria-hidden="true" />
-              </a>
-              <a
-                href="https://instagram.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Helpamart on Instagram"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/75 hover:border-lime hover:text-lime transition-colors"
-              >
-                <Instagram className="h-4 w-4" aria-hidden="true" />
-              </a>
+              {SOCIAL_LINKS.map(({ id, tooltip, href, Icon }) => {
+                const tooltipId = `footer-social-${id}-tooltip`
+                return (
+                  <a
+                    key={id}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Helpamart on ${tooltip}`}
+                    aria-describedby={tooltipId}
+                    className="group relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/75 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-lime hover:bg-lime/10 hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-ink motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                  >
+                    <Icon
+                      className="h-4 w-4 transition-transform duration-300 ease-out group-hover:scale-110 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                    <span
+                      id={tooltipId}
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-white px-2.5 py-1 text-[0.6875rem] font-medium tracking-wide text-ink opacity-0 shadow-lg ring-1 ring-black/5 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                    >
+                      {tooltip}
+                    </span>
+                  </a>
+                )
+              })}
             </div>
           </div>
 
