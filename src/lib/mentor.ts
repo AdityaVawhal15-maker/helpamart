@@ -113,6 +113,10 @@ export interface MentorBooking {
   status: 'pending' | 'confirmed' | 'cancelled' | 'completed'
   meetLink: string | null
   sessionLanguage: string | null
+  notes?: string | null
+  priceCents?: number
+  currency?: string
+  paymentStatus?: string
 }
 
 export async function getMentorBookings(mentorId: string): Promise<MentorBooking[]> {
@@ -140,6 +144,10 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
         end_at,
         status,
         meet_link,
+        notes,
+        price_cents,
+        currency,
+        payment_status,
         mentee:hm_profiles(id, full_name)
       `)
       .eq('mentor_id', realId)
@@ -158,6 +166,10 @@ export async function getMentorBookings(mentorId: string): Promise<MentorBooking
       endAt: b.end_at,
       status: b.status,
       meetLink: b.meet_link,
+      notes: b.notes || null,
+      priceCents: typeof b.price_cents === 'number' ? b.price_cents : 0,
+      currency: b.currency || 'INR',
+      paymentStatus: b.payment_status || 'pending',
     }))
   } catch (err) {
     console.error('[Mentor] getMentorBookings error:', err)

@@ -110,6 +110,7 @@ export class GoogleMeetError extends Error {
 
 export const MEET_CONNECTION_KEYS = ['helpamart_meet', 'helpamart_organizer'] as const
 export const MEET_REQUIRED_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created'
+export const MEET_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events'
 
 const DEFAULT_RETRY_DELAYS = [250, 600]
 const DEFAULT_TIMEOUT_MS = 8500

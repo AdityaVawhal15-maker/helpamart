@@ -2,10 +2,12 @@ import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Calendar, Clock, Video, CheckCircle2 } from 'lucide-react'
+import { Calendar, Clock, Download, MessageSquareHeart, Video, CheckCircle2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { getMentorBookings, markBookingCompleted, type MentorBooking } from '@/lib/mentor'
+import { downloadIcsFile, formatSessionCountdown, isRealMeetUrl } from '@/lib/calendar'
+import { calculateRevenueSplit } from '@/lib/revenue'
 
 const STATUS_STYLES: Record<string, string> = {
   pending: 'bg-orange/10 text-orange',
@@ -164,6 +166,10 @@ export default function MentorBookings() {
                 const isPast = end ? end < now : start < now
                 const isCompleted = b.status === 'completed'
                 const canMarkComplete = !isCompleted && b.status === 'confirmed' && isPast
+                const hasRealMeet = isRealMeetUrl(b.meetLink)
+                const countdown = b.status === 'confirmed' ? formatSessionCountdown(b.startAt) : null
+                const priceCents = b.priceCents ?? 0
+                const split = priceCents > 0 ? calculateRevenueSplit(priceCents) : null
                 
                 return (
                   <div key={b.id} className="bg-white rounded-2xl border border-grey-soft p-5">
@@ -178,29 +184,71 @@ export default function MentorBookings() {
                             <p className="font-semibold text-navy">{b.serviceTitle || 'Session'}</p>
                             <p className="text-sm text-grey mt-0.5">with {b.menteeName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}</p>
                           </div>
-                          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
-                            {b.status}
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {countdown && (
+                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-lavender/65 text-ink">
+                                {countdown}
+                              </span>
+                            )}
+                            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
+                              {b.status}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-4 mt-3 text-xs text-grey">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-xs text-grey">
                           <span className="flex items-center gap-1.5">
                             <Clock className="h-3.5 w-3.5 text-gold" />
                             {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             {end ? ` – ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
                           </span>
+                          {split && (
+                            <span className="text-[11px] font-medium text-ink/80">
+                              Session ₹{Math.round(priceCents / 100)} · Mentor 70% share ₹{Math.round(split.mentorShareCents / 100)} (payout pending reconciliation)
+                            </span>
+                          )}
                         </div>
+                        {b.notes && (
+                          <div className="mt-3 rounded-xl bg-ivory border border-warm-grey px-3.5 py-2.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-secondary flex items-center gap-1 mb-1">
+                              <MessageSquareHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                              Learner&apos;s session goal
+                            </p>
+                            <p className="text-xs text-ink/85 leading-relaxed whitespace-pre-line">{b.notes}</p>
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="mt-4 pt-4 border-t border-grey-soft flex flex-wrap items-center gap-2">
-                      {b.status === 'confirmed' && b.meetLink && (
+                      {b.status === 'confirmed' && hasRealMeet && (
                         <a
-                          href={b.meetLink}
+                          href={b.meetLink!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-4 py-2 bg-navy text-white rounded-xl text-xs font-semibold hover:bg-navy-mid transition-colors"
                         >
                           <Video className="h-3.5 w-3.5" /> Join Google Meet
                         </a>
+                      )}
+                      {b.status === 'confirmed' && !isPast && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadIcsFile(
+                              {
+                                id: b.id,
+                                title: `${b.serviceTitle || 'Mentorship Session'} with ${b.menteeName}`,
+                                description: b.notes ? `Learner's goal:\n${b.notes}` : undefined,
+                                startAt: b.startAt,
+                                endAt: b.endAt || new Date(start.getTime() + 45 * 60_000).toISOString(),
+                                meetUrl: hasRealMeet ? b.meetLink : null,
+                              },
+                              `helpamart-mentor-${b.id}.ics`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" /> .ics
+                        </button>
                       )}
                       {canMarkComplete && (
                         <button

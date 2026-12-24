@@ -60,13 +60,34 @@ export async function openSlots(db: SupabaseClient, offering: NonNullable<Awaite
   }, service.durationMinutes, data, now)
 }
 
-export type RequestData = { mentorSlug: string; serviceId: string; expectedPriceCents?: number; timezone: string; startAt: string; sessionLanguage?: string }
+export type RequestData = {
+  mentorSlug: string
+  serviceId: string
+  expectedPriceCents?: number
+  timezone: string
+  startAt: string
+  sessionLanguage?: string
+  notes?: string
+}
+
+function sanitizeGoalNotes(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const cleaned = Array.from(input)
+    .filter(ch => {
+      const code = ch.charCodeAt(0)
+      return code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)
+    })
+    .join('')
+    .trim()
+  if (!cleaned) return null
+  return cleaned.slice(0, 1000)
+}
 
 export async function reserve(db: SupabaseClient, userId: string, body: RequestData, key?: string) {
   const offering = await offer(db, body.mentorSlug, body.serviceId)
   if (!offering?.service) return { error: 'This session is unavailable. Please choose another service.' }
   const { mentor, service, price } = offering
-  if (mentor.user_id===userId) return {error:'Choose a different mentor.'}
+  if (mentor.user_id === userId) return { error: 'You cannot book a session with yourself. Choose a different mentor.' }
   // Every session must be paid — price is always positive from the service table
   if (!price || price <= 0) return { error: 'This service has no valid price. Please contact support.' }
   if (body.expectedPriceCents !== price) return {error:'Price changed. Refresh the service before checkout.'}
@@ -84,12 +105,14 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   if (!student?.email || !organizer?.email) return { error: 'Participant contact information unavailable. Contact support.' }
   const id = crypto.randomUUID()
   const orderId = 'BOOK-' + id
+  const sanitizedNotes = sanitizeGoalNotes(body.notes)
   const payload = {
     id, mentor_id: mentor.id, mentee_id: userId, mentor_email: organizer.email, student_email: student.email,
     service_title: service.title, service_id: service.id || service.title, start_at: slot.start, end_at: slot.end,
     timezone: mentor.timezone, price_cents: price,
     session_language: language?.code ?? selected, idempotency_key: key, cashfree_order_id: orderId,
     service_price_cents: price,
+    ...(sanitizedNotes ? { notes: sanitizedNotes } : {}),
   } satisfies Partial<DatabaseRows['hm_bookings']>
   const { error: writeError } = await db.rpc('reserve_helpamart_session', {
     payload, mentor_revision: mentor.updated_at,
@@ -97,6 +120,16 @@ export async function reserve(db: SupabaseClient, userId: string, body: RequestD
   if (writeError) {
     if (['23505','23P01','23514'].includes(writeError.code)) return { error: 'Slot or price changed. Refresh availability.' }
     throw writeError
+  }
+  // Persist optional student session goal directly because the current reserve_helpamart_session
+  // RPC inserts a fixed column subset without `notes`. Best-effort so reservation is never lost.
+  if (sanitizedNotes) {
+    const { error: notesError } = await db
+      .from('hm_bookings')
+      .update({ notes: sanitizedNotes, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('mentee_id', userId)
+    if (notesError) console.warn('[RESERVATION] notes update skipped')
   }
   return { id, student, orderId, price_cents: price }
 }

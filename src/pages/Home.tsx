@@ -20,6 +20,7 @@ import { PowerOfGuidanceSection } from '@/components/home/guidance/PowerOfGuidan
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
+import { formatMentorStartingPrice } from '@/lib/calendar'
 import type { Mentor } from '@/types'
 
 const HOW_STEPS = [
@@ -152,10 +153,39 @@ export default function Home() {
           return
         }
 
+        const mentorIds = data.map((row: any) => row.id).filter(Boolean)
+        const activeServicesByMentor = new Map<string, any[]>()
+        if (mentorIds.length > 0) {
+          const { data: svcRows } = await supabase
+            .from('hm_mentor_services')
+            .select('id,mentor_id,title,description,duration_minutes,price_cents,currency,format,active')
+            .in('mentor_id', mentorIds)
+            .eq('active', true)
+            .order('sort_order')
+          if (Array.isArray(svcRows)) {
+            for (const svc of svcRows) {
+              const list = activeServicesByMentor.get(svc.mentor_id) || []
+              list.push({
+                id: svc.id,
+                title: svc.title,
+                description: svc.description || '',
+                durationMinutes: svc.duration_minutes,
+                priceCents: svc.price_cents,
+                currency: svc.currency || 'INR',
+                format: svc.format || 'online',
+                active: true,
+              })
+              activeServicesByMentor.set(svc.mentor_id, list)
+            }
+          }
+        }
+
         const mapped: Mentor[] = data.map((row: any) => {
-          const services = parseArr(row.services)
+          const normalized = activeServicesByMentor.get(row.id)
+          const rawServices = parseArr(row.services).filter((s: any) => s?.active !== false)
+          const services = normalized && normalized.length > 0 ? normalized : rawServices
           const prices = services
-            .map((s: any) => (typeof s?.priceCents === 'number' ? s.priceCents : null))
+            .map((s: any) => (typeof s?.priceCents === 'number' && s.priceCents > 0 ? s.priceCents : null))
             .filter((p: any): p is number => p !== null)
           return {
             id: row.id,
@@ -176,7 +206,7 @@ export default function Home() {
             achievements: parseArr(row.achievements),
             verificationState: row.verification_state, isVerified: row.is_verified === true,
             status: row.status || 'published',
-            timezone: row.timezone || 'UTC',
+            timezone: row.timezone || 'Asia/Kolkata',
             bufferMinutes: row.buffer_minutes ?? 15,
             advanceDays: row.advance_days ?? 30,
             minNoticeHours: row.min_notice_hours ?? 24,
@@ -185,8 +215,7 @@ export default function Home() {
             skills: parseArr(row.skills),
             services,
             availability: parseArr(row.availability),
-            startingPriceCents:
-              row.starting_price_cents ?? (prices.length > 0 ? Math.min(...prices) : null),
+            startingPriceCents: prices.length > 0 ? Math.min(...prices) : null,
             availabilityPreview: row.availability_preview ?? null,
           }
         })
@@ -488,11 +517,35 @@ export default function Home() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {filteredPreviewMentors.map(mentor => (
-                <HomeMentorCard key={mentor.id} mentor={mentor} />
-              ))}
-            </div>
+            <>
+              <div
+                className={
+                  filteredPreviewMentors.length === 1
+                    ? 'mx-auto grid max-w-md grid-cols-1 gap-6'
+                    : filteredPreviewMentors.length === 2
+                      ? 'mx-auto grid max-w-3xl grid-cols-1 sm:grid-cols-2 gap-6'
+                      : filteredPreviewMentors.length === 3
+                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6'
+                        : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6'
+                }
+              >
+                {filteredPreviewMentors.map(mentor => (
+                  <HomeMentorCard key={mentor.id} mentor={mentor} />
+                ))}
+              </div>
+              <div className="mt-12 flex flex-col items-center text-center gap-3">
+                <p className="text-sm text-secondary max-w-md">
+                  Find the right guidance for wherever you are in your journey.
+                </p>
+                <Link
+                  to="/find-mentor"
+                  className="btn-ink group"
+                >
+                  Explore all mentors
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </>
           )}
         </div>
       </section>
@@ -937,10 +990,16 @@ export default function Home() {
 function HomeMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !isDemo && mentor.isVerified === true
-  const configuredPrice = formatConfiguredPrice(
-    mentor.startingPriceCents,
-    mentor.services?.[0]?.currency || 'INR',
-  )
+  const configuredPrice =
+    formatMentorStartingPrice(
+      mentor.startingPriceCents,
+      mentor.services?.length || 1,
+      mentor.services?.[0]?.currency || 'INR',
+    ) ??
+    formatConfiguredPrice(
+      mentor.startingPriceCents,
+      mentor.services?.[0]?.currency || 'INR',
+    )
   const hasAvailability = Boolean(
     mentor.availabilityPreview ||
       (Array.isArray(mentor.availability) && mentor.availability.some(r => r.enabled)),
@@ -949,99 +1008,104 @@ function HomeMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
     !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
 
   return (
-    <article className="card-mentor flex flex-col justify-between">
-      <div>
-        <Link to={`/mentor/${mentor.slug}`} className="block relative aspect-[4/4.3] overflow-hidden bg-ivory">
-          {mentor.photoUrl ? (
-            <img
-              src={mentor.photoUrl}
-              alt={`${mentor.name}, ${mentor.role}`}
-              loading="lazy"
-              decoding="async"
-              className="mentor-photo h-full w-full object-cover object-top transition-transform duration-500"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-lavender/45 font-display text-5xl font-semibold text-ink">
-              {mentor.name.slice(0, 1)}
-            </div>
-          )}
+    <article className="h-full">
+      <Link
+        to={`/mentor/${mentor.slug}`}
+        aria-label={`View profile for ${mentor.name}, ${mentor.role}`}
+        className="card-mentor group flex h-full flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(21,21,21,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+      >
+        <div>
+          <div className="relative aspect-[4/4.3] overflow-hidden bg-ivory">
+            {mentor.photoUrl ? (
+              <img
+                src={mentor.photoUrl}
+                alt={`${mentor.name}, ${mentor.role}`}
+                loading="lazy"
+                decoding="async"
+                className="mentor-photo h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-lavender/45 font-display text-5xl font-semibold text-ink">
+                {mentor.name.slice(0, 1)}
+              </div>
+            )}
 
-          {isDemo ? (
-            <span className="absolute top-3 left-3 rounded-full border border-ink/15 bg-white/92 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold text-ink">
-              Demo Preview
-            </span>
-          ) : isVerified ? (
-            <span className="absolute top-3 left-3 rounded-full bg-lime px-3 py-1 text-[11px] font-bold text-ink border border-ink/15">
-              Verified
-            </span>
-          ) : null}
+            {isDemo ? (
+              <span className="absolute top-3 left-3 rounded-full border border-ink/15 bg-white/92 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold text-ink">
+                Demo Preview
+              </span>
+            ) : isVerified ? (
+              <span className="absolute top-3 left-3 rounded-full bg-lime px-3 py-1 text-[11px] font-bold text-ink border border-ink/15">
+                Verified
+              </span>
+            ) : null}
 
-          {hasAvailability && (
-            <span className="absolute bottom-3 left-3 rounded-full bg-ink/85 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-white">
-              {mentor.availabilityPreview || 'Availability configured'}
-            </span>
-          )}
-        </Link>
-
-        <div className="p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="text-lg font-display font-bold text-ink truncate">{mentor.name}</h3>
-            {hasRealRating && (
-              <span className="text-xs font-semibold text-ink shrink-0">
-                ★ {mentor.rating?.toFixed(1)} ({mentor.reviewCount})
+            {hasAvailability && (
+              <span className="absolute bottom-3 left-3 rounded-full bg-ink/85 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-white">
+                {mentor.availabilityPreview || 'Availability configured'}
               </span>
             )}
           </div>
 
-          <p className="mt-0.5 text-sm text-secondary truncate">
-            {mentor.role}
-            {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
-          </p>
-
-          {mentor.intro && (
-            <p className="mt-3 text-sm leading-relaxed text-secondary line-clamp-2">
-              {mentor.intro}
-            </p>
-          )}
-
-          {mentor.skills?.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {mentor.skills.slice(0, 2).map(skill => (
-                <span
-                  key={skill}
-                  className="rounded-full bg-ivory px-2.5 py-1 text-[11px] font-medium text-ink border border-warm-grey"
-                >
-                  {skill}
+          <div className="p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-lg font-display font-bold text-ink truncate group-hover:underline decoration-ink/40 underline-offset-4">
+                {mentor.name}
+              </h3>
+              {hasRealRating && (
+                <span className="text-xs font-semibold text-ink shrink-0">
+                  ★ {mentor.rating?.toFixed(1)} ({mentor.reviewCount})
                 </span>
-              ))}
+              )}
             </div>
-          )}
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-            {mentor.languages?.length > 0 && (
-              <span className="inline-flex items-center gap-1">
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                {mentor.languages.slice(0, 2).join(', ')}
-              </span>
+            <p className="mt-0.5 text-sm text-secondary truncate">
+              {mentor.role}
+              {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
+            </p>
+
+            {mentor.intro && (
+              <p className="mt-3 text-sm leading-relaxed text-secondary line-clamp-2">
+                {mentor.intro}
+              </p>
             )}
-            {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
-              <span>{mentor.yearsExperience} yrs exp</span>
+
+            {mentor.skills?.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {mentor.skills.slice(0, 2).map(skill => (
+                  <span
+                    key={skill}
+                    className="rounded-full bg-ivory px-2.5 py-1 text-[11px] font-medium text-ink border border-warm-grey"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
             )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+              {mentor.languages?.length > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                  {mentor.languages.slice(0, 2).join(', ')}
+                </span>
+              )}
+              {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
+                <span>{mentor.yearsExperience} yrs exp</span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="px-5 sm:px-6 pb-5 pt-4 border-t border-warm-grey flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-ink">
-          {configuredPrice || (isDemo ? 'Preview profile' : 'View session details')}
-        </span>
-        <Link
-          to={`/mentor/${mentor.slug}`}
-          className="inline-flex items-center gap-1 text-xs font-bold text-ink hover:underline"
-        >
-          View Profile <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
+        <div className="px-5 sm:px-6 pb-5 pt-4 border-t border-warm-grey flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-ink">
+            {configuredPrice || (isDemo ? 'Preview profile' : 'View session details')}
+          </span>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">
+            View Profile <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </span>
+        </div>
+      </Link>
     </article>
   )
 }

@@ -95,4 +95,5 @@ export type Booking = {
   serviceTitle?: string
   menteeName?: string
   sessionLanguage?: string
+  notes?: string | null
 }

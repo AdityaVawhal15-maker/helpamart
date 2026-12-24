@@ -41,6 +41,7 @@ export default function BookingPaymentResult() {
   const navigate = useNavigate()
   const { user, loading: authLoading } = useAuth()
   const [state, setState] = useState<PaymentState>('loading')
+  const [processingLabel, setProcessingLabel] = useState('Verifying your payment')
   const [booking, setBooking] = useState<BookingDetails | null>(null)
   const [resumeId, setResumeId] = useState('')
   const [checkout, setCheckout] = useState<{booking_id:string; amount_cents:number; order_id:string; payment_session_id:string; cashfree_environment:'sandbox' | 'production'} | null>(null)
@@ -74,6 +75,7 @@ export default function BookingPaymentResult() {
     let active = true
     const verifyAndFinalize = async () => {
       setState('verifying')
+      setProcessingLabel('Verifying your payment')
 
       try {
         // Get fresh session token
@@ -86,7 +88,6 @@ export default function BookingPaymentResult() {
         }
 
         // Step 1: Call backend to verify payment with Cashfree
-
         const verifyRes = await fetch('/api/cashfree-verify-payment', {
           method: 'POST',
           headers: {
@@ -118,6 +119,7 @@ export default function BookingPaymentResult() {
         setResumeId(verifyData.canResume ? verifyData.bookingId : '')
 
         if (verifyData.paymentStatus === 'completed') {
+          setProcessingLabel('Securing your session')
           // If booking already has a Meet link (e.g. from prior finalization or recovery), display success immediately
           if (verifyData.meetLink) {
             setBooking({
@@ -136,7 +138,7 @@ export default function BookingPaymentResult() {
           }
 
           // Step 2: Call book-finalize to complete the flow
-
+          setProcessingLabel('Preparing your meeting')
           const finalizeRes = await fetch('/api/book-finalize', {
             method: 'POST',
             headers: {
@@ -148,13 +150,23 @@ export default function BookingPaymentResult() {
 
           if (!active) return
           if (!finalizeRes.ok) {
-            const errorData = await finalizeRes.json().catch(() => ({}))
-            const msg = (errorData as any).error || 'Failed to finalize booking'
-            setState('error')
-            setErrorMsg(msg)
+            // Payment IS verified — do NOT alarm the user or ask them to pay again.
+            setBooking({
+              id: verifyData.bookingId,
+              mentorName: verifyData.mentorName,
+              serviceTitle: verifyData.serviceTitle,
+              startAt: verifyData.startAt,
+              endAt: verifyData.endAt,
+              timezone: verifyData.timezone,
+              meetUrl: '',
+              amount: verifyData.amount,
+              currency: verifyData.currency,
+            })
+            setState('success')
             return
           }
 
+          setProcessingLabel('Updating your mentorship journey')
           const finalizeData = await finalizeRes.json()
           if (!active) return
 
@@ -230,19 +242,35 @@ export default function BookingPaymentResult() {
         className="max-w-md w-full"
       >
         {state === 'loading' || state === 'verifying' ? (
-          <div className="text-center">
-            <div className="w-12 h-12 rounded-full border-3 border-ink border-t-transparent animate-spin mx-auto mb-4" />
-            <h1 className="text-display-md font-display text-ink mb-2">
-              {state === 'loading' ? 'Loading' : 'Verifying Payment'}
-            </h1>
-            <p className="text-secondary text-sm">
-              {state === 'loading' ? 'Please wait...' : 'Checking with Cashfree...'}
-            </p>
+          <div className="bg-white border border-warm-grey rounded-3xl p-8 text-center space-y-5">
+            <div className="w-12 h-12 rounded-full border-3 border-ink border-t-transparent animate-spin mx-auto" />
+            <div>
+              <h1 className="text-display-md font-display text-ink mb-2">
+                {state === 'loading' ? 'Loading order…' : processingLabel}
+              </h1>
+              <p className="text-secondary text-sm">
+                Please keep this window open — you won&apos;t be charged twice.
+              </p>
+            </div>
+            <ol className="text-left max-w-xs mx-auto space-y-2 text-xs pt-2 border-t border-warm-grey">
+              {['Verifying your payment', 'Securing your session', 'Preparing your meeting', 'Updating your mentorship journey'].map(stage => {
+                const active = processingLabel === stage
+                return (
+                  <li key={stage} className={`flex items-center gap-2 ${active ? 'font-semibold text-ink' : 'text-secondary'}`}>
+                    <span className={`h-2 w-2 rounded-full ${active ? 'bg-lime border border-ink/25' : 'bg-warm-grey'}`} aria-hidden="true" />
+                    <span>{stage}</span>
+                  </li>
+                )
+              })}
+            </ol>
           </div>
         ) : state === 'success' && booking ? (
           <div className="bg-white border border-warm-grey rounded-3xl shadow-[var(--shadow-card)] p-8 text-center relative overflow-hidden">
             <BookingSuccessDisplay
+              bookingId={booking.id}
               mentorName={booking.mentorName}
+              serviceTitle={booking.serviceTitle}
+              studentName={user?.name}
               startAt={booking.startAt}
               endAt={booking.endAt}
               timezone={booking.timezone}

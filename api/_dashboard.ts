@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { isMissingTableError } from './_emailService.js'
+import { finalize } from './_finalize.js'
 
 const views: Record<string, [string, string, string, boolean?]> = {
   users: ['hm_profiles', 'id,full_name,email,updated_at', 'updated_at'],
   mentors: ['hm_mentors', 'id,name,role,company,slug,status,verification_state,is_verified,archived_at,language_details,services,updated_at', 'updated_at'],
-  bookings: ['hm_bookings', 'id,service_title,status,start_at,end_at,price_cents,currency,payment_status,mentor_id', 'start_at'],
+  bookings: ['hm_bookings', 'id,service_title,status,start_at,end_at,timezone,price_cents,currency,payment_status,cashfree_order_id,cashfree_payment_id,paid_at,meet_link,calendar_event_id,calendar_status,notes,mentor_id,mentee_id,created_at,updated_at', 'start_at'],
   payments: ['hm_bookings', 'id,service_title,price_cents,currency,payment_status,paid_at,cashfree_order_id,status', 'created_at'],
   payouts: ['hm_payouts', 'id,mentor_id,amount_cents,currency,status,created_at,paid_at', 'created_at'],
   refunds: ['hm_bookings', 'id,price_cents,currency,payment_status,status,cashfree_order_id', 'updated_at'],
@@ -33,6 +34,18 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
   const enabled = process.env.HELPAMART_OPERATIONS === 'enabled'
   if (req.method === 'POST') {
     const { action, subject, value = '' } = req.body || {}
+    if (action === 'booking.retry_meeting') {
+      if (typeof subject !== 'string' || !/^[a-f0-9-]{36}$/.test(subject)) {
+        return res.status(400).json({ error: 'Valid booking ID required.' })
+      }
+      try {
+        const result = await finalize(db, null, subject, crypto.randomUUID(), { allowAdminRetry: true })
+        return res.json({ saved: true, result })
+      } catch (err) {
+        const msg = (err as Error)?.message || 'Meeting provisioning failed.'
+        return res.status(409).json({ error: msg === 'MEET_PENDING' ? 'Conference creation is still pending at Google. Retry shortly.' : 'Meeting provisioning unavailable. Verify Google connection and payment status.' })
+      }
+    }
     if (action === 'circuit.reset') {
       const { error } = await db
         .from('hm_email_circuit_breaker')
@@ -72,6 +85,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
       bookingsUpcoming,
       bookingsCompleted,
       bookingsCancelled,
+      bookingsVerifiedPayments,
+      bookingsPendingPayments,
+      bookingsFailedMeeting,
+      bookingsRefundPending,
       udaanTotal,
       enquiriesCount,
       failedEmailCount,
@@ -88,6 +105,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
       safeCount(db, 'hm_bookings', q => q.eq('status', 'confirmed').gt('start_at', new Date().toISOString())),
       safeCount(db, 'hm_bookings', q => q.eq('status', 'completed')),
       safeCount(db, 'hm_bookings', q => q.eq('status', 'cancelled')),
+      safeCount(db, 'hm_bookings', q => q.eq('payment_status', 'completed')),
+      safeCount(db, 'hm_bookings', q => q.in('status', ['reserved', 'payment_pending', 'pending'])),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'paid_pending_meeting')),
+      safeCount(db, 'hm_bookings', q => q.eq('status', 'refund_pending')),
       safeCount(db, 'hm_udaan_enrollments'),
       safeCount(db, 'hm_contact_enquiries'),
       safeCount(db, 'hm_email_queue', q => q.in('status', ['paused', 'dead'])),
@@ -143,6 +164,10 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
         upcoming_sessions: bookingsUpcoming,
         completed_sessions: bookingsCompleted,
         cancelled_bookings: bookingsCancelled,
+        verified_payments: bookingsVerifiedPayments,
+        pending_payments: bookingsPendingPayments,
+        failed_meeting_provisioning: bookingsFailedMeeting,
+        refund_pending: bookingsRefundPending,
         udaan_enrollments: udaanTotal,
         contact_enquiries: enquiriesCount,
         failed_notifications: failedEmailCount,

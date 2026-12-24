@@ -161,6 +161,8 @@ export default function MentorReview() {
   const [tableOffset, setTableOffset] = useState(0)
   const [migrationPending, setMigrationPending] = useState(false)
   const [settingsData, setSettingsData] = useState<Record<string, unknown> | null>(null)
+  const [bookingStatusFilter, setBookingStatusFilter] = useState('all')
+  const [selectedBooking, setSelectedBooking] = useState<(Record<string, unknown> & { id: string }) | null>(null)
 
   const [busy, setBusy] = useState(false)
   const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
@@ -251,6 +253,22 @@ export default function MentorReview() {
       setNotes(prev => ({ ...prev, [app.id]: '' }))
       const emailNote = res.notificationStatus ? ` (Email status: ${res.notificationStatus})` : ''
       setBanner({ tone: 'ok', text: `Decision saved${emailNote}.` })
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function retryMeeting(bookingId: string) {
+    if (!window.confirm('Retry Google Calendar & Meet provisioning for this verified booking?')) return
+    setBusy(true)
+    setBanner(null)
+    try {
+      await adminFetch('/api/admin-mentors?view=bookings', { action: 'booking.retry_meeting', subject: bookingId })
+      setBanner({ tone: 'ok', text: 'Meeting provisioning succeeded.' })
+      setSelectedBooking(null)
       setRefreshTick(t => t + 1)
     } catch (err) {
       setBanner({ tone: 'err', text: (err as Error).message })
@@ -478,6 +496,10 @@ export default function MentorReview() {
                   { label: 'Helpamart Share (30%)', value: formatInr(revenue.platformCommissionCents) },
                   { label: 'Mentor Share (70%)', value: formatInr(revenue.mentorEarningsCents) },
                   { label: 'Failed / Paused Emails', value: counts.failed_notifications ?? 0 },
+                  { label: 'Verified Payments', value: counts.verified_payments ?? 0 },
+                  { label: 'Pending Payments', value: counts.pending_payments ?? 0 },
+                  { label: 'Meeting Pending', value: counts.failed_meeting_provisioning ?? 0 },
+                  { label: 'Refund Pending', value: counts.refund_pending ?? 0 },
                 ].map(kpi => (
                   <div key={kpi.label} className="rounded-2xl bg-white border border-warm-grey p-5">
                     <p className="text-xs font-medium text-secondary">{kpi.label}</p>
@@ -724,8 +746,166 @@ export default function MentorReview() {
             </div>
           )}
 
+          {/* BOOKINGS COMMAND CENTER */}
+          {section === 'bookings' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2">
+                {['all', 'reserved', 'payment_pending', 'paid_pending_meeting', 'confirmed', 'completed', 'cancelled', 'refund_pending'].map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setBookingStatusFilter(st)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                      bookingStatusFilter === st ? 'bg-ink text-white' : 'bg-white border border-warm-grey text-secondary hover:text-ink'
+                    }`}
+                  >
+                    {st.replaceAll('_', ' ')}
+                  </button>
+                ))}
+              </div>
+
+              {(() => {
+                const list = filteredRows.filter(r =>
+                  bookingStatusFilter === 'all' ? true : String(r.status || '') === bookingStatusFilter,
+                )
+                if (!busy && list.length === 0) {
+                  return (
+                    <div className="rounded-2xl bg-white border border-warm-grey p-12 text-center text-sm text-secondary">
+                      No bookings match this filter.
+                    </div>
+                  )
+                }
+                return (
+                  <div className="space-y-3">
+                    {list.map(row => {
+                      const priceCents = Number(row.price_cents || 0)
+                      const split = priceCents > 0 ? calculateRevenueSplit(priceCents) : null
+                      const hasMeet = typeof row.meet_link === 'string' && row.meet_link.startsWith('https://meet.google.com/')
+                      const canRetry = row.payment_status === 'completed' && !hasMeet && row.status !== 'cancelled' && row.status !== 'completed'
+                      return (
+                        <article key={row.id} className="rounded-2xl bg-white border border-warm-grey p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-secondary">
+                                HM-{row.id.slice(0, 8).toUpperCase()}
+                              </span>
+                              <StatusPill value={String(row.status || '')} />
+                              <StatusPill value={String(row.payment_status || '')} />
+                              {!hasMeet && row.payment_status === 'completed' && (
+                                <span className="rounded-full bg-coral/25 px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                                  Meet pending
+                                </span>
+                              )}
+                            </div>
+                            <h2 className="text-sm font-semibold text-ink truncate">
+                              {String(row.service_title || 'Mentorship Session')}
+                            </h2>
+                            <p className="text-xs text-secondary">
+                              {row.start_at ? new Date(String(row.start_at)).toLocaleString('en-IN') : '—'} ·{' '}
+                              {priceCents > 0 ? formatInr(priceCents) : 'Complimentary'}
+                              {split ? ` (Mentor 70%: ${formatInr(split.mentorShareCents)} / Platform 30%: ${formatInr(split.platformShareCents)})` : ''}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBooking(row)}
+                              className="btn-outline !min-h-[36px] !py-1.5 !px-3.5 text-xs"
+                            >
+                              View details
+                            </button>
+                            {canRetry && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void retryMeeting(row.id)}
+                                className="btn-ink !min-h-[36px] !py-1.5 !px-3.5 text-xs"
+                              >
+                                Retry Meeting Provisioning
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                )
+              })()}
+
+              {selectedBooking && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/45" role="dialog" aria-modal="true" aria-label="Booking details">
+                  <div className="bg-white border border-warm-grey rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+                    <div className="flex items-center justify-between gap-2 border-b border-warm-grey pb-3">
+                      <div>
+                        <p className="font-mono text-xs text-secondary">HM-{selectedBooking.id.slice(0, 8).toUpperCase()}</p>
+                        <h3 className="text-base font-semibold text-ink">{String(selectedBooking.service_title || 'Booking Details')}</h3>
+                      </div>
+                      <button type="button" onClick={() => setSelectedBooking(null)} aria-label="Close booking details" className="p-1.5 rounded-full hover:bg-ivory">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl bg-ivory p-3 border border-warm-grey">
+                        <p className="text-secondary">Booking status</p>
+                        <p className="font-semibold text-ink mt-1 capitalize">{String(selectedBooking.status || '—').replaceAll('_', ' ')}</p>
+                      </div>
+                      <div className="rounded-xl bg-ivory p-3 border border-warm-grey">
+                        <p className="text-secondary">Payment status</p>
+                        <p className="font-semibold text-ink mt-1 capitalize">{String(selectedBooking.payment_status || '—').replaceAll('_', ' ')}</p>
+                      </div>
+                      <div className="rounded-xl bg-ivory p-3 border border-warm-grey">
+                        <p className="text-secondary">Order ID</p>
+                        <p className="font-mono text-[11px] font-semibold text-ink mt-1 break-all">{String(selectedBooking.cashfree_order_id || '—')}</p>
+                      </div>
+                      <div className="rounded-xl bg-ivory p-3 border border-warm-grey">
+                        <p className="text-secondary">Calendar Event ID</p>
+                        <p className="font-mono text-[11px] font-semibold text-ink mt-1 break-all">{String(selectedBooking.calendar_event_id || 'Not created')}</p>
+                      </div>
+                    </div>
+                    {Number(selectedBooking.price_cents || 0) > 0 && (() => {
+                      const split = calculateRevenueSplit(Number(selectedBooking.price_cents))
+                      return (
+                        <div className="rounded-xl bg-ivory p-3.5 border border-warm-grey text-xs space-y-1">
+                          <p className="font-semibold text-ink">Financial allocation (distinct from payout)</p>
+                          <p>Gross: <strong>{formatInr(split.priceCents)}</strong></p>
+                          <p>Mentor allocation (70%): <strong>{formatInr(split.mentorShareCents)}</strong></p>
+                          <p>Helpamart commission (30%): <strong>{formatInr(split.platformShareCents)}</strong></p>
+                        </div>
+                      )
+                    })()}
+                    <div className="text-xs space-y-1.5">
+                      <p><strong>Calendar status:</strong> {String(selectedBooking.calendar_status || '—')}</p>
+                      <p><strong>Meet link:</strong> {selectedBooking.meet_link ? <a href={String(selectedBooking.meet_link)} target="_blank" rel="noreferrer" className="underline">{String(selectedBooking.meet_link)}</a> : 'Not provisioned'}</p>
+                      <p><strong>Timezone:</strong> {String(selectedBooking.timezone || '—')}</p>
+                      {selectedBooking.notes ? <p><strong>Student goal:</strong> {String(selectedBooking.notes)}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-warm-grey">
+                      {selectedBooking.payment_status === 'completed' && !selectedBooking.meet_link && selectedBooking.status !== 'cancelled' && (
+                        <button type="button" disabled={busy} onClick={() => void retryMeeting(selectedBooking.id)} className="btn-ink text-xs">
+                          Retry Meeting Provisioning
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setSelectedBooking(null)} className="btn-outline text-xs">
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-3">
+                <button type="button" className="btn-outline" disabled={busy || tableOffset === 0} onClick={() => setTableOffset(Math.max(0, tableOffset - 20))}>
+                  Previous
+                </button>
+                <button type="button" className="btn-outline" disabled={busy || rows.length < 20} onClick={() => setTableOffset(tableOffset + 20)}>
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* GENERIC DATA VIEWS */}
-          {section !== 'overview' && section !== 'applications' && section !== 'settings' && (
+          {section !== 'overview' && section !== 'applications' && section !== 'settings' && section !== 'bookings' && (
             <div className="space-y-4">
               {migrationPending && (
                 <div className="rounded-2xl bg-lavender/40 border border-lavender px-4 py-3 text-sm text-ink">

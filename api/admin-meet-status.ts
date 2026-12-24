@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
-import { getGoogleAccessToken, GoogleMeetError, resolveCentralMeetCredentials } from './_googleMeet.js'
+import { MEET_CALENDAR_SCOPE, getGoogleAccessToken, GoogleMeetError, resolveCentralMeetCredentials } from './_googleMeet.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') return res.status(405).end()
@@ -20,7 +20,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   })
   try {
     const token = await getGoogleAccessToken(result.credentials, auth.db, { requestId, forceRefresh: true })
-    return res.json({...history, configured: true, scopeVerified: !!token.grantedScope, requestId })
+    const scopes = token.grantedScope ? token.grantedScope.split(/\s+/) : []
+    return res.json({
+      ...history,
+      configured: true,
+      scopeVerified: !!token.grantedScope,
+      calendarScopeVerified: scopes.includes(MEET_CALENDAR_SCOPE),
+      requestId,
+    })
   } catch (error) {
     const known = error instanceof GoogleMeetError
     return res.json({...history, configured: false, requestId, reason: known ? error.code : 'verification_failed',

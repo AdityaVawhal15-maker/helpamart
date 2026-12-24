@@ -15,6 +15,22 @@ interface Notification {
   created_at: string
 }
 
+function dedupeNotifications(items: Notification[]): Notification[] {
+  const seenIds = new Set<string>()
+  const seenContent = new Set<string>()
+  const result: Notification[] = []
+  for (const item of items) {
+    if (seenIds.has(item.id)) continue
+    seenIds.add(item.id)
+    const bucket = Math.floor(Date.parse(item.created_at || '') / 120_000)
+    const contentKey = `${item.title}|${item.message}|${item.link || ''}|${Number.isFinite(bucket) ? bucket : ''}`
+    if (seenContent.has(contentKey)) continue
+    seenContent.add(contentKey)
+    result.push(item)
+  }
+  return result
+}
+
 export function NotificationBell() {
   const { user } = useAuth()
   const [notifications, setNotifications] = useState<Notification[]>([])
@@ -38,7 +54,7 @@ export function NotificationBell() {
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(20)
-        if (!error && !cancelled) setNotifications(data || [])
+        if (!error && !cancelled) setNotifications(dedupeNotifications(data || []))
       } catch (err) {
         console.error('[NotificationBell] load error:', err)
       } finally {
@@ -62,7 +78,7 @@ export function NotificationBell() {
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .limit(20)
-        if (!error && data) setNotifications(data)
+        if (!error && data) setNotifications(dedupeNotifications(data))
       } catch {
         // silent
       }
@@ -80,7 +96,7 @@ export function NotificationBell() {
         { event: 'INSERT', schema: 'public', table: 'hm_notifications', filter: `user_id=eq.${userId}` },
         (payload: any) => {
           const newNotif = payload.new as Notification
-          setNotifications(prev => (prev.some(n => n.id === newNotif.id) ? prev : [newNotif, ...prev]))
+          setNotifications(prev => dedupeNotifications([newNotif, ...prev]))
         },
       )
       .on(
@@ -111,11 +127,31 @@ export function NotificationBell() {
 
   async function markAsRead(notificationId: string) {
     try {
-      const {error}=await supabase.from('hm_notifications').update({ read: true }).eq('id', notificationId).select('id').single()
-      if(error) throw error
-      setNotifications(prev=>prev.map(n=>n.id===notificationId?{...n,read:true}:n))
+      const { error } = await supabase
+        .from('hm_notifications')
+        .update({ read: true })
+        .eq('id', notificationId)
+        .select('id')
+        .single()
+      if (error) throw error
+      setNotifications(prev => prev.map(n => (n.id === notificationId ? { ...n, read: true } : n)))
     } catch (err) {
       console.error('[NotificationBell] mark as read error:', err)
+    }
+  }
+
+  async function markAllAsRead() {
+    if (!user?.id || unreadCount === 0) return
+    try {
+      const { error } = await supabase
+        .from('hm_notifications')
+        .update({ read: true })
+        .eq('user_id', user.id)
+        .eq('read', false)
+      if (error) throw error
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })))
+    } catch (err) {
+      console.error('[NotificationBell] mark all as read error:', err)
     }
   }
 
@@ -145,16 +181,27 @@ export function NotificationBell() {
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className="absolute right-0 top-full mt-2 w-96 max-w-[90vw] bg-white rounded-3xl shadow-[0_20px_50px_rgba(21,21,21,0.14)] border border-warm-grey overflow-hidden z-50 max-h-[540px] flex flex-col"
           >
-            <div className="px-5 py-3.5 border-b border-warm-grey flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-warm-grey flex items-center justify-between gap-2">
               <h3 className="text-sm font-display font-semibold text-ink">Notifications</h3>
-              <button
-                type="button"
-                onClick={() => setBellOpen(false)}
-                aria-label="Close notifications"
-                className="text-secondary hover:text-ink transition-colors cursor-pointer"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-3">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllAsRead()}
+                    className="text-[11px] font-semibold text-secondary hover:text-ink underline underline-offset-2 cursor-pointer"
+                  >
+                    Mark all as read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBellOpen(false)}
+                  aria-label="Close notifications"
+                  className="text-secondary hover:text-ink transition-colors cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto">
@@ -177,9 +224,9 @@ export function NotificationBell() {
                         !notif.read ? 'bg-lime/20' : 'bg-transparent',
                       )}
                       onClick={() => {
-                        if (!notif.read) markAsRead(notif.id)
+                        if (!notif.read) void markAsRead(notif.id)
                         if (notif.link?.startsWith('https://meet.google.com/')) {
-                          window.open(notif.link, '_blank','noopener,noreferrer')
+                          window.open(notif.link, '_blank', 'noopener,noreferrer')
                         } else if (notif.link && /^\/(admin|mentor-dashboard|dashboard|become-a-mentor)(\/|$)/.test(notif.link)) {
                           window.location.assign(notif.link)
                         }
