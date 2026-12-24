@@ -16,7 +16,7 @@ import { ease } from '@/lib/motion'
 import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
 import { HeroExperience } from '@/components/home/hero/HeroExperience'
 import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
-import { PowerOfGuidanceSection } from '@/components/home/guidance/PowerOfGuidanceSection'
+import { GuidanceJourney } from '@/components/home/guidance/GuidanceJourney'
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
@@ -352,7 +352,7 @@ export default function Home() {
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           2. STORYTELLING — THE RIPPLE OF GUIDANCE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <PowerOfGuidanceSection />
+      <GuidanceJourney />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           3. FIND A MENTOR — DISCOVERY PREVIEW
