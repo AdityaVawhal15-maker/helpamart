@@ -11,14 +11,6 @@ interface GuidanceThreadProps {
    */
   smoothPath: string
   /**
-   * Total scroll distance in pixels for the animation
-   */
-  scrollDistance?: number
-  /**
-   * Offset from viewport top where animation should start (0-1)
-   */
-  triggerPosition?: number
-  /**
    * Color of the thread
    */
   color?: string
@@ -32,8 +24,6 @@ interface GuidanceThreadProps {
 export function GuidanceThread({
   tangledPath = 'M 100 200 Q 150 150 200 200 T 300 200 Q 350 100 400 200',
   smoothPath = 'M 100 200 L 400 200',
-  scrollDistance = 800,
-  triggerPosition = 0.3,
   color = '#1C1D1A',
 }: GuidanceThreadProps) {
   const containerRef = useRef<HTMLDivElement>(null)

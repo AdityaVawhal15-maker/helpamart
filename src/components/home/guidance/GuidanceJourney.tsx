@@ -1,9 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { motion, useInView, useReducedMotion } from 'framer-motion'
-import { ArrowRight } from 'lucide-react'
-import { ease } from '@/lib/motion'
-import { GuidanceThread } from './GuidanceThread'
+import { useRef } from 'react'
 import { QuestionCanvas } from './QuestionCanvas'
 import { MentorConnection } from './MentorConnection'
 import { ClarityJourney } from './ClarityJourney'
@@ -27,7 +22,6 @@ import './guidance-journey.css'
  */
 export function GuidanceJourney() {
   const sectionRef = useRef<HTMLElement>(null)
-  const reducedMotion = Boolean(useReducedMotion())
 
   return (
     <section
