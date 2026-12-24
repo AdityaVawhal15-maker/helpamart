@@ -10,7 +10,7 @@ const views: Record<string, [string, string, string, boolean?]> = {
   payouts: ['hm_payouts', 'id,mentor_id,amount_cents,currency,status,created_at,paid_at', 'created_at'],
   refunds: ['hm_bookings', 'id,price_cents,currency,payment_status,status,cashfree_order_id', 'updated_at'],
   community: ['hm_moderation', 'id,reason,state,created_at,post:hm_community_posts(title,body),reply:hm_community_replies(body)', 'created_at', true],
-  udaan: ['hm_udaan_enrollments', 'id,full_name,journey,payment_status,amount_cents,enrollment_status,mentor_id,ends_at', 'created_at'],
+  udaan: ['hm_udaan_enrollments', 'id,full_name,journey,custom_goal,experience_level,communication_preference,availability_preference,payment_status,amount_cents,enrollment_status,mentor_id,ends_at', 'created_at'],
   enquiries: ['hm_contact_enquiries', 'id,reference_id,name,email,topic,message,owner_email_status,customer_email_status,created_at', 'created_at'],
   notifications: ['hm_email_queue', 'id,reference_id,kind,recipient_email,status,attempts,max_attempts,last_error_code,last_error,next_retry_at,sent_at,created_at', 'created_at'],
   audit: ['hm_review_history', 'id,mentor_id,actor_id,action,previous_state,next_state,note,created_at', 'created_at'],

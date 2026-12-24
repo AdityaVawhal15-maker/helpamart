@@ -27,6 +27,7 @@ interface EnrollmentInfo {
   startsAt?: string
   endsAt?: string
   orderId: string
+  amountCents?: number
 }
 
 function formatDate(iso?: string): string {
@@ -235,7 +236,7 @@ export default function UdaanPaymentResult() {
                 <span className="text-white/60 font-medium">Payment Verified</span>
                 <span className="text-lime font-medium flex items-center gap-1">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  ₹149 INR via Cashfree
+                  ₹{enrollment?.amountCents ? Math.round(enrollment.amountCents / 100) : 399} INR via Cashfree
                 </span>
               </div>
             </div>

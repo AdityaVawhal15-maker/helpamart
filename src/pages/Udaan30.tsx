@@ -30,6 +30,7 @@ export type JourneyType =
   | 'Business & Founders'
   | 'Creative Craft & Design'
   | 'Personal Goal Roadmap'
+  | 'Other — Create Your Own Direction'
 
 interface JourneyTrack {
   id: JourneyType
@@ -119,6 +120,19 @@ const JOURNEY_TRACKS: JourneyTrack[] = [
       { days: 'Days 25–30', label: 'Stronger Trajectory', detail: 'Review your 30-day progress and set your next horizon.' },
     ],
   },
+  {
+    id: 'Other — Create Your Own Direction',
+    title: 'Other — Create Your Own Direction',
+    subtitle: 'Your ambition, your terms',
+    tagline: 'Your ambition doesn’t have to fit into a category. Tell us what you want to achieve, and help us understand your unique direction.',
+    whoItsFor: 'Learners with interdisciplinary, creative, academic, professional, or personal goals.',
+    phases: [
+      { days: 'Days 01–07', label: 'Clarify Your Direction', detail: 'Articulate your custom goal, starting context, and key priorities.' },
+      { days: 'Days 08–16', label: 'Focused Action', detail: 'Work toward the specific milestone you defined with steady momentum.' },
+      { days: 'Days 17–24', label: 'Mid-Point Review', detail: 'Assess progress honestly and adjust based on real-world feedback.' },
+      { days: 'Days 25–30', label: 'Reflect & Continue', detail: 'Summarize outcomes and plan your next steps beyond Day 30.' },
+    ],
+  },
 ]
 
 const BENEFITS = [
@@ -154,7 +168,7 @@ const UDAAN_FAQS: FaqItem[] = [
   {
     question: 'What is the enrollment fee?',
     answer:
-      'Udaan 30 currently carries a one-time enrollment fee of ₹149 for the 30-day program, with no automatic renewal or recurring subscription charges.',
+      'Udaan 30 currently carries a one-time enrollment fee of ₹399 for the 30-day program, with no automatic renewal or recurring subscription charges.',
   },
   {
     question: 'Does Udaan 30 guarantee specific exam ranks, jobs, or outcomes?',
@@ -333,7 +347,7 @@ export default function Udaan30() {
                   onClick={() => scrollToEnroll()}
                   className="btn-ink"
                 >
-                  Begin enrollment · ₹149
+                  Begin enrollment · ₹399
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
@@ -346,7 +360,7 @@ export default function Udaan30() {
               </div>
 
               <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-ink/75">
-                <span>One-time ₹149 enrollment</span>
+                <span>One-time ₹399 enrollment</span>
                 <span>·</span>
                 <span>No auto-renewal</span>
                 <span>·</span>
@@ -753,7 +767,7 @@ export default function Udaan30() {
                 </div>
                 <div className="pt-2.5 border-t border-warm-grey flex justify-between items-center">
                   <span className="font-semibold text-ink">Program fee</span>
-                  <span className="font-display text-2xl font-bold text-ink">₹149</span>
+                  <span className="font-display text-2xl font-bold text-ink">₹399</span>
                 </div>
               </div>
 
@@ -769,7 +783,7 @@ export default function Udaan30() {
                   </>
                 ) : (
                   <>
-                    Continue to Udaan 30 enrollment · ₹149
+                    Continue to Udaan 30 enrollment · ₹399
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </>
                 )}

@@ -164,6 +164,10 @@ export default function MentorReview() {
 
   const [busy, setBusy] = useState(false)
   const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; status?: string; updatedAt?: string } | null>(null)
+  const [deleteReason, setDeleteReason] = useState('')
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [showArchivedMentors, setShowArchivedMentors] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -265,6 +269,57 @@ export default function MentorReview() {
     try {
       await adminFetch('/api/admin-mentors?view=settings', { action: 'circuit.reset', subject: 'default' })
       setBanner({ tone: 'ok', text: 'SMTP circuit breaker reset to closed.' })
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmArchiveMentor() {
+    if (!deleteTarget) return
+    if (deleteReason.trim().length < 5) {
+      setBanner({ tone: 'err', text: 'Please provide a brief reason (at least 5 characters) before removing a mentor profile.' })
+      return
+    }
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setBanner({ tone: 'err', text: 'Type DELETE to confirm archiving this mentor profile.' })
+      return
+    }
+    setBusy(true)
+    setBanner(null)
+    try {
+      await adminFetch('/api/admin-mentors', {
+        id: deleteTarget.id,
+        updatedAt: deleteTarget.updatedAt || new Date().toISOString(),
+        decision: 'archive',
+        note: deleteReason.trim(),
+      })
+      setBanner({ tone: 'ok', text: `${deleteTarget.name} has been archived and removed from public discovery. Historical bookings remain intact.` })
+      setDeleteTarget(null)
+      setDeleteReason('')
+      setDeleteConfirmText('')
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function restoreMentorProfile(row: Record<string, unknown> & { id: string }) {
+    if (!window.confirm(`Restore ${String(row.name || 'this mentor')}? It will return in paused/draft state for review.`)) return
+    setBusy(true)
+    setBanner(null)
+    try {
+      await adminFetch('/api/admin-mentors', {
+        id: row.id,
+        updatedAt: String(row.updated_at || new Date().toISOString()),
+        decision: 'restore',
+        note: 'Restored from Mentor Directory',
+      })
+      setBanner({ tone: 'ok', text: `${String(row.name || 'Mentor')} restored.` })
       setRefreshTick(t => t + 1)
     } catch (err) {
       setBanner({ tone: 'err', text: (err as Error).message })
@@ -724,8 +779,106 @@ export default function MentorReview() {
             </div>
           )}
 
+          {/* MENTOR DIRECTORY WITH SAFE DELETE / ARCHIVE & RESTORE */}
+          {section === 'mentors' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedMentors(false)}
+                    className={!showArchivedMentors ? 'btn-ink !py-2 !px-4 text-xs' : 'btn-outline !py-2 !px-4 text-xs'}
+                  >
+                    Active Mentors
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedMentors(true)}
+                    className={showArchivedMentors ? 'btn-ink !py-2 !px-4 text-xs' : 'btn-outline !py-2 !px-4 text-xs'}
+                  >
+                    Archived / Deleted
+                  </button>
+                </div>
+                <p className="text-xs text-secondary">
+                  Safe soft deletion removes profiles from public discovery while preserving booking and financial records.
+                </p>
+              </div>
+
+              {(() => {
+                const visible = filteredRows.filter(r => (showArchivedMentors ? Boolean(r.archived_at) : !r.archived_at))
+                if (!busy && !visible.length) {
+                  return (
+                    <div className="rounded-2xl bg-white border border-warm-grey p-12 text-center text-sm text-secondary">
+                      No {showArchivedMentors ? 'archived' : 'active'} mentor profiles found.
+                    </div>
+                  )
+                }
+                return (
+                  <div className="rounded-2xl bg-white border border-warm-grey divide-y divide-warm-grey">
+                    {visible.map(row => (
+                      <div key={row.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-semibold text-ink truncate">{String(row.name || 'Mentor')}</h3>
+                            <StatusPill value={String(row.verification_state || row.status || 'draft')} />
+                            {row.archived_at ? <StatusPill value="archived" /> : null}
+                          </div>
+                          <p className="text-xs text-secondary mt-1 truncate">
+                            {String(row.role || '')}{row.company ? ` · ${String(row.company)}` : ''} · ID: {row.id.slice(0, 8)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 shrink-0">
+                          {row.slug && !row.archived_at && row.status === 'published' ? (
+                            <Link to={`/mentor/${String(row.slug)}`} target="_blank" className="btn-outline !min-h-[36px] !py-1 !px-3.5 text-xs">
+                              View profile
+                            </Link>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => { setSection('applications'); setAppStateFilter(String(row.verification_state || 'approved')) }}
+                            className="btn-outline !min-h-[36px] !py-1 !px-3.5 text-xs"
+                          >
+                            Review
+                          </button>
+                          {showArchivedMentors ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void restoreMentorProfile(row)}
+                              className="btn-ink !min-h-[36px] !py-1 !px-3.5 text-xs"
+                            >
+                              Restore profile
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setDeleteTarget({
+                                  id: row.id,
+                                  name: String(row.name || 'Mentor'),
+                                  status: String(row.status || row.verification_state || ''),
+                                  updatedAt: String(row.updated_at || ''),
+                                })
+                                setDeleteReason('')
+                                setDeleteConfirmText('')
+                              }}
+                              className="rounded-full border border-coral bg-coral/10 px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-coral/25 transition-colors"
+                            >
+                              Delete mentor profile
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()}
+            </div>
+          )}
+
           {/* GENERIC DATA VIEWS */}
-          {section !== 'overview' && section !== 'applications' && section !== 'settings' && (
+          {section !== 'overview' && section !== 'applications' && section !== 'settings' && section !== 'mentors' && (
             <div className="space-y-4">
               {migrationPending && (
                 <div className="rounded-2xl bg-lavender/40 border border-lavender px-4 py-3 text-sm text-ink">
@@ -784,6 +937,59 @@ export default function MentorReview() {
           )}
         </main>
       </div>
+
+      {/* Secure Mentor Profile Delete Confirmation Dialog */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-mentor-title">
+          <div className="w-full max-w-md rounded-3xl bg-white border border-warm-grey p-6 sm:p-7 space-y-4 shadow-xl">
+            <h2 id="delete-mentor-title" className="text-lg font-semibold text-ink">
+              Delete mentor profile
+            </h2>
+            <p className="text-sm text-secondary leading-relaxed">
+              This performs a recoverable soft deletion (archive) for <strong className="text-ink">{deleteTarget.name}</strong> (ID: <code className="text-xs">{deleteTarget.id.slice(0, 8)}</code>, status: <strong>{deleteTarget.status || 'active'}</strong>).
+            </p>
+            <ul className="text-xs text-secondary space-y-1 bg-ivory border border-warm-grey rounded-xl p-3 list-disc list-inside">
+              <li>Immediately removes the mentor from public discovery and booking</li>
+              <li>Preserves all historical bookings, financial records, and audit logs</li>
+              <li>Does not delete the underlying user account or student profile</li>
+              <li>Recoverable anytime from the Archived / Deleted tab</li>
+            </ul>
+            <label className="field-label block">
+              Reason for removal (required)
+              <textarea
+                rows={2}
+                value={deleteReason}
+                onChange={e => setDeleteReason(e.target.value)}
+                placeholder="State why this profile is being archived…"
+                className="field-input mt-1 py-2 text-sm"
+              />
+            </label>
+            <label className="field-label block">
+              Type <span className="font-mono font-bold">DELETE</span> to confirm
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={e => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="field-input mt-1 font-mono text-sm"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" disabled={busy} onClick={() => setDeleteTarget(null)} className="btn-outline">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy || deleteReason.trim().length < 5 || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                onClick={() => void confirmArchiveMentor()}
+                className="rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+              >
+                {busy ? 'Archiving…' : 'Confirm archive'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

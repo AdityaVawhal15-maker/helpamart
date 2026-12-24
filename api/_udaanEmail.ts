@@ -60,7 +60,7 @@ function formatDateIST(iso: string | null | undefined): string {
 }
 
 function buildAdminEmailHtml(enrollment: UdaanEnrollmentRecord): string {
-  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '149'
+  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '399'
   const customGoalDisplay = enrollment.custom_goal?.trim() || 'None specified (Standard Track Curriculum)'
   const phoneDisplay = enrollment.phone?.trim() || 'Not provided'
   const experienceDisplay = enrollment.experience_level?.trim() || 'Beginner'
@@ -317,7 +317,7 @@ function buildAdminEmailHtml(enrollment: UdaanEnrollmentRecord): string {
 }
 
 function buildAdminEmailPlainText(enrollment: UdaanEnrollmentRecord): string {
-  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '149'
+  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '399'
   const customGoalDisplay = enrollment.custom_goal?.trim() || 'None specified (Standard Track Curriculum)'
   const phoneDisplay = enrollment.phone?.trim() || 'Not provided'
   const experienceDisplay = enrollment.experience_level?.trim() || 'Beginner'
@@ -370,7 +370,7 @@ TEAM ACTION ITEMS:
 
 function buildStudentConfirmationHtml(enrollment: UdaanEnrollmentRecord): string {
   const supportEmail = process.env.SUPPORT_EMAIL || 'hello@helpamart.com'
-  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '149'
+  const amountRupees = enrollment.amount_cents ? (enrollment.amount_cents / 100).toFixed(0) : '399'
 
   return `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #071A35; padding: 24px; background-color: #FFFFFF; border-radius: 12px; border: 1px solid #EFE9DC;">
