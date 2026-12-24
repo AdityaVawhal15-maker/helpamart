@@ -33,6 +33,10 @@
       "destination": "/api/health?route=contact"
     },
     {
+      "source": "/api/courses",
+      "destination": "/api/health?route=courses"
+    },
+    {
       "source": "/api/admin-careers",
       "destination": "/api/admin-mentors?view=careers"
     },

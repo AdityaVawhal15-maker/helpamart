@@ -4,8 +4,6 @@ import { motion, useInView, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
   ArrowUpRight,
-  CheckCircle2,
-  Clock,
   Globe,
   Search,
 } from 'lucide-react'
@@ -16,7 +14,8 @@ import { ease } from '@/lib/motion'
 import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
 import { HeroExperience } from '@/components/home/hero/HeroExperience'
 import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
-import { PowerOfGuidanceSection } from '@/components/home/guidance/PowerOfGuidanceSection'
+import { HumanPossibilityEngine } from '@/components/home/HumanPossibilityEngine'
+import { KnowledgeInMotion } from '@/components/home/KnowledgeInMotion'
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
@@ -43,15 +42,6 @@ const HOW_STEPS = [
     title: 'Turn guidance into action.',
     body: 'Walk away with grounded perspective and practical next steps you can act on immediately.',
   },
-]
-
-const MENTOR_BENEFITS = [
-  'Share your expertise',
-  'Set up your own services',
-  'Choose your availability',
-  'Connect with people who need your knowledge',
-  'Build your professional presence',
-  'Earn through your expertise',
 ]
 
 const HOME_FAQS: FaqItem[] = [
@@ -352,7 +342,7 @@ export default function Home() {
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           2. STORYTELLING — THE RIPPLE OF GUIDANCE
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <PowerOfGuidanceSection />
+      <HumanPossibilityEngine />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           3. FIND A MENTOR — DISCOVERY PREVIEW
@@ -758,96 +748,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          6. BECOME A MENTOR — EASY ONBOARDING SHOWCASE
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-ivory py-20 lg:py-28">
-        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
-            {/* Left: Portrait & Product Builder Mockup */}
-            <div className="lg:col-span-6 order-2 lg:order-1">
-              <div className="relative mx-auto max-w-xl">
-                <div className="overflow-hidden rounded-[2rem] border border-warm-grey bg-warm-grey aspect-[4/4.2]">
-                  <img
-                    src="/home-hero-portrait.jpg"
-                    alt="An experienced mentor smiling naturally in soft architectural daylight"
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover object-top"
-                  />
-                </div>
-
-                {/* Overlapping Product Mockup Card */}
-                <div className="relative sm:absolute sm:-right-6 sm:-bottom-6 mt-4 sm:mt-0 w-full sm:w-[22rem] rounded-3xl border border-ink/15 bg-white p-5 shadow-[0_24px_60px_rgba(21,21,21,0.14)]">
-                  <div className="flex items-center justify-between pb-3 border-b border-warm-grey">
-                    <span className="text-xs font-bold uppercase tracking-wider text-secondary">
-                      Mentor Profile Builder
-                    </span>
-                    <span className="rounded-full bg-lime px-2.5 py-0.5 text-[11px] font-bold text-ink">
-                      Step 3 · Services
-                    </span>
-                  </div>
-                  <div className="mt-3.5 space-y-2.5">
-                    <div className="rounded-2xl bg-ivory p-3 border border-warm-grey flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-semibold text-ink">1:1 Career Strategy</p>
-                        <p className="text-[11px] text-secondary">45 min · Google Meet</p>
-                      </div>
-                      <span className="text-xs font-bold text-ink">Custom rate</span>
-                    </div>
-                    <div className="rounded-2xl bg-ivory p-3 border border-warm-grey flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-semibold text-ink">Weekly Availability</p>
-                        <p className="text-[11px] text-secondary">Tue, Thu · Evening windows</p>
-                      </div>
-                      <Clock className="h-4 w-4 text-ink" aria-hidden="true" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Right: Copy & Benefits */}
-            <div className="lg:col-span-6 order-1 lg:order-2">
-              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
-                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
-                Become a Mentor
-              </p>
-
-              <h2 className="text-editorial-xl font-display text-ink">
-                Your experience could change someone&apos;s future.
-              </h2>
-
-              <p className="mt-5 text-editorial-body text-secondary max-w-xl">
-                You&apos;ve learned, built, achieved and overcome challenges. Share what you
-                know and help someone take their next step.
-              </p>
-
-              <ul className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {MENTOR_BENEFITS.map(benefit => (
-                  <li
-                    key={benefit}
-                    className="flex items-center gap-3 rounded-2xl border border-warm-grey bg-white px-4 py-3 text-sm font-medium text-ink"
-                  >
-                    <CheckCircle2 className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
-                    <span>{benefit}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="mt-9 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
-                <Link to="/become-a-mentor" className="btn-ink">
-                  Become a Mentor
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-                <Link to="/how-it-works" className="btn-outline">
-                  See how it works
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      <KnowledgeInMotion />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           7. UDAAN 30 — SIGNATURE PROGRAM
