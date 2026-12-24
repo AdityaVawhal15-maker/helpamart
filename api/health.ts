@@ -2,6 +2,7 @@ import type {VercelRequest,VercelResponse} from '@vercel/node'
 import {timingSafeEqual} from 'node:crypto'
 import {serverDb} from './_auth.js'
 import {processJobs} from './_operations.js'
+import {processEmailQueue} from './_emailService.js'
 import {handleContactEnquiry, handlePublicCareers} from './_careers.js'
 
 export default async function handler(req:VercelRequest,res:VercelResponse) {
@@ -22,7 +23,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
       const expected=Buffer.from('Bearer '+secret)
       const received=Buffer.from(req.headers.authorization || '')
       if(!operations || !secret || secret.length<32 || received.length!==expected.length || !timingSafeEqual(expected,received)) return res.status(403).end()
-      return res.json(await processJobs(serverDb()))
+      const db=serverDb()
+      const opsResult=await processJobs(db)
+      const emailQueue=await processEmailQueue(db)
+      return res.json({...opsResult,emailQueue})
     }
     const publicCheck=await fetch(url+'/rest/v1/hm_mentors?select=id,verification_state,language_details&limit=0',{
       headers:{apikey:process.env.VITE_SUPABASE_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(5000)})

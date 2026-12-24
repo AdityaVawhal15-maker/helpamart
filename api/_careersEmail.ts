@@ -1,5 +1,16 @@
-import nodemailer from 'nodemailer'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  enqueueEmailJob,
+  isSafeEmailAddress,
+  maskRecipient,
+  persistContactEnquiry,
+  resolveFromAddress,
+  sanitizeHeaderValue,
+  sendEmailSafe,
+  type SmtpTransportLike,
+} from './_emailService.js'
+
+export { isSafeEmailAddress, maskRecipient, sanitizeHeaderValue }
 
 export type CareerEmailKind = 'career_internal' | 'career_applicant' | 'contact_enquiry'
 
@@ -42,14 +53,6 @@ export interface ContactEnquiryEmailData {
   submittedAt: string
 }
 
-export function sanitizeHeaderValue(value: string, maxLen = 180): string {
-  return String(value ?? '')
-    .replace(/[\r\n\0]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen)
-}
-
 export function escapeHtml(value: string | null | undefined): string {
   if (!value) return ''
   return String(value)
@@ -58,41 +61,6 @@ export function escapeHtml(value: string | null | undefined): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
-}
-
-export function isSafeEmailAddress(email: string): boolean {
-  const clean = email.trim()
-  if (clean.length < 5 || clean.length > 160) return false
-  if (/[\r\n\0,;<>]/.test(clean)) return false
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)
-}
-
-// Safe diagnostic mask: never print a full private recipient in logs.
-export function maskRecipient(address: string): string {
-  const clean = String(address ?? '').trim()
-  const at = clean.lastIndexOf('@')
-  if (at <= 0) return clean ? '***' : ''
-  const local = clean.slice(0, at)
-  const domain = clean.slice(at + 1)
-  return `${local.slice(0, 1)}${'*'.repeat(Math.max(local.length - 1, 1))}@${domain}`
-}
-
-function getTransporter() {
-  const host = process.env.SMTP_HOST?.trim()
-  const user = process.env.SMTP_USER?.trim()
-  const pass = process.env.SMTP_PASS?.trim()
-  if (!host || !user || !pass) return null
-  const port = Number(process.env.SMTP_PORT || 587)
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    requireTLS: port !== 465,
-    connectionTimeout: 5000,
-    socketTimeout: 8000,
-    greetingTimeout: 5000,
-    auth: { user, pass },
-  })
 }
 
 function formatIst(iso: string): string {
@@ -116,16 +84,6 @@ export function resolvePrivateInbox(kind: 'careers' | 'contact', env: Record<str
       : env.CONTACT_NOTIFICATION_EMAIL || env.CAREERS_NOTIFICATION_EMAIL || env.ADMIN_NOTIFICATION_EMAIL
   const cleaned = raw?.trim() || ''
   return isSafeEmailAddress(cleaned) ? cleaned : null
-}
-
-function resolveFromAddress(label: string, env: Record<string, string | undefined> = process.env): string {
-  const configured = env.SMTP_FROM?.trim()
-  if (configured) {
-    const angleMatch = configured.match(/<([^>]+)>/)
-    const addr = (angleMatch ? angleMatch[1] : configured).trim()
-    if (isSafeEmailAddress(addr)) return `${sanitizeHeaderValue(label, 60)} <${addr}>`
-  }
-  return `${sanitizeHeaderValue(label, 60)} <hello@helpamart.com>`
 }
 
 function row(label: string, value: string | null | undefined): string {
@@ -399,9 +357,9 @@ export async function dispatchCareerAndApplicantEmails(opts: {
   applicationId: string
   data: CareerApplicationEmailData
   env?: Record<string, string | undefined>
+  transport?: SmtpTransportLike | null
 }): Promise<{ internalSent: boolean; applicantSent: boolean; queued: boolean }> {
   const env = opts.env ?? process.env
-  const transporter = getTransporter()
   const privateInbox = resolvePrivateInbox('careers', env)
   const from = resolveFromAddress('Helpamart Careers', env)
 
@@ -409,8 +367,43 @@ export async function dispatchCareerAndApplicantEmails(opts: {
   let applicantSent = false
   let queued = false
 
-  // Queue helper for retry safety if SMTP or inbox config is temporarily unavailable
-  const queueJob = async (kind: CareerEmailKind, errorMsg: string) => {
+  // Queue helper for retry safety if SMTP or inbox config is temporarily unavailable.
+  // Tries the unified hm_email_queue first; falls back to hm_career_email_queue only if present.
+  const queueJob = async (
+    kind: CareerEmailKind,
+    recipientEmail: string | null,
+    subject: string,
+    htmlBody: string,
+    textBody: string,
+    errorCode: string,
+    errorMsg: string,
+    paused: boolean,
+  ) => {
+    if (recipientEmail && isSafeEmailAddress(recipientEmail)) {
+      const unified = await enqueueEmailJob(opts.db, {
+        referenceId: opts.data.applicationRef,
+        kind,
+        idempotencyKey: `${kind}:${opts.data.applicationRef}`,
+        recipientEmail,
+        replyTo: kind === 'career_internal' ? opts.data.email : 'hello@helpamart.com',
+        subject,
+        htmlBody,
+        textBody,
+        status: paused ? 'paused' : 'queued',
+        lastErrorCode: errorCode,
+        lastError: errorMsg,
+      })
+      if (unified.ok) {
+        queued = true
+        await opts.db.from('hm_career_application_events').insert({
+          application_id: opts.applicationId,
+          event_type: 'email_queued',
+          metadata: { kind, queue: 'hm_email_queue', status: paused ? 'paused' : 'queued' },
+        })
+        return
+      }
+    }
+
     try {
       const { error: queueError } = await opts.db.from('hm_career_email_queue').insert({
         kind,
@@ -428,17 +421,14 @@ export async function dispatchCareerAndApplicantEmails(opts: {
         last_error: errorMsg.slice(0, 240),
         next_retry_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
       })
-      // Supabase resolves with { error } rather than throwing; a missing table must never be
-      // reported as a durable queue write.
       if (queueError) throw queueError
       queued = true
       await opts.db.from('hm_career_application_events').insert({
         application_id: opts.applicationId,
         event_type: 'email_queued',
-        metadata: { kind },
+        metadata: { kind, queue: 'hm_career_email_queue' },
       })
     } catch (error) {
-      // Do not fail a safely persisted application, but never swallow the queue failure.
       console.error(
         `[career:${opts.data.applicationRef}] could not persist ${kind} notification to retry queue: ${String(
           (error as Error)?.message || '',
@@ -450,57 +440,94 @@ export async function dispatchCareerAndApplicantEmails(opts: {
   }
 
   // 1. Internal notification (private inbox ONLY; Reply-To validated applicant email)
-  if (transporter && privateInbox) {
-    try {
-      const msg = buildInternalApplicationEmail(opts.data)
-      await transporter.sendMail({
-        from,
-        to: privateInbox,
-        replyTo: isSafeEmailAddress(opts.data.email) ? sanitizeHeaderValue(opts.data.email, 160) : undefined,
-        subject: msg.subject,
-        html: msg.html,
-        text: msg.text,
-      })
+  const internalMsg = buildInternalApplicationEmail(opts.data)
+  if (privateInbox) {
+    const res = await sendEmailSafe({
+      referenceId: opts.data.applicationRef,
+      kind: 'career_internal',
+      to: privateInbox,
+      from,
+      replyTo: isSafeEmailAddress(opts.data.email) ? opts.data.email : undefined,
+      subject: internalMsg.subject,
+      html: internalMsg.html,
+      text: internalMsg.text,
+      maxRetries: 1,
+      db: opts.db,
+      env,
+      transport: opts.transport,
+    })
+    if (res.sent) {
       internalSent = true
       await opts.db.from('hm_career_application_events').insert({
         application_id: opts.applicationId,
         event_type: 'email_sent',
         metadata: { kind: 'career_internal' },
       })
-    } catch {
-      await queueJob('career_internal', 'smtp_delivery_failed')
+    } else {
+      await queueJob(
+        'career_internal',
+        privateInbox,
+        internalMsg.subject,
+        internalMsg.html,
+        internalMsg.text,
+        res.errorCode || res.errorClass || 'FAILED',
+        res.errorSummary || 'smtp_delivery_failed',
+        Boolean(res.circuitOpened || res.errorClass === 'auth_failed' || res.errorClass === 'account_suspended' || res.errorClass === 'circuit_open'),
+      )
     }
   } else {
-    await queueJob('career_internal', privateInbox ? 'smtp_not_configured' : 'notification_inbox_not_configured')
+    await queueJob(
+      'career_internal',
+      null,
+      internalMsg.subject,
+      internalMsg.html,
+      internalMsg.text,
+      'INBOX_MISSING',
+      'notification_inbox_not_configured',
+      true,
+    )
   }
 
   // 2. Automatic applicant acknowledgement (never includes private inbox address)
-  if (transporter && isSafeEmailAddress(opts.data.email)) {
-    try {
-      const confirm = buildApplicantConfirmationEmail({
-        applicationRef: opts.data.applicationRef,
-        jobTitle: opts.data.jobTitle,
-        fullName: opts.data.fullName,
-      })
-      await transporter.sendMail({
-        from,
-        to: sanitizeHeaderValue(opts.data.email, 160),
-        replyTo: 'hello@helpamart.com',
-        subject: confirm.subject,
-        html: confirm.html,
-        text: confirm.text,
-      })
+  const confirm = buildApplicantConfirmationEmail({
+    applicationRef: opts.data.applicationRef,
+    jobTitle: opts.data.jobTitle,
+    fullName: opts.data.fullName,
+  })
+  if (isSafeEmailAddress(opts.data.email)) {
+    const res = await sendEmailSafe({
+      referenceId: opts.data.applicationRef,
+      kind: 'career_applicant',
+      to: opts.data.email,
+      from,
+      replyTo: 'hello@helpamart.com',
+      subject: confirm.subject,
+      html: confirm.html,
+      text: confirm.text,
+      maxRetries: 1,
+      db: opts.db,
+      env,
+      transport: opts.transport,
+    })
+    if (res.sent) {
       applicantSent = true
       await opts.db.from('hm_career_application_events').insert({
         application_id: opts.applicationId,
         event_type: 'email_sent',
         metadata: { kind: 'career_applicant' },
       })
-    } catch {
-      await queueJob('career_applicant', 'smtp_delivery_failed')
+    } else {
+      await queueJob(
+        'career_applicant',
+        opts.data.email,
+        confirm.subject,
+        confirm.html,
+        confirm.text,
+        res.errorCode || res.errorClass || 'FAILED',
+        res.errorSummary || 'smtp_delivery_failed',
+        Boolean(res.circuitOpened || res.errorClass === 'auth_failed' || res.errorClass === 'account_suspended' || res.errorClass === 'circuit_open'),
+      )
     }
-  } else {
-    await queueJob('career_applicant', 'smtp_not_configured')
   }
 
   return { internalSent, applicantSent, queued }
@@ -508,116 +535,194 @@ export async function dispatchCareerAndApplicantEmails(opts: {
 
 export async function dispatchContactEnquiryEmail(opts: {
   data: ContactEnquiryEmailData
+  ipHash?: string | null
   db?: SupabaseClient | null
   env?: Record<string, string | undefined>
-}): Promise<{ sent: boolean; queued: boolean; acknowledged: boolean }> {
+  transport?: SmtpTransportLike | null
+}): Promise<{
+  saved: boolean
+  sent: boolean
+  queued: boolean
+  acknowledged: boolean
+  ownerStatus: string
+  customerStatus: string
+  errorClass?: string
+}> {
   const env = opts.env ?? process.env
-  const transporter = getTransporter()
   const privateInbox = resolvePrivateInbox('contact', env)
   const from = resolveFromAddress('Helpamart Enquiries', env)
   const ref = opts.data.referenceId
 
-  // Never fail silently: record exactly why the internal notification could not be attempted.
-  if (!transporter) {
-    console.error(`[contact:${ref}] SMTP transport unavailable — check SMTP_HOST/SMTP_USER/SMTP_PASS`)
-  } else if (!privateInbox) {
+  // 1. Durable submission-first persistence in hm_contact_enquiries.
+  const persisted = await persistContactEnquiry(opts.db, {
+    referenceId: ref,
+    name: opts.data.name,
+    email: opts.data.email,
+    topic: opts.data.topic,
+    message: opts.data.message,
+    ipHash: opts.ipHash || null,
+    ownerEmailStatus: 'pending',
+    customerEmailStatus: 'pending',
+  })
+
+  if (!privateInbox) {
     console.error(
       `[contact:${ref}] No valid internal notification inbox — set CONTACT_NOTIFICATION_EMAIL (or CAREERS_NOTIFICATION_EMAIL) to the owner inbox`,
     )
   }
 
-  // 1. Internal owner notification FIRST. Transport acceptance alone is not proof of
-  //    delivery, so we also inspect accepted/rejected envelopes before reporting success.
-  let internalState: 'sent' | 'queued' | 'failed' = 'failed'
-  if (transporter && privateInbox) {
-    const msg = buildContactEnquiryEmail(opts.data)
-    const message = {
-      from,
+  const ownerMsg = buildContactEnquiryEmail(opts.data)
+  const customerMsg = buildContactAcknowledgementEmail(opts.data)
+
+  // 2. Send owner notification (zero retries on EAUTH/535/suspension via sendEmailSafe).
+  let ownerStatus: 'sent' | 'queued' | 'paused' | 'failed' = 'failed'
+  let ownerErrorClass: string | undefined
+  let ownerErrorCode: string | undefined
+  let ownerErrorSummary: string | undefined
+
+  if (privateInbox) {
+    const ownerRes = await sendEmailSafe({
+      referenceId: ref,
+      kind: 'contact_owner',
       to: privateInbox,
-      replyTo: isSafeEmailAddress(opts.data.email) ? sanitizeHeaderValue(opts.data.email, 160) : undefined,
-      subject: msg.subject,
-      html: msg.html,
-      text: msg.text,
-    }
-    for (let attempt = 1; attempt <= 2 && internalState !== 'sent'; attempt++) {
-      try {
-        const info = await transporter.sendMail(message)
-        const accepted = (info.accepted ?? []).map(String)
-        const rejected = (info.rejected ?? []).map(String)
-        const response = String(info.response ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
-        console.info(
-          `[contact:${ref}] owner attempt=${attempt} to=${maskRecipient(privateInbox)} accepted=[${accepted
-            .map(maskRecipient)
-            .join(',')}] rejected=[${rejected.map(maskRecipient).join(',')}] response="${response}"`,
-        )
-        if (accepted.length > 0 && rejected.length === 0) {
-          internalState = 'sent'
-        } else {
+      from,
+      replyTo: isSafeEmailAddress(opts.data.email) ? opts.data.email : undefined,
+      subject: ownerMsg.subject,
+      html: ownerMsg.html,
+      text: ownerMsg.text,
+      maxRetries: 1,
+      db: opts.db,
+      env,
+      transport: opts.transport,
+    })
+    if (ownerRes.sent) {
+      ownerStatus = 'sent'
+    } else {
+      ownerErrorClass = ownerRes.errorClass
+      ownerErrorCode = ownerRes.errorCode
+      ownerErrorSummary = ownerRes.errorSummary
+      const shouldPause =
+        ownerRes.circuitOpened ||
+        ownerRes.errorClass === 'auth_failed' ||
+        ownerRes.errorClass === 'account_suspended' ||
+        ownerRes.errorClass === 'circuit_open' ||
+        ownerRes.errorClass === 'config_missing'
+      if (opts.db) {
+        const queuedOwner = await enqueueEmailJob(opts.db, {
+          referenceId: ref,
+          kind: 'contact_owner',
+          idempotencyKey: `contact_owner:${ref}`,
+          recipientEmail: privateInbox,
+          replyTo: isSafeEmailAddress(opts.data.email) ? opts.data.email : undefined,
+          subject: ownerMsg.subject,
+          htmlBody: ownerMsg.html,
+          textBody: ownerMsg.text,
+          status: shouldPause ? 'paused' : 'queued',
+          lastErrorCode: ownerErrorCode,
+          lastError: ownerErrorSummary,
+        })
+        if (queuedOwner.ok) {
+          ownerStatus = shouldPause ? 'paused' : 'queued'
+        } else if (queuedOwner.missingTable) {
           console.error(
-            `[contact:${ref}] owner recipient not accepted (accepted=${accepted.length} rejected=${rejected.length})`,
+            `[contact:${ref}] durable email queue table missing (hm_email_queue): ${queuedOwner.error || 'unapplied migration'}`,
           )
         }
-      } catch (error) {
-        const err = error as { code?: string; message?: string }
-        console.error(
-          `[contact:${ref}] owner attempt=${attempt} failed code=${err?.code || 'n/a'} message=${String(err?.message || '')
-            .replace(/\s+/g, ' ')
-            .slice(0, 160)}`,
-        )
       }
-      if (internalState !== 'sent' && attempt < 2) await new Promise(resolve => setTimeout(resolve, 400))
     }
   }
 
-  // 2. Durably persist the enquiry for retry if the transport did not accept it.
-  if (internalState !== 'sent' && opts.db) {
-    try {
-      const { error: queueError } = await opts.db.from('hm_career_email_queue').insert({
-        kind: 'contact_enquiry',
-        reference_id: ref,
-        payload: { referenceId: ref, topic: opts.data.topic, name: opts.data.name },
-        status: 'queued',
-        attempts: 1,
-        last_error: privateInbox ? 'smtp_not_accepted' : 'inbox_not_configured',
-        next_retry_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-      })
-      // Supabase resolves with { error } rather than throwing; only treat the enquiry as
-      // safely persisted when the insert actually succeeded.
-      if (queueError) throw queueError
-      internalState = 'queued'
-    } catch (error) {
-      console.error(
-        `[contact:${ref}] could not persist enquiry to retry queue: ${String((error as Error)?.message || '')
-          .replace(/\s+/g, ' ')
-          .slice(0, 160)}`,
-      )
-    }
-  }
+  // 3. Process customer acknowledgement independently with the exact same reference ID.
+  //    Never spam a customer if SMTP auth/circuit is already known broken; queue it instead.
+  let customerStatus: 'sent' | 'queued' | 'paused' | 'failed' | 'skipped' = 'skipped'
+  if (isSafeEmailAddress(opts.data.email)) {
+    const knownBroken =
+      ownerErrorClass === 'auth_failed' ||
+      ownerErrorClass === 'account_suspended' ||
+      ownerErrorClass === 'circuit_open' ||
+      ownerErrorClass === 'config_missing'
 
-  // 3. Visitor acknowledgement — only after the owner notification was accepted by the
-  //    transport or safely persisted. Public sender/reply identity, never the private inbox.
-  let acknowledged = false
-  if (internalState !== 'failed' && transporter && isSafeEmailAddress(opts.data.email)) {
-    try {
-      const ack = buildContactAcknowledgementEmail(opts.data)
-      const info = await transporter.sendMail({
+    if (ownerStatus === 'sent' && !knownBroken) {
+      const custRes = await sendEmailSafe({
+        referenceId: ref,
+        kind: 'contact_acknowledgement',
+        to: opts.data.email,
         from,
-        to: sanitizeHeaderValue(opts.data.email, 160),
         replyTo: 'hello@helpamart.com',
-        subject: ack.subject,
-        html: ack.html,
-        text: ack.text,
+        subject: customerMsg.subject,
+        html: customerMsg.html,
+        text: customerMsg.text,
+        maxRetries: 1,
+        db: opts.db,
+        env,
+        transport: opts.transport,
       })
-      acknowledged = (info.rejected ?? []).length === 0
-      console.info(`[contact:${ref}] acknowledgement to=${maskRecipient(opts.data.email)} acknowledged=${acknowledged}`)
-    } catch (error) {
-      console.error(
-        `[contact:${ref}] acknowledgement failed: ${String((error as Error)?.message || '')
-          .replace(/\s+/g, ' ')
-          .slice(0, 160)}`,
-      )
+      if (custRes.sent) {
+        customerStatus = 'sent'
+      } else if (opts.db) {
+        const queuedCust = await enqueueEmailJob(opts.db, {
+          referenceId: ref,
+          kind: 'contact_acknowledgement',
+          idempotencyKey: `contact_acknowledgement:${ref}`,
+          recipientEmail: opts.data.email,
+          replyTo: 'hello@helpamart.com',
+          subject: customerMsg.subject,
+          htmlBody: customerMsg.html,
+          textBody: customerMsg.text,
+          status:
+            custRes.circuitOpened || custRes.errorClass === 'auth_failed' || custRes.errorClass === 'account_suspended'
+              ? 'paused'
+              : 'queued',
+          lastErrorCode: custRes.errorCode,
+          lastError: custRes.errorSummary,
+        })
+        customerStatus = queuedCust.ok ? (knownBroken ? 'paused' : 'queued') : 'failed'
+      } else {
+        customerStatus = 'failed'
+      }
+    } else if (opts.db && (persisted.ok || ownerStatus === 'queued' || ownerStatus === 'paused')) {
+      const queuedCust = await enqueueEmailJob(opts.db, {
+        referenceId: ref,
+        kind: 'contact_acknowledgement',
+        idempotencyKey: `contact_acknowledgement:${ref}`,
+        recipientEmail: opts.data.email,
+        replyTo: 'hello@helpamart.com',
+        subject: customerMsg.subject,
+        htmlBody: customerMsg.html,
+        textBody: customerMsg.text,
+        status: knownBroken ? 'paused' : 'queued',
+        lastErrorCode: ownerErrorCode || ownerErrorClass || 'OWNER_PENDING',
+        lastError: ownerErrorSummary || 'Queued pending owner notification delivery',
+      })
+      customerStatus = queuedCust.ok ? (knownBroken ? 'paused' : 'queued') : 'skipped'
     }
   }
 
-  return { sent: internalState === 'sent', queued: internalState === 'queued', acknowledged }
+  // Update persisted enquiry delivery statuses when stored.
+  if (persisted.ok && opts.db && persisted.id) {
+    try {
+      await opts.db
+        .from('hm_contact_enquiries')
+        .update({
+          owner_email_status: ownerStatus,
+          customer_email_status: customerStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', persisted.id)
+    } catch {
+      // Non-fatal status update
+    }
+  }
+
+  const queued = ownerStatus === 'queued' || ownerStatus === 'paused'
+  const saved = persisted.ok || ownerStatus === 'sent' || queued
+  return {
+    saved,
+    sent: ownerStatus === 'sent',
+    queued,
+    acknowledged: customerStatus === 'sent',
+    ownerStatus,
+    customerStatus,
+    errorClass: ownerErrorClass,
+  }
 }

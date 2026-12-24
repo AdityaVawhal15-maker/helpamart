@@ -20,6 +20,7 @@ export default function Contact() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submittedRef, setSubmittedRef] = useState<string | null>(null)
+  const [submittedDelayed, setSubmittedDelayed] = useState(false)
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -55,6 +56,7 @@ export default function Contact() {
         return
       }
       setSubmittedRef(data.referenceId || 'HM-MSG')
+      setSubmittedDelayed(Boolean(data.queued) && !data.emailSent)
     } catch {
       setError('Network error while sending your message. Please retry or email hello@helpamart.com.')
     } finally {
@@ -122,11 +124,16 @@ export default function Contact() {
                 <div className="w-14 h-14 rounded-2xl bg-lime text-ink flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-7 h-7" />
                 </div>
-                <h2 className="text-display-md text-ink">Message received</h2>
+                <h2 className="text-display-md text-ink">
+                  {submittedDelayed ? 'Enquiry saved' : 'Message received'}
+                </h2>
                 <p className="text-sm sm:text-base text-secondary max-w-md mx-auto leading-relaxed">
                   Thank you, <span className="font-semibold text-ink">{name}</span>. Your note
-                  regarding <span className="font-semibold text-ink">{topic}</span> has been
-                  routed to our team (reference{' '}
+                  regarding <span className="font-semibold text-ink">{topic}</span> has been{' '}
+                  {submittedDelayed
+                    ? 'saved securely (email confirmation may be delayed)'
+                    : 'routed to our team'}{' '}
+                  (reference{' '}
                   <span className="font-mono font-semibold text-ink">{submittedRef}</span>). For
                   follow-ups, email{' '}
                   <a
@@ -142,6 +149,7 @@ export default function Contact() {
                     type="button"
                     onClick={() => {
                       setSubmittedRef(null)
+                      setSubmittedDelayed(false)
                       setMessage('')
                     }}
                     className="btn-outline"

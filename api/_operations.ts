@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cashfree, minorUnits, validOrderId } from './_cashfree.js'
-import nodemailer from 'nodemailer'
+import { sendEmailSafe } from './_emailService.js'
 
 const subjects:Record<string,string>={
   'mentor.submitted':'Mentor application submitted',
@@ -40,23 +40,32 @@ async function deliver(db:SupabaseClient) {
     const admin=job.audience==='admin'
     const email=admin ? process.env.ADMIN_NOTIFICATION_EMAIL :
       (await db.from('hm_profiles').select('email').eq('id',job.recipient!).single()).data?.email
-    const {SMTP_USER:user,SMTP_PASS:pass,SMTP_HOST:host,SMTP_FROM:from,APP_URL:origin}=process.env
-    if(!host || !user || !pass || !from || !email || !/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(email) ||
+    const {APP_URL:origin}=process.env
+    if(!email || !/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(email) ||
        (process.env.VERCEL_ENV==='production' && origin!=='https://helpamart.com') ||
        !origin || !origin.startsWith('https://') || (process.env.VERCEL_ENV==='preview' &&
          (origin!=='https://'+process.env.VERCEL_BRANCH_URL || email!==process.env.TEST_RECIPIENT))) throw Error()
-    const port=Number(process.env.SMTP_PORT || 587)
-    const smtp=nodemailer.createTransport({host,port,secure:port===465,requireTLS:true,
-      auth:{user,pass},connectionTimeout:4000,socketTimeout:7000,greetingTimeout:4000})
     const path=admin?'/admin':event.data.kind.startsWith('mentor.')?'/mentor-dashboard':'/dashboard'
     const subject=admin && event.data.kind==='mentor.submitted'?'Mentor review required':subjects[event.data.kind]
     acceptedUnknown=true
-    const result=await smtp.sendMail({to:email,from,subject,messageId:'<'+job.id+'@helpamart.com>',
-      text:subject+'. Sign in to view the details. '+origin+path})
-    if(!result.accepted.length){acceptedUnknown=false;throw Error()}
-  } catch(error) {
-    const code=(error as {code?:string}).code
-    state=nextDelivery(job.attempts,!acceptedUnknown || ['EAUTH','ECONNECTION','EENVELOPE','EDNS'].includes(code||''))
+    const result=await sendEmailSafe({
+      referenceId:job.id,
+      kind:event.data.kind,
+      to:email,
+      subject,
+      messageId:'<'+job.id+'@helpamart.com>',
+      text:subject+'. Sign in to view the details. '+origin+path,
+      maxRetries:0,
+      db,
+    })
+    if(!result.sent){
+      const retryable=['timeout','connection','temporary_smtp','rate_limited'].includes(result.errorClass||'')
+      state=nextDelivery(job.attempts,retryable||['auth_failed','account_suspended','recipient_rejected','circuit_open','config_missing'].includes(result.errorClass||''))
+      if(['auth_failed','account_suspended','circuit_open'].includes(result.errorClass||'')) state='dead'
+      acceptedUnknown=false
+    }
+  } catch {
+    state=nextDelivery(job.attempts,!acceptedUnknown)
   }
   const saved=await db.from('hm_deliveries').update({state,updated_at:new Date().toISOString(),
     due_at:new Date(Date.now()+60000*2**job.attempts).toISOString()}).eq('id',job.id).eq('state','sending').select('id').single()

@@ -1,23 +1,10 @@
 import { successfulPayment } from './_cashfree.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import nodemailer from 'nodemailer'
+import { resolveFromAddress, sendEmailSafe } from './_emailService.js'
 import { GoogleMeetError, createGoogleMeetRoomWithRecovery, isValidMeetUrl, resolveCentralMeetCredentials } from './_googleMeet.js'
 
 function escapeText(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-}
-
-function getTransporter() {
-  const host = process.env.SMTP_HOST
-  const user = process.env.SMTP_USER
-  const pass = process.env.SMTP_PASS
-  if (!host || !user || !pass) return null
-  return nodemailer.createTransport({
-    host, connectionTimeout: 5000, socketTimeout: 8000,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: { user, pass },
-  })
 }
 
 function fmt(iso: string, tz: string, opts: Intl.DateTimeFormatOptions) {
@@ -29,7 +16,7 @@ function fmt(iso: string, tz: string, opts: Intl.DateTimeFormatOptions) {
 }
 
 // ─── Helper to send MENTOR booking email (awaitable, returns result) ─────────
-async function sendMentorBookingEmail(opts: {
+async function sendMentorBookingEmail(db: SupabaseClient, opts: {
   bookingId: string
   mentorName: string
   mentorEmail: string | null
@@ -47,13 +34,7 @@ async function sendMentorBookingEmail(opts: {
     return { success: false, error: 'no_email' }
   }
 
-  const transport = getTransporter()
-  if (!transport) {
-    console.error('[FINALIZE] mentor_email=FAILED (SMTP not configured)')
-    return { success: false, error: 'smtp_not_configured' }
-  }
-
-  const from = process.env.SMTP_FROM || 'HELPAMART <hello@helpamart.com>'
+  const from = resolveFromAddress('HELPAMART')
 
   // Validate Meet URL
   if (!opts.meetUrl || !opts.meetUrl.startsWith('https://meet.google.com/')) {
@@ -115,23 +96,26 @@ async function sendMentorBookingEmail(opts: {
      <p style="font-size:14px;">View your sessions in your <a href="https://helpamart.com/mentor-dashboard/bookings" style="color:#B77A22;font-weight:600;">Mentor Dashboard →</a></p>`,
   )
 
-  try {
-    await transport.sendMail({
-      from,
-      to: opts.mentorEmail,
-      subject: `New HELPAMART session scheduled — ${opts.serviceTitle}`,
-      html,
-    })
+  const result = await sendEmailSafe({
+    referenceId: opts.bookingId,
+    kind: 'booking_mentor',
+    from,
+    to: opts.mentorEmail,
+    subject: `New HELPAMART session scheduled — ${opts.serviceTitle}`,
+    html,
+    maxRetries: 1,
+    db,
+  })
+  if (result.sent) {
     console.log('[FINALIZE] mentor_email=SENT')
     return { success: true }
-  } catch (e: any) {
-    console.error('[FINALIZE] mentor_email=FAILED')
-    return { success: false, error: e?.message }
   }
+  console.error(`[FINALIZE] mentor_email=FAILED (${result.errorClass || 'error'})`)
+  return { success: false, error: result.errorClass || 'delivery_failed' }
 }
 
 // ─── Helper to send MENTEE booking email (awaitable, returns result) ─────────
-async function sendMenteeBookingEmail(opts: {
+async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
   bookingId: string
   mentorName: string
   menteeName: string
@@ -148,13 +132,7 @@ async function sendMenteeBookingEmail(opts: {
     return { success: false, error: 'no_email' }
   }
 
-  const transport = getTransporter()
-  if (!transport) {
-    console.error('[FINALIZE] mentee_email=FAILED (SMTP not configured)')
-    return { success: false, error: 'smtp_not_configured' }
-  }
-
-  const from = process.env.SMTP_FROM || 'HELPAMART <hello@helpamart.com>'
+  const from = resolveFromAddress('HELPAMART')
 
   // Validate Meet URL
   if (!opts.meetUrl || !opts.meetUrl.startsWith('https://meet.google.com/')) {
@@ -216,19 +194,22 @@ async function sendMenteeBookingEmail(opts: {
      <p style="font-size:14px;">View your sessions in <a href="https://helpamart.com/dashboard/bookings" style="color:#B77A22;font-weight:600;">My Bookings →</a></p>`,
   )
 
-  try {
-    await transport.sendMail({
-      from,
-      to: opts.menteeEmail,
-      subject: `HELPAMART session confirmed — ${opts.serviceTitle} with ${opts.mentorName}`,
-      html,
-    })
+  const result = await sendEmailSafe({
+    referenceId: opts.bookingId,
+    kind: 'booking_mentee',
+    from,
+    to: opts.menteeEmail,
+    subject: `HELPAMART session confirmed — ${opts.serviceTitle} with ${opts.mentorName}`,
+    html,
+    maxRetries: 1,
+    db,
+  })
+  if (result.sent) {
     console.log('[FINALIZE] mentee_email=SENT')
     return { success: true }
-  } catch (e: any) {
-    console.error('[FINALIZE] mentee_email=FAILED')
-    return { success: false, error: e?.message }
   }
+  console.error(`[FINALIZE] mentee_email=FAILED (${result.errorClass || 'error'})`)
+  return { success: false, error: result.errorClass || 'delivery_failed' }
 }
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
@@ -296,7 +277,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
     const priceCents = booking.price_cents
 
     await Promise.allSettled([
-      sendMentorBookingEmail({
+      sendMentorBookingEmail(db, {
         bookingId,
         mentorName,
         mentorEmail: mentorEmail || booking.mentor_email,
@@ -309,7 +290,7 @@ export async function finalize(db: SupabaseClient, userId: string, bookingId: st
         priceCents,
         meetUrl,
       }),
-      sendMenteeBookingEmail({
+      sendMenteeBookingEmail(db, {
         bookingId,
         mentorName,
         menteeName,

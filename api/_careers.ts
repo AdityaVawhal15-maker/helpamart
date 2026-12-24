@@ -7,11 +7,18 @@ import {
   isSafeEmailAddress,
   sanitizeHeaderValue,
 } from './_careersEmail.js'
+import {
+  CONTACT_EMAIL_LIMIT,
+  CONTACT_EMAIL_WINDOW_SECONDS,
+  CONTACT_IP_LIMIT,
+  CONTACT_IP_WINDOW_SECONDS,
+  takeRateLimit,
+} from './_emailService.js'
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024 // 5 MB strict limit
 const RATE_WINDOW_MS = 10 * 60 * 1000 // 10 minutes
 const MAX_APPLICATIONS_PER_WINDOW = 8
-const MAX_CONTACT_PER_WINDOW = 10
+const MAX_CONTACT_BODY_BYTES = 16 * 1024
 
 const rateBuckets = new Map<string, number[]>()
 
@@ -418,15 +425,34 @@ export async function handlePublicCareers(req: VercelRequest, res: VercelRespons
 
 export async function handleContactEnquiry(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'private, no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
+
+  const contentLength = Number(req.headers['content-length'] || 0)
+  if (contentLength > MAX_CONTACT_BODY_BYTES) {
+    return res.status(413).json({ error: 'Message payload is too large.' })
+  }
 
   const body = (req.body || {}) as Record<string, unknown>
   if (typeof body.companyWebsite === 'string' && body.companyWebsite.trim().length > 0) {
-    return res.status(200).json({ saved: true, referenceId: 'HM-MSG-RECEIVED', emailSent: false })
+    return res.status(200).json({ saved: true, referenceId: 'HM-MSG-RECEIVED', emailSent: false, queued: false })
+  }
+
+  let db = null
+  try {
+    db = serverDb()
+  } catch {
+    db = null
   }
 
   const ipHash = getClientIpHash(req)
-  if (!checkRateLimit(`contact:${ipHash}`, MAX_CONTACT_PER_WINDOW)) {
+  const ipLimit = await takeRateLimit({
+    db,
+    scope: `contact:ip:${ipHash}`,
+    windowSeconds: CONTACT_IP_WINDOW_SECONDS,
+    ceiling: CONTACT_IP_LIMIT,
+  })
+  if (!ipLimit.allowed) {
     return res.status(429).json({ error: 'Too many messages sent recently. Please try again in a few minutes.' })
   }
 
@@ -439,16 +465,34 @@ export async function handleContactEnquiry(req: VercelRequest, res: VercelRespon
   if (!isSafeEmailAddress(email)) return res.status(400).json({ error: 'Please enter a valid email address.' })
   if (message.length < 10) return res.status(400).json({ error: 'Please share at least a few words about how we can help.' })
 
-  const referenceId = `HM-MSG-${new Date().getUTCFullYear()}-${randomBytes(3).toString('hex').toUpperCase()}`
-  let db = null
-  try {
-    db = serverDb()
-  } catch {
-    db = null
+  const emailHash = createHash('sha256').update(email).digest('hex').slice(0, 16)
+  const emailLimit = await takeRateLimit({
+    db,
+    scope: `contact:email:${emailHash}`,
+    windowSeconds: CONTACT_EMAIL_WINDOW_SECONDS,
+    ceiling: CONTACT_EMAIL_LIMIT,
+  })
+  if (!emailLimit.allowed) {
+    return res.status(429).json({ error: 'We have already received several recent messages from this email address. Please try again later.' })
   }
+
+  // Deterministic short-window duplicate protection (same email + message within 1 hour)
+  const dedupeKey = createHash('sha256').update(`${email}:${topic}:${message}`).digest('hex').slice(0, 16)
+  const dedupe = await takeRateLimit({
+    db,
+    scope: `contact:dedupe:${dedupeKey}`,
+    windowSeconds: 60 * 60,
+    ceiling: 1,
+  })
+  if (!dedupe.allowed) {
+    return res.status(409).json({ error: 'This exact message was already submitted recently. Please check your inbox or wait before resending.' })
+  }
+
+  const referenceId = `HM-MSG-${new Date().getUTCFullYear()}-${randomBytes(3).toString('hex').toUpperCase()}`
 
   const result = await dispatchContactEnquiryEmail({
     db,
+    ipHash,
     data: {
       referenceId,
       name,
@@ -459,9 +503,9 @@ export async function handleContactEnquiry(req: VercelRequest, res: VercelRespon
     },
   })
 
-  // Report success only when the enquiry reached the team's inbox (accepted by the
-  // transport) or was durably persisted for retry. Never show a false confirmation.
-  if (!result.sent && !result.queued) {
+  // Report success only when the enquiry was durably stored or accepted by SMTP.
+  // Never show a false confirmation or pretend queued emails were already delivered.
+  if (!result.saved) {
     return res.status(503).json({
       error: 'Message delivery is temporarily unavailable. Please email hello@helpamart.com directly.',
     })
@@ -470,6 +514,7 @@ export async function handleContactEnquiry(req: VercelRequest, res: VercelRespon
   return res.status(200).json({
     saved: true,
     referenceId,
+    emailSent: result.sent,
     queued: result.queued,
     acknowledged: result.acknowledged,
   })

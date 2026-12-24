@@ -11,8 +11,8 @@
  * - Safe error handling: never throws to caller or blocks payment verification
  */
 
-import nodemailer from 'nodemailer'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { resolveFromAddress, sendEmailSafe } from './_emailService.js'
 
 export interface UdaanEnrollmentRecord {
   id: string
@@ -43,20 +43,6 @@ export interface UdaanEnrollmentRecord {
 
 // In-memory set to deduplicate concurrent requests within the same lambda instance
 const inFlightNotificationIds = new Set<string>()
-
-function getTransporter() {
-  const host = process.env.SMTP_HOST
-  const user = process.env.SMTP_USER
-  const pass = process.env.SMTP_PASS
-  if (!host || !user || !pass) return null
-
-  return nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: { user, pass },
-  })
-}
 
 function formatDateIST(iso: string | null | undefined): string {
   if (!iso) return 'N/A'
@@ -451,15 +437,9 @@ export async function sendUdaanEnrollmentNotification(
       return { success: true, skipped: true }
     }
 
-    const transporter = getTransporter()
-    if (!transporter) {
-      console.warn('[UDAAN-EMAIL] SMTP not configured. Required: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS.')
-      return { success: false, error: 'smtp_not_configured' }
-    }
-
     inFlightNotificationIds.add(enrollment.id)
 
-    const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'hello@helpamart.com'
+    const fromAddress = resolveFromAddress('HELPAMART')
     const adminRecipient = process.env.UDAAN_NOTIFICATION_EMAIL || 'hello@helpamart.com'
 
     // 3. Send detailed enrollment email to hello@helpamart.com
@@ -470,15 +450,21 @@ export async function sendUdaanEnrollmentNotification(
     const adminHtml = buildAdminEmailHtml(safeRecord)
     const adminText = buildAdminEmailPlainText(targetRecord)
 
-
-    await transporter.sendMail({
-      from: fromAddress.includes('<') ? fromAddress : `"HELPAMART" <${fromAddress}>`,
+    const adminSend = await sendEmailSafe({
+      referenceId: targetRecord.id,
+      kind: 'udaan_admin',
       to: adminRecipient,
+      from: fromAddress,
       subject: adminSubject,
       text: adminText,
       html: adminHtml,
+      maxRetries: 1,
+      db,
     })
 
+    if (!adminSend.sent) {
+      return { success: false, error: adminSend.errorClass || 'delivery_failed' }
+    }
 
     // 4. Update database notes to record successful dispatch (Idempotency token)
     const sentTimestamp = new Date().toISOString()
@@ -495,17 +481,20 @@ export async function sendUdaanEnrollmentNotification(
       .eq('id', targetRecord.id)
 
     // 5. Send student confirmation email (non-blocking)
-    try {
-      if (targetRecord.email) {
-        await transporter.sendMail({
-          from: fromAddress.includes('<') ? fromAddress : `"HELPAMART" <${fromAddress}>`,
-          to: targetRecord.email,
-          subject: `Your Udaan 30 Mentorship is Confirmed! — ${targetRecord.journey}`,
-          html: buildStudentConfirmationHtml(safeRecord),
-        })
+    if (targetRecord.email) {
+      const studentSend = await sendEmailSafe({
+        referenceId: targetRecord.id,
+        kind: 'udaan_student',
+        to: targetRecord.email,
+        from: fromAddress,
+        subject: `Your Udaan 30 Mentorship is Confirmed! — ${targetRecord.journey}`,
+        html: buildStudentConfirmationHtml(safeRecord),
+        maxRetries: 1,
+        db,
+      })
+      if (!studentSend.sent) {
+        console.warn(`[UDAAN-EMAIL] Student email notice failed (non-blocking): ${studentSend.errorClass || 'unavailable'}`)
       }
-    } catch {
-      console.warn(`[UDAAN-EMAIL] Student email notice failed (non-blocking): delivery service unavailable`)
     }
 
     return { success: true }
