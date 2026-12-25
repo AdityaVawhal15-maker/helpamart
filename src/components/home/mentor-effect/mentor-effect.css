@@ -1,0 +1,563 @@
+/* Scoped exclusively to The Mentor Effect homepage section */
+
+.hm-mentor-effect {
+  --me-canvas: #F7F6F0;
+  --me-paper: #FFFEFA;
+  --me-ink: #191B18;
+  --me-ink-soft: #565B53;
+  --me-forest: #263D31;
+  --me-sage: #DDE9D8;
+  --me-olive: #A5B49A;
+  --me-lavender: #DDD9EF;
+  --me-sand: #ECE1CC;
+  --me-lime: #C8EF83;
+  --me-edge: rgba(25, 27, 24, 0.09);
+
+  position: relative;
+  background-color: var(--me-canvas);
+  color: var(--me-ink);
+  border-bottom: 1px solid #E8E5DC;
+}
+
+/* Tactile subtle paper grain (inline SVG, zero network requests) */
+.hm-mentor-effect .me-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* Soft sage tint overlay animated smoothly via scroll progress */
+.hm-mentor-effect .me-sage-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    68% 72% at 68% 50%,
+    rgba(221, 233, 216, 0.62) 0%,
+    rgba(247, 246, 240, 0) 76%
+  );
+  will-change: opacity;
+}
+
+/* Compact bounded scroll track on desktop (140svh, strictly within 125–155svh) */
+.hm-mentor-effect .me-track {
+  position: relative;
+}
+
+@media (min-width: 1024px) {
+  .hm-mentor-effect .me-track {
+    height: min(142svh, 1280px);
+    min-height: 880px;
+  }
+
+  .hm-mentor-effect .me-sticky {
+    position: sticky;
+    top: 72px;
+    height: clamp(580px, calc(100svh - 72px), 760px);
+    display: flex;
+    align-items: center;
+    overflow-x: clip;
+  }
+}
+
+@media (max-width: 1023px) {
+  .hm-mentor-effect .me-sticky {
+    padding-block: 3rem 3.25rem;
+    overflow-x: clip;
+  }
+}
+
+/* Editorial typography locked against specificity leaks */
+.hm-mentor-effect .me-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--me-forest);
+  margin: 0;
+}
+
+.hm-mentor-effect .me-heading {
+  font-family: var(--font-display);
+  font-size: clamp(34px, 8.2vw, 48px);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.036em;
+  color: var(--me-ink);
+  margin: 0;
+}
+
+@media (min-width: 1024px) {
+  .hm-mentor-effect .me-heading {
+    font-size: clamp(44px, 4.35vw, 68px);
+    line-height: 1.04;
+  }
+}
+
+.hm-mentor-effect .me-heading-serif {
+  display: inline-block;
+  position: relative;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.08em;
+  letter-spacing: -0.02em;
+  color: var(--me-forest);
+  line-height: 1.02;
+}
+
+.hm-mentor-effect .me-body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--me-ink-soft);
+  margin: 0;
+  max-width: 40ch;
+}
+
+@media (min-width: 1024px) {
+  .hm-mentor-effect .me-body {
+    font-size: 18px;
+    line-height: 1.62;
+  }
+}
+
+/* Understated text goal selector with sliding underline */
+.hm-mentor-effect .me-selector {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 1.25rem;
+  border-bottom: 1px solid rgba(25, 27, 24, 0.14);
+  padding-bottom: 0;
+}
+
+@media (min-width: 640px) {
+  .hm-mentor-effect .me-selector {
+    gap: 1.5rem;
+  }
+}
+
+.hm-mentor-effect .me-selector-btn {
+  position: relative;
+  padding: 0.45rem 0 0.65rem;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--me-ink-soft);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+
+.hm-mentor-effect .me-selector-btn:hover {
+  color: var(--me-ink);
+}
+
+.hm-mentor-effect .me-selector-btn[aria-selected="true"] {
+  color: var(--me-ink);
+}
+
+.hm-mentor-effect .me-selector-underline {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--me-forest);
+  border-radius: 1px;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, width;
+}
+
+/* Primary CTA */
+.hm-mentor-effect .me-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding: 0.72rem 1.45rem;
+  border-radius: 9999px;
+  background: var(--me-ink);
+  color: #FFFEFA;
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  border: 1px solid var(--me-ink);
+  transition: background-color 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hm-mentor-effect .me-cta:hover {
+  background: var(--me-forest);
+  border-color: var(--me-forest);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(25, 27, 24, 0.16);
+}
+
+.hm-mentor-effect .me-cta:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.hm-mentor-effect .me-cta-arrow {
+  display: inline-flex;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hm-mentor-effect .me-cta:hover .me-cta-arrow {
+  transform: translate(2px, -2px);
+}
+
+.hm-mentor-effect .me-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--me-forest);
+  background: transparent;
+  border: 0;
+  border-bottom: 1.5px solid rgba(38, 61, 49, 0.32);
+  cursor: pointer;
+  transition: border-color 0.22s ease, color 0.22s ease;
+}
+
+.hm-mentor-effect .me-secondary-btn:hover {
+  color: var(--me-ink);
+  border-bottom-color: var(--me-ink);
+}
+
+/* 3D Perspective Editorial Desk Stage */
+.hm-mentor-effect .me-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(340px, 88vw, 400px);
+  perspective: 1450px;
+  perspective-origin: 50% 42%;
+  user-select: none;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .hm-mentor-effect .me-stage {
+    height: 460px;
+    max-width: 640px;
+    margin-inline: auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .hm-mentor-effect .me-stage {
+    height: clamp(470px, 64svh, 580px);
+    max-width: 760px;
+    margin-left: auto;
+  }
+}
+
+/* Subtle desk plane shadow grounding the workspace without drawing a card box */
+.hm-mentor-effect .me-desk-glow {
+  position: absolute;
+  inset: 8% 3% 8% 3%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(25, 27, 24, 0.08) 0%,
+    rgba(38, 61, 49, 0.03) 44%,
+    transparent 74%
+  );
+  pointer-events: none;
+  filter: blur(10px);
+}
+
+/* Outer scroll-controlled wrapper (GSAP owns transform exclusively) */
+.hm-mentor-effect .me-layer {
+  position: absolute;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* Inner pointer-parallax & inspection wrapper */
+.hm-mentor-effect .me-tilt {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  pointer-events: auto;
+}
+
+/* Tactile physical paper card button base */
+.hm-mentor-effect .me-paper {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--me-paper);
+  color: var(--me-ink);
+  border: 1px solid var(--me-edge);
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 1px 2px rgba(25, 27, 24, 0.06),
+    0 14px 32px rgba(25, 27, 24, 0.09);
+  transition: box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.24s ease;
+  padding: 0;
+  font-family: var(--font-sans);
+}
+
+.hm-mentor-effect .me-paper:hover,
+.hm-mentor-effect .me-paper:focus-visible {
+  border-color: rgba(38, 61, 49, 0.32);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 3px 8px rgba(25, 27, 24, 0.08),
+    0 24px 48px rgba(25, 27, 24, 0.14);
+}
+
+.hm-mentor-effect .me-paper-sand {
+  background: linear-gradient(155deg, #F6EEDD 0%, #ECE1CC 100%);
+  border-color: rgba(25, 27, 24, 0.1);
+}
+
+.hm-mentor-effect .me-paper-sage {
+  background: linear-gradient(160deg, #EBF3E6 0%, #DCE9D6 100%);
+  border-color: rgba(38, 61, 49, 0.16);
+}
+
+.hm-mentor-effect .me-paper-plan {
+  background: #FFFEFA;
+  border-color: rgba(25, 27, 24, 0.11);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.92) inset,
+    0 2px 5px rgba(25, 27, 24, 0.06),
+    0 22px 48px rgba(25, 27, 24, 0.12);
+}
+
+/* Faint horizontal stationery lines on question note */
+.hm-mentor-effect .me-ruled {
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 23px,
+      rgba(38, 61, 49, 0.075) 23px,
+      rgba(38, 61, 49, 0.075) 24px
+    );
+}
+
+/* Subtle folded paper corner crease on stationery note */
+.hm-mentor-effect .me-paper-sand::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(135deg, rgba(25, 27, 24, 0.08) 0%, rgba(255, 254, 250, 0.65) 48%, rgba(247, 246, 240, 0.9) 50%, rgba(236, 225, 204, 0.2) 100%);
+  border-top-left-radius: 4px;
+  pointer-events: none;
+}
+
+/* Signature Helpamart lime bookmark */
+.hm-mentor-effect .me-bookmark-body {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, #D2F395 0%, #BFE972 100%);
+  border: 1px solid rgba(25, 27, 24, 0.16);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  box-shadow: 0 10px 22px rgba(25, 27, 24, 0.14);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 9px;
+}
+
+/* Smooth goal-copy transition inside documents */
+.hm-mentor-effect .me-swap {
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hm-mentor-effect .me-swap[data-swapping="true"] {
+  opacity: 0.28;
+  transform: translateY(3px);
+}
+
+/* Positioning of paper objects — desktop magazine-spread cluster */
+.hm-mentor-effect .me-pos-question {
+  width: 39%;
+  left: 9%;
+  top: 2%;
+  z-index: 4;
+}
+
+.hm-mentor-effect .me-pos-portfolio {
+  width: 35%;
+  right: 1%;
+  top: 4%;
+  z-index: 3;
+}
+
+.hm-mentor-effect .me-pos-resume {
+  width: 41%;
+  left: 1%;
+  top: 24%;
+  z-index: 2;
+}
+
+.hm-mentor-effect .me-pos-plan {
+  width: 47%;
+  left: 29%;
+  top: 24%;
+  z-index: 5;
+}
+
+.hm-mentor-effect .me-pos-feedback {
+  width: 36%;
+  left: 4%;
+  bottom: 12%;
+  z-index: 6;
+}
+
+.hm-mentor-effect .me-pos-bookmark {
+  width: 34px;
+  height: 94px;
+  left: 70.5%;
+  top: 14.5%;
+  z-index: 7;
+}
+
+/* Dedicated mobile art direction (< 1024px) */
+@media (max-width: 1023px) {
+  .hm-mentor-effect .me-stage {
+    height: clamp(410px, 108vw, 460px);
+  }
+
+  .hm-mentor-effect .me-pos-question {
+    width: 60%;
+    left: 2%;
+    top: 0;
+    z-index: 4;
+  }
+
+  .hm-mentor-effect .me-pos-portfolio {
+    width: 40%;
+    right: 0;
+    top: 8%;
+    z-index: 2;
+  }
+
+  .hm-mentor-effect .me-pos-resume {
+    width: 56%;
+    left: 0;
+    top: 27%;
+    z-index: 3;
+  }
+
+  .hm-mentor-effect .me-pos-plan {
+    width: 66%;
+    left: 33%;
+    top: 32%;
+    z-index: 5;
+  }
+
+  .hm-mentor-effect .me-pos-feedback {
+    width: 56%;
+    left: 2%;
+    bottom: 0;
+    z-index: 6;
+  }
+
+  .hm-mentor-effect .me-pos-bookmark {
+    width: 26px;
+    height: 70px;
+    left: 87%;
+    top: 25%;
+    z-index: 7;
+  }
+}
+
+/* Inspection overlay card (reveals selected document or "See an example" cleanly in-place) */
+.hm-mentor-effect .me-inspect-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(25, 27, 24, 0.34);
+  backdrop-filter: blur(4px);
+}
+
+.hm-mentor-effect .me-inspect-card {
+  width: min(100%, 480px);
+  background: var(--me-paper);
+  border: 1px solid rgba(25, 27, 24, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 28px 64px rgba(25, 27, 24, 0.24);
+  color: var(--me-ink);
+  padding: 1.5rem 1.5rem 1.4rem;
+}
+
+@media (min-width: 640px) {
+  .hm-mentor-effect .me-inspect-card {
+    padding: 1.75rem 1.9rem 1.6rem;
+  }
+}
+
+/* Scroll progress hairline */
+.hm-mentor-effect .me-progress-track {
+  width: 72px;
+  height: 2px;
+  background: rgba(25, 27, 24, 0.12);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.hm-mentor-effect .me-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--me-forest);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+/* High contrast focus ring */
+.hm-mentor-effect :where(a, button):focus-visible {
+  outline: 2px solid var(--me-forest);
+  outline-offset: 3px;
+}
+
+/* Reduced motion: clean static final state with zero transitions */
+@media (prefers-reduced-motion: reduce) {
+  .hm-mentor-effect .me-layer,
+  .hm-mentor-effect .me-tilt,
+  .hm-mentor-effect .me-selector-underline,
+  .hm-mentor-effect .me-cta,
+  .hm-mentor-effect .me-cta-arrow,
+  .hm-mentor-effect .me-swap {
+    transition: none !important;
+  }
+}

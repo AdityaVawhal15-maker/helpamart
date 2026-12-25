@@ -28,11 +28,12 @@ test('1. Required consolidated routes and components exist in App.tsx and Home.t
     assert.ok(app.includes(`"${route}"`), `Missing route ${route} in src/App.tsx`)
   }
 
-  // Homepage must render GuidanceJourney (not superseded PowerOfGuidanceSection or HumanPossibilityEngine)
-  assert.match(home, /<GuidanceJourney\s*\/>/)
+  // Homepage must render MentorEffectSection (not superseded GuidanceJourney, PowerOfGuidanceSection, or HumanPossibilityEngine)
+  assert.match(home, /<MentorEffectSection\s*\/>/)
   assert.match(home, /<KnowledgeInMotion\s*\/>/)
   assert.match(home, /Explore all mentors/)
   assert.match(home, /hm_mentor_services/)
+  assert.doesNotMatch(home, /<GuidanceJourney/)
   assert.doesNotMatch(home, /<PowerOfGuidanceSection/)
   assert.doesNotMatch(home, /<HumanPossibilityEngine/)
   assert.doesNotMatch(home, /₹99/)
