@@ -20,3 +20,10 @@ alter table public.hm_bookings
   add column if not exists mentor_share_cents integer check (mentor_share_cents is null or mentor_share_cents >= 0),
   add column if not exists platform_share_cents integer check (platform_share_cents is null or platform_share_cents >= 0),
   add column if not exists revenue_agreement_version text;
+
+-- 4. OPTIONAL (owner-approved data hygiene only): normalize published mentor Baibhav Kumar
+--    from 'UTC' to 'Asia/Kolkata' so IST availability displays natively across all clients.
+--    Review mentor availability hours in /admin before running.
+-- update public.hm_mentors
+--   set timezone = 'Asia/Kolkata', updated_at = now()
+--   where slug = 'baibhav-kumar-c477a4f5' and timezone = 'UTC';

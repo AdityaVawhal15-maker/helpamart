@@ -24,10 +24,111 @@ function fmt(iso: string, tz: string, opts: Intl.DateTimeFormatOptions) {
   }
 }
 
+function displayTzLabel(tz: string) {
+  return tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' ? 'IST (UTC+05:30)' : tz
+}
+
+function toGoogleCalendarLink(opts: {
+  title: string
+  startAt: string
+  endAt: string
+  timezone: string
+  meetUrl: string
+}) {
+  const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: opts.title,
+    dates: `${stamp(opts.startAt)}/${stamp(opts.endAt)}`,
+    details: `Join Google Meet: ${opts.meetUrl}\nHelpamart mentorship session — https://helpamart.com/dashboard/bookings`,
+    location: opts.meetUrl,
+    ctz: opts.timezone || 'Asia/Kolkata',
+  })
+  return `https://calendar.google.com/calendar/render?${params.toString()}`
+}
+
+function safeHttpsPhoto(url: string | null | undefined) {
+  if (typeof url !== 'string') return null
+  const trimmed = url.trim()
+  return trimmed.startsWith('https://') ? trimmed : null
+}
+
+function renderBookingEmailShell(opts: {
+  eyebrow: string
+  heading: string
+  greeting: string
+  mentorName: string
+  mentorPhoto?: string | null
+  shortRef: string
+  rows: [string, string][]
+  meetUrl: string
+  calendarUrl: string
+  agendaNotes?: string | null
+  ctaLabel: string
+  ctaUrl: string
+}) {
+  const photo = safeHttpsPhoto(opts.mentorPhoto)
+  const avatar = photo
+    ? `<img src="${escapeText(photo)}" alt="${escapeText(opts.mentorName)}" width="48" height="48" style="width:48px;height:48px;border-radius:12px;object-fit:cover;object-position:top;display:block;border:1px solid #E5E2D9;" />`
+    : `<div style="width:48px;height:48px;border-radius:12px;background:#EAE7F8;color:#151515;font-weight:700;font-size:18px;line-height:48px;text-align:center;">${escapeText(opts.mentorName.slice(0, 1) || 'M')}</div>`
+  const rowsHtml = opts.rows
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:8px 0;color:#60665F;font-size:13px;width:132px;border-bottom:1px solid #EFECE4;">${escapeText(label)}</td><td style="padding:8px 0;color:#151515;font-size:13px;font-weight:600;border-bottom:1px solid #EFECE4;">${escapeText(value)}</td></tr>`,
+    )
+    .join('')
+  const notesBlock = opts.agendaNotes?.trim()
+    ? `<div style="margin:18px 0;padding:16px;background:#FAF7F0;border:1px solid #E5E2D9;border-radius:12px;">
+        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:#60665F;">Learner&apos;s Session Agenda</p>
+        <p style="margin:0;font-size:13px;color:#151515;white-space:pre-line;">${escapeText(opts.agendaNotes.trim())}</p>
+      </div>`
+    : ''
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body style="margin:0;padding:24px;background:#FAF7F0;color:#151515;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;line-height:1.6;">
+    <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E2D9;border-radius:20px;padding:32px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #E5E2D9;padding-bottom:18px;margin-bottom:24px;">
+        <div>
+          <span style="display:inline-block;background:#151515;color:#C9EE8B;font-weight:800;font-size:11px;letter-spacing:.08em;padding:4px 8px;border-radius:7px;margin-right:8px;">HM</span>
+          <strong style="font-size:16px;letter-spacing:-.01em;color:#151515;">HELPAMART</strong>
+        </div>
+        <span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#263D31;background:#FAF7F0;border:1px solid #E5E2D9;padding:4px 10px;border-radius:999px;">${escapeText(opts.shortRef)}</span>
+      </div>
+      <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.14em;color:#263D31;">${escapeText(opts.eyebrow)}</p>
+      <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;letter-spacing:-.02em;color:#151515;">${escapeText(opts.heading)}</h1>
+      <p style="margin:0 0 20px;font-size:14px;color:#4C514B;">${opts.greeting}</p>
+      <table style="width:100%;border-collapse:collapse;margin:0 0 20px;background:#FAF7F0;border:1px solid #E5E2D9;border-radius:14px;">
+        <tr>
+          <td style="padding:14px 16px;width:48px;vertical-align:middle;">${avatar}</td>
+          <td style="padding:14px 16px 14px 0;vertical-align:middle;">
+            <p style="margin:0;font-size:15px;font-weight:700;color:#151515;">${escapeText(opts.mentorName)}</p>
+            <p style="margin:2px 0 0;font-size:12px;color:#60665F;">1:1 Mentorship on Helpamart</p>
+          </td>
+        </tr>
+      </table>
+      <table style="width:100%;border-collapse:collapse;margin:0 0 20px;">${rowsHtml}</table>
+      ${notesBlock}
+      <div style="margin:22px 0;padding:20px;background:#151515;border-radius:16px;color:#FFFFFF;">
+        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.14em;color:#C9EE8B;">Google Meet Session Room</p>
+        <p style="margin:0 0 16px;font-size:13px;color:#E5E5DF;">Join directly at your scheduled time using the verified meeting link below.</p>
+        <a href="${escapeText(opts.meetUrl)}" style="display:inline-block;padding:12px 22px;background:#C9EE8B;color:#151515;text-decoration:none;border-radius:999px;font-weight:700;font-size:13px;">Join Google Meet</a>
+        <a href="${escapeText(opts.calendarUrl)}" style="display:inline-block;padding:11px 18px;margin-left:8px;border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;text-decoration:none;border-radius:999px;font-weight:600;font-size:12px;">Add to Calendar</a>
+        <p style="margin:14px 0 0;font-size:11px;color:#D4D4CC;word-break:break-all;">Direct link: <a href="${escapeText(opts.meetUrl)}" style="color:#C9EE8B;">${escapeText(opts.meetUrl)}</a></p>
+      </div>
+      <p style="margin:20px 0 0;font-size:13px;"><a href="${escapeText(opts.ctaUrl)}" style="color:#151515;font-weight:700;text-decoration:underline;">${escapeText(opts.ctaLabel)}</a></p>
+      <div style="margin-top:28px;padding-top:16px;border-top:1px solid #E5E2D9;font-size:12px;color:#60665F;">
+        Need help? Reply to this email or write to <a href="mailto:hello@helpamart.com" style="color:#151515;font-weight:600;text-decoration:none;">hello@helpamart.com</a>.<br/>
+        Helpamart · Learn. Grow. Belong. · <a href="https://helpamart.com" style="color:#60665F;text-decoration:none;">helpamart.com</a>
+      </div>
+    </div>
+  </body></html>`
+}
+
 // ─── Helper to send MENTOR booking email (awaitable, returns result) ─────────
 async function sendMentorBookingEmail(db: SupabaseClient, opts: {
   bookingId: string
   mentorName: string
+  mentorPhoto?: string | null
   mentorEmail: string | null
   menteeName: string
   menteeEmail: string | null
@@ -37,6 +138,8 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
   timezone: string
   priceCents: number
   meetUrl: string
+  notes?: string | null
+  calendarStatus?: string | null
 }): Promise<{ success: boolean; error?: string }> {
   if (!opts.mentorEmail) {
     console.log('[FINALIZE] mentor_email=SKIPPED (no email)')
@@ -49,78 +152,63 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     return { success: false, error: 'invalid_meet_url' }
   }
 
-  const dateStr = fmt(opts.startAt, opts.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-  const startTime = fmt(opts.startAt, opts.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-  const priceDisplay = `₹${Math.round(opts.priceCents / 100)}`
+  const displayTz = opts.timezone === 'UTC' ? 'Asia/Kolkata' : (opts.timezone || 'Asia/Kolkata')
+  const tzLabel = displayTzLabel(displayTz)
+  const dateStr = fmt(opts.startAt, displayTz, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  const startTime = fmt(opts.startAt, displayTz, { hour: '2-digit', minute: '2-digit', hour12: true })
+  const endTime = fmt(opts.endAt, displayTz, { hour: '2-digit', minute: '2-digit', hour12: true })
+  const priceDisplay = formatInr(opts.priceCents)
+  const shortRef = `HM-${opts.bookingId.slice(0, 8).toUpperCase()}`
+  const split = opts.priceCents > 0 ? calculateRevenueSplit(opts.priceCents) : null
+  const calendarUrl = toGoogleCalendarLink({
+    title: `Helpamart | 1:1 Mentorship with ${opts.menteeName}`,
+    startAt: opts.startAt,
+    endAt: opts.endAt,
+    timezone: displayTz,
+    meetUrl: opts.meetUrl,
+  })
 
-  const meetBlock = `
-    <div style="margin:24px 0;padding:20px;background:#f4efe6;border-radius:12px;border-left:4px solid #B77A22;">
-      <p style="margin:0 0 8px;font-weight:700;color:#071A35;font-size:16px;">Google Meet Video Call</p>
-      <p style="margin:0 0 14px;color:#555;font-size:14px;">Your session will take place via Google Meet. Click below to join at your scheduled time:</p>
-      <a href="${opts.meetUrl}" style="display:inline-block;padding:12px 24px;background:#071A35;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Join Google Meet</a>
-      <p style="margin:12px 0 0;font-size:13px;color:#666;word-break:break-all;">Direct Link: <a href="${opts.meetUrl}" style="color:#B77A22;">${opts.meetUrl}</a></p>
-    </div>`
-
-  const table = (rows: [string, string][]) => `
-    <table style="width:100%;border-collapse:collapse;font-size:14px;">
-      ${rows.map(([l, v]) => `<tr>
-        <td style="padding:6px 0;color:#666;width:130px;">${l}</td>
-        <td style="padding:6px 0;font-weight:600;color:#071A35;">${escapeText(v)}</td>
-      </tr>`).join('')}
-    </table>`
-
-  function wrap(title: string, greeting: string, body: string) {
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-    <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;color:#071A35;background:#FDFBF7;padding:24px;">
-    <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;padding:32px;border:1px solid #e8e3d9;">
-      <div style="border-bottom:2px solid #B77A22;padding-bottom:14px;margin-bottom:22px;">
-        <h2 style="margin:0;color:#071A35;font-size:22px;">HELPAMART</h2>
-        <p style="margin:3px 0 0;color:#B77A22;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;">${title}</p>
-      </div>
-      <p style="font-size:15px;margin-bottom:16px;">${greeting}</p>
-      ${body}
-      <p style="font-size:13px;color:#888;margin-top:28px;border-top:1px solid #e8e3d9;padding-top:14px;">
-        HELPAMART — I am here for you · <a href="https://helpamart.com" style="color:#B77A22;text-decoration:none;">helpamart.com</a>
-      </p>
-    </div></body></html>`
-  }
-
-  const detailRows: [string, string][] = [
-    ['Session', opts.serviceTitle],
-    ['Date', dateStr],
-    ['Time', `${startTime} (${opts.timezone})`],
-    ['Amount', priceDisplay],
-    ['Booking ID', opts.bookingId],
-  ]
-
-  const html = wrap(
-    'New Session Booked',
-    `Hello <strong>${escapeText(opts.mentorName)}</strong>, a new mentoring session has been booked with you.`,
-    `<div style="background:#FDFBF7;border:1px solid #e8e3d9;border-radius:10px;padding:18px;margin:16px 0;">
-      ${table([...detailRows, ['Student', `${opts.menteeName} (${opts.menteeEmail || 'N/A'})`]])}
-     </div>
-     ${meetBlock}
-     <p style="font-size:14px;">View your sessions in your <a href="https://helpamart.com/mentor-dashboard/bookings" style="color:#B77A22;font-weight:600;">Mentor Dashboard →</a></p>`,
-  )
+  const html = renderBookingEmailShell({
+    eyebrow: 'New Mentorship Session',
+    heading: 'You have a new mentorship session',
+    greeting: `Hello <strong>${escapeText(opts.mentorName)}</strong>, <strong>${escapeText(opts.menteeName)}</strong> has confirmed a paid session with you.`,
+    mentorName: opts.mentorName,
+    mentorPhoto: opts.mentorPhoto,
+    shortRef,
+    rows: [
+      ['Session', opts.serviceTitle],
+      ['Learner', opts.menteeName],
+      ['Date', dateStr],
+      ['Time', `${startTime} – ${endTime} (${tzLabel})`],
+      ['Gross Fee', priceDisplay],
+      ...(split ? [['Your 70% Share', `${formatInr(split.mentorShareCents)} (pending payout)`] as [string, string]] : []),
+    ],
+    meetUrl: opts.meetUrl,
+    calendarUrl,
+    agendaNotes: opts.notes,
+    ctaLabel: 'Open Mentor Dashboard →',
+    ctaUrl: 'https://helpamart.com/mentor-dashboard/bookings',
+  })
 
   const ownerEmail =
     process.env.CONTACT_NOTIFICATION_EMAIL ||
     process.env.ADMIN_NOTIFICATION_EMAIL ||
     'ourhelpatrust10@gmail.com'
-  const shortRef = `HM-${opts.bookingId.slice(0, 8).toUpperCase()}`
-  const split = opts.priceCents > 0 ? calculateRevenueSplit(opts.priceCents) : null
   const text = [
     `Hello ${opts.mentorName},`,
     '',
-    `New mentorship booking confirmed: ${opts.serviceTitle}`,
-    `Student: ${opts.menteeName}`,
+    `You have a new mentorship session confirmed on Helpamart: ${opts.serviceTitle}`,
+    `Learner: ${opts.menteeName}`,
     `Date: ${dateStr}`,
-    `Time: ${startTime} (${opts.timezone})`,
+    `Time: ${startTime} – ${endTime} (${tzLabel})`,
     `Gross Amount: ${priceDisplay}`,
     ...(split ? [`Your 70% share (pending): ${formatInr(split.mentorShareCents)}`] : []),
+    ...(opts.notes?.trim() ? [`Learner agenda: ${opts.notes.trim()}`] : []),
     `Booking Reference: ${shortRef}`,
     `Google Meet: ${opts.meetUrl}`,
+    `Add to Calendar: ${calendarUrl}`,
     'Dashboard: https://helpamart.com/mentor-dashboard/bookings',
+    'Support: hello@helpamart.com',
   ].join('\n')
 
   const result = await sendEmailSafe({
@@ -130,7 +218,7 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.mentorEmail,
-    subject: `New mentorship booking | ${opts.menteeName}`,
+    subject: 'You have a new mentorship session — Helpamart',
     html,
     text,
     maxRetries: 1,
@@ -141,6 +229,10 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     const ownerText = [
       `Booking Reference: ${shortRef}`,
       `Internal ID: ${opts.bookingId}`,
+      `Mentor: ${opts.mentorName}`,
+      `Learner: ${opts.menteeName}`,
+      `Session: ${opts.serviceTitle}`,
+      `Date: ${dateStr} · ${startTime} – ${endTime} (${tzLabel})`,
       `Verified Payment: ${priceDisplay}`,
       ...(split
         ? [
@@ -148,7 +240,9 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
             `Helpamart Gross Share (30%): ${formatInr(split.platformShareCents)}`,
           ]
         : []),
-      `Status: Confirmed (Meet ready)`,
+      `Meeting Status: Ready (${opts.meetUrl})`,
+      `Calendar Status: ${opts.calendarStatus || 'unknown'}`,
+      `Mentor Email Status: ${result.sent ? 'sent' : (result.errorClass || 'queued_or_failed')}`,
       `Owner Inbox: ${ownerEmail}`,
     ].join('\n')
     await sendEmailSafe({
@@ -176,6 +270,7 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
 async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
   bookingId: string
   mentorName: string
+  mentorPhoto?: string | null
   menteeName: string
   menteeEmail: string | null
   serviceTitle: string
@@ -196,72 +291,53 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
     return { success: false, error: 'invalid_meet_url' }
   }
 
-  const dateStr = fmt(opts.startAt, opts.timezone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-  const startTime = fmt(opts.startAt, opts.timezone, { hour: '2-digit', minute: '2-digit', hour12: true })
-  const priceDisplay = `₹${Math.round(opts.priceCents / 100)}`
-
-  const meetBlock = `
-    <div style="margin:24px 0;padding:20px;background:#f4efe6;border-radius:12px;border-left:4px solid #B77A22;">
-      <p style="margin:0 0 8px;font-weight:700;color:#071A35;font-size:16px;">Google Meet Video Call</p>
-      <p style="margin:0 0 14px;color:#555;font-size:14px;">Your session will take place via Google Meet. Click below to join at your scheduled time:</p>
-      <a href="${opts.meetUrl}" style="display:inline-block;padding:12px 24px;background:#071A35;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Join Google Meet</a>
-      <p style="margin:12px 0 0;font-size:13px;color:#666;word-break:break-all;">Direct Link: <a href="${opts.meetUrl}" style="color:#B77A22;">${opts.meetUrl}</a></p>
-    </div>`
-
-  const table = (rows: [string, string][]) => `
-    <table style="width:100%;border-collapse:collapse;font-size:14px;">
-      ${rows.map(([l, v]) => `<tr>
-        <td style="padding:6px 0;color:#666;width:130px;">${l}</td>
-        <td style="padding:6px 0;font-weight:600;color:#071A35;">${escapeText(v)}</td>
-      </tr>`).join('')}
-    </table>`
-
-  function wrap(title: string, greeting: string, body: string) {
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-    <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;color:#071A35;background:#FDFBF7;padding:24px;">
-    <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;padding:32px;border:1px solid #e8e3d9;">
-      <div style="border-bottom:2px solid #B77A22;padding-bottom:14px;margin-bottom:22px;">
-        <h2 style="margin:0;color:#071A35;font-size:22px;">HELPAMART</h2>
-        <p style="margin:3px 0 0;color:#B77A22;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;">${title}</p>
-      </div>
-      <p style="font-size:15px;margin-bottom:16px;">${greeting}</p>
-      ${body}
-      <p style="font-size:13px;color:#888;margin-top:28px;border-top:1px solid #e8e3d9;padding-top:14px;">
-        HELPAMART — I am here for you · <a href="https://helpamart.com" style="color:#B77A22;text-decoration:none;">helpamart.com</a>
-      </p>
-    </div></body></html>`
-  }
-
-  const detailRows: [string, string][] = [
-    ['Session', opts.serviceTitle],
-    ['Date', dateStr],
-    ['Time', `${startTime} (${opts.timezone})`],
-    ['Amount', priceDisplay],
-    ['Booking ID', opts.bookingId],
-  ]
-
-  const html = wrap(
-    'Session Confirmed',
-    `Hello <strong>${escapeText(opts.menteeName)}</strong>, your mentoring session with <strong>${escapeText(opts.mentorName)}</strong> is confirmed.`,
-    `<div style="background:#FDFBF7;border:1px solid #e8e3d9;border-radius:10px;padding:18px;margin:16px 0;">
-      ${table([...detailRows, ['Mentor', opts.mentorName]])}
-     </div>
-     ${meetBlock}
-     <p style="font-size:14px;">View your sessions in <a href="https://helpamart.com/dashboard/bookings" style="color:#B77A22;font-weight:600;">My Bookings →</a></p>`,
-  )
-
+  const displayTz = opts.timezone === 'UTC' ? 'Asia/Kolkata' : (opts.timezone || 'Asia/Kolkata')
+  const tzLabel = displayTzLabel(displayTz)
+  const dateStr = fmt(opts.startAt, displayTz, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  const startTime = fmt(opts.startAt, displayTz, { hour: '2-digit', minute: '2-digit', hour12: true })
+  const endTime = fmt(opts.endAt, displayTz, { hour: '2-digit', minute: '2-digit', hour12: true })
+  const priceDisplay = formatInr(opts.priceCents)
   const shortRef = `HM-${opts.bookingId.slice(0, 8).toUpperCase()}`
   const firstName = opts.menteeName.trim().split(/\s+/)[0] || opts.menteeName
+  const calendarUrl = toGoogleCalendarLink({
+    title: `Helpamart | 1:1 Mentorship with ${opts.mentorName}`,
+    startAt: opts.startAt,
+    endAt: opts.endAt,
+    timezone: displayTz,
+    meetUrl: opts.meetUrl,
+  })
+
+  const html = renderBookingEmailShell({
+    eyebrow: 'Session Confirmed',
+    heading: `You're booked, ${firstName}`,
+    greeting: `Your 1:1 mentorship conversation with <strong>${escapeText(opts.mentorName)}</strong> is confirmed and ready.`,
+    mentorName: opts.mentorName,
+    mentorPhoto: opts.mentorPhoto,
+    shortRef,
+    rows: [
+      ['Session', opts.serviceTitle],
+      ['Mentor', opts.mentorName],
+      ['Date', dateStr],
+      ['Time', `${startTime} – ${endTime} (${tzLabel})`],
+      ['Amount Paid', priceDisplay],
+    ],
+    meetUrl: opts.meetUrl,
+    calendarUrl,
+    ctaLabel: 'View My Bookings →',
+    ctaUrl: 'https://helpamart.com/dashboard/bookings',
+  })
+
   const text = [
     `Hi ${firstName},`,
     '',
-    `Your session with ${opts.mentorName} is confirmed.`,
+    `Your mentorship session with ${opts.mentorName} is confirmed.`,
     `Session: ${opts.serviceTitle}`,
     `Date: ${dateStr}`,
-    `Time: ${startTime} (${opts.timezone})`,
+    `Time: ${startTime} – ${endTime} (${tzLabel})`,
     `Amount Paid: ${priceDisplay}`,
     `Booking Reference: ${shortRef}`,
     `Google Meet: ${opts.meetUrl}`,
+    `Add to Calendar: ${calendarUrl}`,
     'Manage booking: https://helpamart.com/dashboard/bookings',
     'Support: hello@helpamart.com',
   ].join('\n')
@@ -273,7 +349,7 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.menteeEmail,
-    subject: `Your Helpamart session is confirmed | ${shortRef}`,
+    subject: 'Your mentorship session is confirmed — Helpamart',
     html,
     text,
     maxRetries: 1,
@@ -308,9 +384,10 @@ export async function finalize(
   const ownerId = booking.mentee_id
   // Every booking must be paid — no free sessions
   if (booking.payment_status !== 'completed') throw Error('Unverified')
-  const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id').eq('id', booking.mentor_id).maybeSingle()
+  const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id,photo_url').eq('id', booking.mentor_id).maybeSingle()
   if (mentorError || !mentor) throw Error('Mentor lookup failed')
   const mentorName = mentor?.name || 'Mentor'
+  const mentorPhoto = mentor?.photo_url || null
   const result = (meetUrl: string, calendarStatus: string | null = booking.calendar_status ?? null) => ({ booking: {
     id: bookingId, mentorName, startAt: booking.start_at, endAt: booking.end_at,
     meetUrl, meetLink: meetUrl, priceCents: booking.price_cents, currency: 'INR',
@@ -418,6 +495,7 @@ export async function finalize(
       sendMentorBookingEmail(db, {
         bookingId,
         mentorName,
+        mentorPhoto,
         mentorEmail: mentorEmail || booking.mentor_email,
         menteeName,
         menteeEmail,
@@ -427,10 +505,13 @@ export async function finalize(
         timezone: booking.timezone,
         priceCents,
         meetUrl,
+        notes: booking.notes || null,
+        calendarStatus,
       }),
       sendMenteeBookingEmail(db, {
         bookingId,
         mentorName,
+        mentorPhoto,
         menteeName,
         menteeEmail,
         serviceTitle: booking.service_title || 'Mentorship Session',

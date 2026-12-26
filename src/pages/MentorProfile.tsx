@@ -21,7 +21,7 @@ import { useAuth } from '@/context/AuthContext'
 import { recordProfileView } from '@/lib/mentor'
 import { DEMO_MENTORS } from '@/data/demoMentors'
 import { CalendarSkeleton, ProfileSkeleton } from '@/components/ui/LoadingSkeleton'
-import { formatTimezoneLabel } from '@/lib/calendar'
+import { formatTimezoneLabel, preferredDisplayTimezone } from '@/lib/calendar'
 import type { Mentor, MentorService } from '@/types'
 
 type SlotData = {
@@ -262,8 +262,15 @@ export default function MentorProfile() {
     ? slotData?.slots.filter(s => s.day === selectedDate) ?? []
     : []
 
+  const displayTimezone = preferredDisplayTimezone(slotData?.timezone)
+
   function formatTime(iso: string) {
-    return new Date(iso).toLocaleTimeString([], { timeZone: slotData?.timezone, hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString('en-IN', {
+      timeZone: displayTimezone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    })
   }
 
   function handleBook() {
@@ -554,7 +561,7 @@ export default function MentorProfile() {
 
             {slotData?.timezone && (
               <p className="text-xs text-secondary mb-6 flex items-center gap-1.5">
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" /> {formatTimezoneLabel(slotData.timezone)}
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" /> {formatTimezoneLabel(displayTimezone)}
               </p>
             )}
 

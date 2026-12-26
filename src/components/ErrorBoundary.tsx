@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { isChunkLoadError } from '@/lib/chunkRecovery'
 
 interface State {
   error: Error | null
@@ -21,6 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
   render() {
     if (this.state.error) {
+      const staleBundle = isChunkLoadError(this.state.error)
       return (
         <div
           style={{
@@ -50,26 +52,45 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
                 lineHeight: 1.3,
               }}
             >
-              Something went wrong.
+              {staleBundle ? 'A fresh update is ready.' : 'Something went wrong.'}
             </h1>
             <p style={{ color: '#6b7280', fontSize: '0.9rem', marginBottom: '2rem' }}>
-              We're sorry — something unexpected happened. Please try refreshing the page.
+              {staleBundle
+                ? 'Helpamart was just updated. Refresh to load the latest version — your current link is preserved.'
+                : "We're sorry — something unexpected happened. Please try refreshing the page."}
             </p>
-            <button
-              onClick={() => window.location.reload()}
-              style={{
-                background: '#151515',
-                color: 'white',
-                border: 'none',
-                borderRadius: '0.75rem',
-                padding: '0.75rem 1.5rem',
-                fontSize: '0.875rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Refresh page
-            </button>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => window.location.reload()}
+                style={{
+                  background: '#151515',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '0.75rem',
+                  padding: '0.75rem 1.5rem',
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {staleBundle ? 'Refresh to update' : 'Refresh page'}
+              </button>
+              <a
+                href="/"
+                style={{
+                  background: 'white',
+                  color: '#151515',
+                  border: '1px solid #d6d3cb',
+                  borderRadius: '0.75rem',
+                  padding: '0.75rem 1.5rem',
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                }}
+              >
+                Go home
+              </a>
+            </div>
           </div>
         </div>
       )

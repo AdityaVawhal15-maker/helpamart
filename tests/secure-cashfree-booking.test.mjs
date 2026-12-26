@@ -141,13 +141,16 @@ test('6. Booking checkout, success pass, Calendar privacy, and Resend booking no
 
   const success = readFileSync('src/components/BookingSuccessDisplay.tsx', 'utf8')
   assert.match(success, /You're booked,/)
-  assert.match(success, /We&apos;re preparing your Google Meet link/)
+  assert.match(success, /We&apos;re preparing your meeting link\. Your booking is saved\. You won&apos;t need to pay again\./)
+  assert.match(success, /calendarStatus === 'created'\s*\?\s*'Your next conversation is on the calendar\.'/)
   assert.match(success, /downloadReceipt/)
 
   const finalize = readFileSync('api/_finalize.ts', 'utf8')
   assert.match(finalize, /booking_owner/)
   assert.match(finalize, /calculateRevenueSplit/)
   assert.match(finalize, /sendEmailSafe/)
+  assert.match(finalize, /Your mentorship session is confirmed — Helpamart/)
+  assert.match(finalize, /You have a new mentorship session — Helpamart/)
 
   const checkout = readFileSync('src/components/ui/CashfreeCheckout.tsx', 'utf8')
   assert.match(checkout, /mode: environment === 'production' \? 'production' : 'sandbox'/)

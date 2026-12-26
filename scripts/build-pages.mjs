@@ -1,4 +1,5 @@
 // Page-specific tags in the first HTTP response. No private API credentials or draft catalogue.
+import { execSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { logoUrl, pageMetadata, priority, productionOrigin, publicPages } from '../src/lib/publicPages.ts'
@@ -6,6 +7,13 @@ import { isOpen } from '../src/lib/jobSeo.ts'
 
 const shell = readFileSync('dist/index.html','utf8')
 const preview = process.env.VERCEL_ENV === 'preview'
+const releaseSha = process.env.VERCEL_GIT_COMMIT_SHA?.trim().slice(0, 7) || (() => {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return 'local'
+  }
+})()
 const escape = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const urls = [...publicPages.keys()].map(path => productionOrigin + path)
 const sitemap = readFileSync('dist/sitemap.xml','utf8')
@@ -16,6 +24,7 @@ function render(path, file, dynamic = false) {
   const {title,description,url,jsonLd} = pageMetadata(path)
   const tags = [
     '<title>'+escape(title)+'</title>',
+    '<meta name="hm-release" content="'+escape(releaseSha)+'" />',
     '<meta property="og:image" content="'+logoUrl+'" />',
     '<meta property="og:image:alt" content="Helpamart logo" />',
     '<meta name="twitter:image" content="'+logoUrl+'" />',

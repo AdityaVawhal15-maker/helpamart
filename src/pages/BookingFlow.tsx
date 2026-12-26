@@ -18,7 +18,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/Toast'
 import { useI18n } from '@/i18n'
-import { formatTimezoneLabel } from '@/lib/calendar'
+import { formatTimezoneLabel, preferredDisplayTimezone } from '@/lib/calendar'
 import { dayKey } from '@/lib/slots'
 import { CashfreeCheckout } from '@/components/ui/CashfreeCheckout'
 import BookingSuccessDisplay from '@/components/BookingSuccessDisplay'
@@ -268,6 +268,7 @@ export default function BookingFlow() {
   }
 
   const effectiveTimezone = mentorInfo.timezone || state?.timezone || 'Asia/Kolkata'
+  const displayTimezone = preferredDisplayTimezone(effectiveTimezone)
   const start = new Date(selectedStartAt)
   const end = new Date(start.getTime() + selectedService.durationMinutes * 60 * 1000)
 
@@ -288,7 +289,7 @@ export default function BookingFlow() {
       month: 'long',
       day: 'numeric',
       year: 'numeric',
-      timeZone: effectiveTimezone,
+      timeZone: displayTimezone,
     })
   }
   function formatShortDay(dayStr: string) {
@@ -296,14 +297,14 @@ export default function BookingFlow() {
       weekday: 'short',
       day: 'numeric',
       month: 'short',
-      timeZone: effectiveTimezone,
+      timeZone: displayTimezone,
     })
   }
   function formatTime(d: Date) {
     return d.toLocaleTimeString(language + '-IN', {
       hour: '2-digit',
       minute: '2-digit',
-      timeZone: effectiveTimezone,
+      timeZone: displayTimezone,
     })
   }
 
@@ -412,7 +413,7 @@ export default function BookingFlow() {
             studentName={user?.name}
             startAt={booking.startAt}
             endAt={booking.endAt}
-            timezone={effectiveTimezone}
+            timezone={displayTimezone}
             meetUrl={meetUrl}
             priceCents={booking.priceCents}
             currency={booking.currency}
@@ -709,7 +710,7 @@ export default function BookingFlow() {
                     </span>
                     <span className="text-xs text-secondary flex items-center gap-1">
                       <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                      {formatTimezoneLabel(effectiveTimezone)}
+                      {formatTimezoneLabel(displayTimezone)}
                     </span>
                   </div>
 
@@ -892,7 +893,7 @@ export default function BookingFlow() {
                       <p className="text-sm font-semibold text-ink">{formatDate(start)}</p>
                       <p className="text-xs text-secondary flex items-center gap-1.5 mt-0.5">
                         <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        {formatTime(start)} – {formatTime(end)} · {formatTimezoneLabel(effectiveTimezone)}
+                        {formatTime(start)} – {formatTime(end)} · {formatTimezoneLabel(displayTimezone)}
                       </p>
                     </div>
                     <button

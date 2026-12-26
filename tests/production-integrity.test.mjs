@@ -87,3 +87,42 @@ test('4. AGENTS.md exists with production branch safety rules', () => {
   assert.match(agents, /never force-push/i)
   assert.match(agents, /Resend/i)
 })
+
+test('5. Unified release safeguards: chunk recovery, release identity, cache headers, Udaan mode, and admin readiness', () => {
+  const app = readFileSync('src/App.tsx', 'utf8')
+  const main = readFileSync('src/main.tsx', 'utf8')
+  const boundary = readFileSync('src/components/ErrorBoundary.tsx', 'utf8')
+  const viteCfg = readFileSync('vite.config.ts', 'utf8')
+  const buildPages = readFileSync('scripts/build-pages.mjs', 'utf8')
+  const health = readFileSync('api/health.ts', 'utf8')
+  const vercel = JSON.parse(readFileSync('vercel.json', 'utf8'))
+  const udaanApi = readFileSync('api/udaan.ts', 'utf8')
+  const udaanPage = readFileSync('src/pages/Udaan30.tsx', 'utf8')
+  const dashboardApi = readFileSync('api/_dashboard.ts', 'utf8')
+
+  assert.match(app, /lazyWithRetry/)
+  assert.doesNotMatch(app, /\blazy\(\(\) => import/)
+  assert.match(main, /vite:preloadError/)
+  assert.match(boundary, /isChunkLoadError/)
+  assert.match(viteCfg, /HELPAMART_RELEASE_SHA/)
+  assert.match(buildPages, /name="hm-release"/)
+  assert.match(health, /releaseSha/)
+
+  const assetHeader = vercel.headers.find(h => h.source === '/assets/(.*)')
+  assert.ok(assetHeader, 'Missing immutable /assets/ cache header rule')
+  assert.ok(
+    assetHeader.headers.some(h => h.key === 'Cache-Control' && h.value === 'public, max-age=31536000, immutable'),
+  )
+  const htmlHeader = vercel.headers.find(h => h.source === '/:path(.*\\.html)')
+  assert.ok(htmlHeader, 'Missing HTML must-revalidate cache header rule')
+  assert.ok(
+    htmlHeader.headers.some(h => h.key === 'Cache-Control' && h.value === 'public, max-age=0, must-revalidate'),
+  )
+
+  assert.match(udaanApi, /paymentsEnabled\(\)/)
+  assert.doesNotMatch(udaanApi, /sandboxPaymentsAllowed/)
+  assert.match(udaanApi, /order_expiry_time/)
+  assert.match(udaanPage, /HELPAMART_PAYMENTS_MODE/)
+  assert.match(dashboardApi, /webhookSecretSet/)
+  assert.match(dashboardApi, /googleMeetScopeHint/)
+})

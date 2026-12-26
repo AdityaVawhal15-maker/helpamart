@@ -23,7 +23,7 @@ import {createHmac} from 'node:crypto'
 
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { serverDb as adminSupabase } from './_auth.js'
-import { sandboxPaymentsAllowed, cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
+import { paymentsEnabled, RESERVATION_WINDOW_MS, cashfree, validOrderId, paymentConfiguration } from './_cashfree.js'
 import { settleUdaan } from './_settle.js'
 
 // ─── Fixed Constants ──────────────────────────────────────────────────────────
@@ -52,7 +52,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
-  if (!sandboxPaymentsAllowed()) {
+  if (!paymentsEnabled()) {
     res.setHeader('Cache-Control', 'no-store')
     return res.status(503).json({ error: 'Payments are unavailable. If you already paid, contact support before retrying.' })
   }
@@ -90,7 +90,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if(typeof phone!=='string' || !/^(?:91)?[0-9]{10}$/.test(phone.replace(/\D/g,'')))
         return res.status(400).json({error:'A valid phone number is required for payment.'})
-      paymentConfiguration()
+      const { env: cashfreeEnvironment } = paymentConfiguration()
       if(process.env.HELPAMART_OPERATIONS==='enabled') {
         const secret=process.env.ADMIN_SECRET
         if(!secret) throw Error()
@@ -164,6 +164,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         order_id: orderId,
         order_amount: UDAAN_PRICE_RUPEES,
         order_currency: UDAAN_CURRENCY,
+        order_expiry_time: new Date(Date.now() + RESERVATION_WINDOW_MS).toISOString(),
         customer_details: {
           customer_id: userId || `udaan_${enrollment.id.slice(0, 12)}`,
           customer_email: trimmedEmail,
@@ -186,8 +187,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (orderResponse.order_id !== orderId || !orderResponse.payment_session_id) {
           return res.status(500).json({ error: 'Payment gateway did not provide a payment session.' })
       }
-
-      const cashfreeEnvironment = process.env.CASHFREE_ENVIRONMENT || 'sandbox'
 
       return res.status(200).json({
         enrollment_id: enrollment.id,

@@ -4,8 +4,17 @@ import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from '@/context/AuthContext'
 import { I18nProvider } from '@/i18n'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { attemptChunkReload } from '@/lib/chunkRecovery'
 import App from './App'
 import './index.css'
+
+// Single guarded reload when a stale tab hits a hashed chunk from a superseded deploy
+window.addEventListener('vite:preloadError', (event) => {
+  const custom = event as Event & { payload?: unknown }
+  if (attemptChunkReload(custom.payload)) {
+    event.preventDefault()
+  }
+})
 
 // Capture any uncaught JS errors (e.g. chunk load failures)
 window.addEventListener('error', (e) => {

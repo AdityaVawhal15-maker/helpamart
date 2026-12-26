@@ -127,6 +127,34 @@ export function formatTimezoneLabel(tz?: string | null): string {
   return zone
 }
 
+/**
+ * Picks a friendly display timezone without altering the mentor's canonical
+ * timezone submitted to `reserve_helpamart_session`. When a mentor profile
+ * still carries UTC/empty and the learner is in IST, display times in IST.
+ */
+export function preferredDisplayTimezone(
+  mentorTz?: string | null,
+  browserTz?: string | null,
+): string {
+  const normalized = (mentorTz || '').trim()
+  if (normalized && !['UTC', 'Etc/UTC', 'GMT'].includes(normalized)) {
+    return normalized
+  }
+  const detected =
+    browserTz ??
+    (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone
+      } catch {
+        return undefined
+      }
+    })()
+  if (!normalized || detected === 'Asia/Kolkata' || detected === 'Asia/Calcutta') {
+    return 'Asia/Kolkata'
+  }
+  return normalized
+}
+
 export function formatMentorStartingPrice(
   startingPriceCents: number | null | undefined,
   serviceCount: number,

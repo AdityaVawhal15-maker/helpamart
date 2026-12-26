@@ -218,7 +218,10 @@ export default function Udaan30() {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const paymentsUnavailable = !import.meta.env.HELPAMART_SANDBOX
+  const paymentsMode =
+    import.meta.env.HELPAMART_PAYMENTS_MODE ||
+    (import.meta.env.HELPAMART_SANDBOX ? 'sandbox' : 'disabled')
+  const paymentsUnavailable = paymentsMode !== 'sandbox' && paymentsMode !== 'live'
   async function handleJourneySubmit(payload: {
     journey: JourneyType
     customGoal: string
@@ -251,13 +254,14 @@ export default function Udaan30() {
       if (!res.ok) {
         throw new Error(data.error || 'Enrollment payment endpoint is unavailable.')
       }
-      if (data.cashfree_environment !== 'sandbox') throw Error('Payments are unavailable.')
+      const expectedEnv: 'sandbox' | 'production' = paymentsMode === 'live' ? 'production' : 'sandbox'
+      if (data.cashfree_environment !== expectedEnv) throw Error('Payments are unavailable.')
       const sdkLoaded = await loadCashfreeSdk()
       if (!sdkLoaded || !data.payment_session_id || !window.Cashfree) {
         throw new Error('Could not initialize Cashfree checkout session.')
       }
       setSubmittedRef(data.order_id || null)
-      const cashfree = window.Cashfree({ mode: 'sandbox' })
+      const cashfree = window.Cashfree({ mode: expectedEnv })
       await cashfree.checkout({
         paymentSessionId: data.payment_session_id,
         redirectTarget: '_self',

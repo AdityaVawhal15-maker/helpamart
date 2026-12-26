@@ -21,7 +21,9 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
   const operations=process.env.HELPAMART_OPERATIONS==='enabled'
   const emailProvider=resolveEmailProvider(process.env)
   const paymentsMode=resolvePaymentsMode(process.env)
-  const summary={requestId,project:matched?'evprwbxuwrmevnutrfpj':null,matched,operations,emailProvider,paymentsMode,paymentsAvailable:paymentsMode!=='disabled',publicSchema:false,serverSchema:false}
+  const releaseSha=process.env.VERCEL_GIT_COMMIT_SHA?.trim().slice(0,7)||null
+  const releaseEnv=process.env.VERCEL_ENV||null
+  const summary={requestId,project:matched?'evprwbxuwrmevnutrfpj':null,matched,operations,emailProvider,paymentsMode,paymentsAvailable:paymentsMode!=='disabled',releaseSha,releaseEnv,publicSchema:false,serverSchema:false}
   if(req.method!=='GET') return res.status(405).end()
   try{
     if(!matched || !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_')) throw Error()

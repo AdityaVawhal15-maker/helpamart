@@ -58,8 +58,13 @@ const fakeUser = {
   user_metadata: { full_name: 'Aarav Mehta', name: 'Aarav Mehta' },
   app_metadata: { provider: 'email', providers: ['email'] },
 }
+const fakeJwt = [
+  Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'),
+  Buffer.from(JSON.stringify({ sub: fakeUser.id, exp: 4999999999 })).toString('base64url'),
+  'fixture',
+].join('.')
 const fakeSession = {
-  access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5OTk5OTk5OS05OTk5LTQ5OTktODk5OS05OTk5OTk5OTk5OTkiLCJleHAiOjQ5OTk5OTk5OTl9.sig',
+  access_token: fakeJwt,
   refresh_token: 'fixture-refresh',
   token_type: 'bearer',
   expires_in: 360000,
@@ -429,8 +434,8 @@ try {
   const pmPage = await pendingMeetCtx.newPage()
   await pmPage.goto(`${baseUrl}/booking-payment-result?order_id=BOOK-22222222-2222-4222-8222-222222222222`, { waitUntil: 'domcontentloaded' })
   await waitPaint(pmPage, 900)
-  assert.match(await pmPage.locator('body').innerText(), /Payment received successfully/i)
-  assert.match(await pmPage.locator('body').innerText(), /You don't need to pay again/i)
+  assert.match(await pmPage.locator('body').innerText(), /Payment received\./i)
+  assert.match(await pmPage.locator('body').innerText(), /We're preparing your meeting link\. Your booking is saved\. You won't need to pay again\./i)
   await pmPage.screenshot({ path: join(outDir, 'booking-result-pending-meet-1440.png'), fullPage: false })
   results.assertions.push('Paid-but-Meet-pending recovery screen reassuring without re-charge')
   await pendingMeetCtx.close()

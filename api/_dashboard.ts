@@ -7,6 +7,7 @@ import {
   resetResendCircuitBreaker,
   resolveEmailProvider,
 } from './_emailService.js'
+import { resolvePaymentsMode } from './_cashfree.js'
 import { finalize } from './_finalize.js'
 
 const views: Record<string, [string, string, string, boolean?]> = {
@@ -209,6 +210,30 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
       // Optional table
     }
     const resendCircuit = await isCircuitOpen(db, 'resend')
+    const paymentsMode = resolvePaymentsMode(process.env)
+    let googleMeet: { connected: boolean; status: string; updatedAt: string | null; accountEmail: string | null } = {
+      connected: false,
+      status: 'unknown',
+      updatedAt: null,
+      accountEmail: null,
+    }
+    try {
+      const { data: gRow, error: gErr } = await db
+        .from('hm_google_service_connections')
+        .select('key,status,account_email,updated_at')
+        .eq('key', 'helpamart_meet')
+        .maybeSingle()
+      if (!gErr && gRow) {
+        googleMeet = {
+          connected: gRow.status === 'connected',
+          status: String(gRow.status || 'unknown'),
+          updatedAt: gRow.updated_at ? String(gRow.updated_at) : null,
+          accountEmail: gRow.account_email ? String(gRow.account_email) : null,
+        }
+      }
+    } catch {
+      // Optional diagnostic query
+    }
     return res.json({
       enabled,
       rows: [],
@@ -224,6 +249,17 @@ export async function dashboard(db: SupabaseClient, userId: string, req: VercelR
         smtpSender: 'Helpamart <hello@helpamart.com>',
         circuit,
         resendCircuit,
+        payments: {
+          mode: paymentsMode,
+          cashfreeEnvironment: process.env.CASHFREE_ENVIRONMENT || 'unset',
+          liveEnabledFlag: process.env.CASHFREE_LIVE_ENABLED === 'true',
+          credentialsPresent: Boolean(process.env.CASHFREE_APP_ID?.trim() && process.env.CASHFREE_SECRET_KEY?.trim()),
+          webhookSecretSet: Boolean(process.env.CASHFREE_WEBHOOK_SECRET?.trim()),
+          webhookUrl: 'https://helpamart.com/api/cashfree-webhook',
+          webhookVersion: '2025-01-01',
+          googleMeet,
+          googleMeetScopeHint: 'Verify calendar.events scope at /admin/meet before activating live paid bookings.',
+        },
       },
     })
   }

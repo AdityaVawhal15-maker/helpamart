@@ -206,7 +206,9 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
           </h1>
           <p className="mt-1 text-sm text-[#60665F] leading-relaxed">
             {hasRealMeet
-              ? `Your conversation with ${mentorName} is confirmed.`
+              ? calendarStatus === 'created'
+                ? 'Your next conversation is on the calendar.'
+                : `Your conversation with ${mentorName} is confirmed.`
               : `Your payment is secured with ${mentorName}.`}
           </p>
         </div>
@@ -292,9 +294,9 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         </div>
       ) : (
         <div className="rounded-2xl border border-[#263D31]/16 bg-[#EAE7F8]/55 px-4 py-3.5 text-xs text-[#191B18] mb-4 leading-relaxed">
-          <p className="font-semibold text-[#263D31]">Payment received successfully.</p>
+          <p className="font-semibold text-[#263D31]">Payment received.</p>
           <p className="mt-1">
-            We&apos;re preparing your Google Meet link. Your session is secured. You don&apos;t need to pay again. We&apos;ll notify you as soon as your meeting is ready.
+            We&apos;re preparing your meeting link. Your booking is saved. You won&apos;t need to pay again.
           </p>
         </div>
       )}

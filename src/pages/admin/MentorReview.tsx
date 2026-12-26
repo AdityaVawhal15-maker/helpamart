@@ -810,6 +810,51 @@ export default function MentorReview() {
                   </button>
                 )}
               </div>
+
+              <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-3 text-sm md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-ink">Payments &amp; Google Meet Readiness</h2>
+                  <StatusPill value={String((settingsData as any)?.payments?.mode || 'disabled')} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Cashfree Environment</p>
+                    <p className="font-semibold text-ink mt-1 uppercase">{String((settingsData as any)?.payments?.cashfreeEnvironment || 'unset')}</p>
+                  </div>
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Live Gate Flag</p>
+                    <p className="font-semibold text-ink mt-1">{(settingsData as any)?.payments?.liveEnabledFlag ? 'Enabled' : 'Disabled'}</p>
+                  </div>
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Server Credentials / Webhook</p>
+                    <p className="font-semibold text-ink mt-1">
+                      {(settingsData as any)?.payments?.credentialsPresent ? 'Keys present' : 'Keys missing'} · {(settingsData as any)?.payments?.webhookSecretSet ? 'Webhook secret set' : 'Using API secret'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Webhook Endpoint</p>
+                    <p className="font-mono text-[11px] font-semibold text-ink mt-1 break-all">
+                      {String((settingsData as any)?.payments?.webhookUrl || 'https://helpamart.com/api/cashfree-webhook')}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Google Meet Connection</p>
+                    <p className="font-semibold text-ink mt-1 capitalize">
+                      {String((settingsData as any)?.payments?.googleMeet?.status || 'unknown')}
+                      {(settingsData as any)?.payments?.googleMeet?.accountEmail ? ` (${String((settingsData as any).payments.googleMeet.accountEmail)})` : ''}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-ivory border border-warm-grey p-3">
+                    <p className="text-secondary">Calendar Scope Check</p>
+                    <p className="font-semibold text-ink mt-1">
+                      <Link to="/admin/meet" className="underline">Verify at /admin/meet →</Link>
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs text-secondary">
+                  {(settingsData as any)?.payments?.googleMeetScopeHint || 'No credentials are exposed in this view.'}
+                </p>
+              </div>
             </div>
           )}
 
