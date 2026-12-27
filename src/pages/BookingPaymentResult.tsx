@@ -312,7 +312,7 @@ export default function BookingPaymentResult() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6 }}
-        className="max-w-md w-full"
+        className="max-w-lg w-full"
       >
         {state === 'loading' || state === 'verifying' ? (
           <div className="bg-white border border-warm-grey rounded-3xl p-8 text-center space-y-5">

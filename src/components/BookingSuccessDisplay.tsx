@@ -326,13 +326,13 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         </div>
       )}
 
-      {/* Calendar + Receipt utility grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
+      {/* Calendar + Receipt utility row */}
+      <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
         <a
           href={buildGoogleCalendarUrl(calendarEvent)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors"
+          className="flex-1 min-w-[138px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors"
         >
           <CalendarPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Add to Calendar
@@ -340,7 +340,7 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         <button
           type="button"
           onClick={() => downloadIcsFile(calendarEvent, `helpamart-${shortRef}.ics`)}
-          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
         >
           <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           .ics file
@@ -348,7 +348,7 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         <button
           type="button"
           onClick={downloadReceipt}
-          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
+          className="flex-1 min-w-[138px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
         >
           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Download Receipt
