@@ -36,8 +36,18 @@ async function deliver(db:SupabaseClient) {
   if(!job) return false
   let state='sent', acceptedUnknown=false
   try {
-    const event=await db.from('hm_events').select('kind,subject_id').eq('id',job.event_id).single()
+    const event=await db.from('hm_events').select('kind,subject_id,created_at').eq('id',job.event_id).single()
     if(event.error || !subjects[event.data.kind]) throw Error()
+    // Reconciled reminder engine: booking reminders (24h/1h/10m/after) are sent ONLY through
+    // hm_email_queue via sweepUpcomingBookingReminders(). Skip legacy booking.reminder rows and
+    // stale pre-activation deliveries older than 24h so no duplicate or historical emails fire.
+    const eventAgeMs = Date.now() - Date.parse(event.data.created_at)
+    if (event.data.kind === 'booking.reminder' || (Number.isFinite(eventAgeMs) && eventAgeMs > 24 * 60 * 60_000)) {
+      const skipped = await db.from('hm_deliveries').update({ state: 'dead', updated_at: new Date().toISOString() })
+        .eq('id', job.id).eq('state', 'sending').select('id').single()
+      if (skipped.error) throw skipped.error
+      return true
+    }
     const admin=job.audience==='admin'
     const email=admin ? process.env.ADMIN_NOTIFICATION_EMAIL :
       (await db.from('hm_profiles').select('email').eq('id',job.recipient!).single()).data?.email
@@ -96,10 +106,10 @@ export async function processJobs(db:SupabaseClient) {
       .eq('id',row.id).eq('payment_status',row.payment_status).in('status', ['reserved','payment_pending']).is('meet_claim',null).lt('expires_at',now)
     if(result.error) throw result.error
   }
-  const reminder=await db.rpc('hm_reminders')
-  if(reminder.error) throw reminder.error
+  // Legacy hm_reminders() (:60/:30 generic email) is superseded by sweepUpcomingBookingReminders()
+  // (24h, 1h, 10m, post-session branded Resend templates in hm_email_queue with per-window idempotency).
   const scheduledReminders=await sweepUpcomingBookingReminders(db)
   let processed=0
   while(processed<4 && await deliver(db)) processed++
-  return {processed,held,scheduledReminders}
+  return {processed,held,scheduledReminders,reminderEngine:'hm_email_queue_24h_1h_10m_after'}
 }

@@ -28,14 +28,14 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
   try{
     if(!matched || !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_')) throw Error()
     if(req.query.worker==='1'){
-      const secret=process.env.CRON_SECRET
+      const secret=process.env.CRON_SECRET?.trim()
       const expected=Buffer.from('Bearer '+secret)
       const received=Buffer.from(req.headers.authorization || '')
       if(!operations || !secret || secret.length<32 || received.length!==expected.length || !timingSafeEqual(expected,received)) return res.status(403).end()
       const db=serverDb()
       const opsResult=await processJobs(db)
       const emailQueue=await processEmailQueue(db)
-      return res.json({...opsResult,emailQueue})
+      return res.json({ok:true,...opsResult,emailQueue})
     }
     const publicCheck=await fetch(url+'/rest/v1/hm_mentors?select=id,verification_state,language_details&limit=0',{
       headers:{apikey:process.env.VITE_SUPABASE_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(5000)})

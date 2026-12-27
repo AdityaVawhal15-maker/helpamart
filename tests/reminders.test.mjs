@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 
@@ -112,4 +113,16 @@ test('3. enqueueBookingReminders persists idempotent jobs for both participants 
   assert.equal(second.queued, 0)
   assert.equal(second.skipped, 8)
   assert.equal(rows.length, 8)
+})
+
+test('4. Worker reconciles legacy hm_reminders() out of email delivery and guards stale/duplicate rows', () => {
+  const ops = readFileSync('api/_operations.ts', 'utf8')
+  const health = readFileSync('api/health.ts', 'utf8')
+  assert.doesNotMatch(ops, /db\.rpc\('hm_reminders'\)/)
+  assert.match(ops, /sweepUpcomingBookingReminders\(db\)/)
+  assert.match(ops, /event\.data\.kind === 'booking\.reminder'/)
+  assert.match(ops, /24 \* 60 \* 60_000/)
+  assert.match(ops, /hm_email_queue_24h_1h_10m_after/)
+  assert.match(health, /CRON_SECRET\?\.trim\(\)/)
+  assert.match(health, /timingSafeEqual/)
 })
