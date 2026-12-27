@@ -4,7 +4,8 @@ import { motion } from 'framer-motion'
 import { Calendar, Settings, User, Eye, BarChart3, Clock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
-import { getMentorStats, getMentorProfileVisitors, type ProfileVisitor } from '@/lib/mentor'
+import { getMentorBookings, getMentorStats, getMentorProfileVisitors, type ProfileVisitor } from '@/lib/mentor'
+import { calculateRevenueSplit, formatInr } from '@/lib/revenue'
 
 const NAV = [
   { to: '/mentor-dashboard', label: 'Overview', icon: <BarChart3 className="h-4 w-4" />, end: true },
@@ -18,6 +19,7 @@ export default function MentorDashboard() {
   const { user, mentor, loading, refresh } = useAuth()
   const navigate = useNavigate()
   const [stats, setStats] = useState({ upcoming: 0, completed: 0, views: 0 })
+  const [earnings, setEarnings] = useState({ grossCents: 0, pendingMentorCents: 0, todayCount: 0 })
   const [visitors, setVisitors] = useState<ProfileVisitor[]>([])
   const [loadingVisitors, setLoadingVisitors] = useState(false)
 
@@ -69,7 +71,29 @@ export default function MentorDashboard() {
         setStats({ upcoming: 0, completed: 0, views: 0 })
       })
 
-    // Load profile visitors
+    // Load profile visitors + earnings snapshot (70% integer paise, pending payout reconciliation)
+    getMentorBookings(mentor.id)
+      .then(list => {
+        if (!active) return
+        const todayStr = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
+        let grossCents = 0
+        let pendingMentorCents = 0
+        let todayCount = 0
+        for (const b of list) {
+          if (b.paymentStatus === 'completed' && (b.priceCents ?? 0) > 0) {
+            grossCents += b.priceCents!
+            pendingMentorCents += calculateRevenueSplit(b.priceCents!).mentorShareCents
+          }
+          if (
+            b.status === 'confirmed' &&
+            new Date(b.startAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) === todayStr
+          ) {
+            todayCount += 1
+          }
+        }
+        setEarnings({ grossCents, pendingMentorCents, todayCount })
+      })
+      .catch(() => undefined)
     setLoadingVisitors(true)
     getMentorProfileVisitors(mentor.id, 10)
       .then(setVisitors)
@@ -212,14 +236,15 @@ export default function MentorDashboard() {
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
               {[
-                { label: 'Upcoming Sessions', value: stats.upcoming, bg: 'bg-lime/45 border-ink/15 text-ink' },
-                { label: 'Sessions Completed', value: stats.completed, bg: 'bg-lavender/50 border-lavender-deep/20 text-ink' },
-                { label: 'Profile Views', value: stats.views, bg: 'bg-white border-warm-grey text-ink' },
+                { label: "Today's Sessions", value: String(earnings.todayCount), bg: 'bg-lime/45 border-ink/15 text-ink' },
+                { label: 'Upcoming Sessions', value: String(stats.upcoming), bg: 'bg-lavender/50 border-lavender-deep/20 text-ink' },
+                { label: 'Sessions Completed', value: String(stats.completed), bg: 'bg-white border-warm-grey text-ink' },
+                { label: 'Pending Earnings (70%)', value: formatInr(earnings.pendingMentorCents), bg: 'bg-white border-warm-grey text-ink' },
               ].map(stat => (
                 <div key={stat.label} className={`rounded-3xl border p-6 ${stat.bg}`}>
-                  <p className="text-3xl font-display font-bold">{stat.value}</p>
+                  <p className="text-2xl font-display font-bold">{stat.value}</p>
                   <p className="text-xs text-secondary mt-1 font-medium">{stat.label}</p>
                 </div>
               ))}

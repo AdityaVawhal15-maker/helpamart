@@ -141,7 +141,24 @@ export default function MentorBookings() {
     <div className="min-h-screen bg-ivory">
       <div className="max-w-3xl mx-auto px-6 py-10">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-          <h1 className="text-display-md font-display text-navy mb-8">My Sessions</h1>
+          <h1 className="text-display-md font-display text-navy mb-2">My Sessions</h1>
+          {bookings.length > 0 && (() => {
+            const todayStr = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
+            const todaysCount = bookings.filter(b => b.status === 'confirmed' && new Date(b.startAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) === todayStr).length
+            const pendingEarnings = bookings
+              .filter(b => b.paymentStatus === 'completed' && (b.priceCents ?? 0) > 0)
+              .reduce((sum, b) => sum + calculateRevenueSplit(b.priceCents!).mentorShareCents, 0)
+            return (
+              <div className="mb-6 flex flex-wrap items-center gap-3 text-xs">
+                <span className="rounded-full bg-lime/55 border border-ink/15 px-3 py-1 font-semibold text-ink">
+                  Today&apos;s sessions: {todaysCount}
+                </span>
+                <span className="rounded-full bg-lavender/55 border border-ink/10 px-3 py-1 font-semibold text-ink">
+                  Pending 70% earnings: {formatInr(pendingEarnings)}
+                </span>
+              </div>
+            )
+          })()}
 
           {loading ? (
             <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-24 rounded-2xl" />)}</div>

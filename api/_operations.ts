@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cashfree, minorUnits, validOrderId } from './_cashfree.js'
 import { sendEmailSafe } from './_emailService.js'
+import { sweepUpcomingBookingReminders } from './_reminders.js'
 
 const subjects:Record<string,string>={
   'mentor.submitted':'Mentor application submitted',
@@ -97,7 +98,8 @@ export async function processJobs(db:SupabaseClient) {
   }
   const reminder=await db.rpc('hm_reminders')
   if(reminder.error) throw reminder.error
+  const scheduledReminders=await sweepUpcomingBookingReminders(db)
   let processed=0
   while(processed<4 && await deliver(db)) processed++
-  return {processed,held}
+  return {processed,held,scheduledReminders}
 }

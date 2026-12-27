@@ -34,16 +34,32 @@ interface BookingDetails {
   timezone: string
   meetUrl: string
   calendarStatus?: string | null
+  sessionLanguage?: string | null
   amount: number
   currency: string
 }
+
+type StageKey = 'payment' | 'secured' | 'meet' | 'calendar' | 'email'
+const PROGRESS_STAGES: Array<{ key: StageKey; label: string }> = [
+  { key: 'payment', label: 'Payment verified' },
+  { key: 'secured', label: 'Session secured' },
+  { key: 'meet', label: 'Google Meet generated' },
+  { key: 'calendar', label: 'Calendar invitations sent' },
+  { key: 'email', label: 'Confirmation emails processed' },
+]
 
 export default function BookingPaymentResult() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user, loading: authLoading } = useAuth()
   const [state, setState] = useState<PaymentState>('loading')
-  const [processingLabel, setProcessingLabel] = useState('Verifying your payment')
+  const [doneStages, setDoneStages] = useState<Record<StageKey, boolean>>({
+    payment: false,
+    secured: false,
+    meet: false,
+    calendar: false,
+    email: false,
+  })
   const [booking, setBooking] = useState<BookingDetails | null>(null)
   const [resumeId, setResumeId] = useState('')
   const [checkout, setCheckout] = useState<{booking_id:string; amount_cents:number; order_id:string; payment_session_id:string; cashfree_environment:'sandbox' | 'production'} | null>(null)
@@ -77,7 +93,6 @@ export default function BookingPaymentResult() {
     let active = true
     const verifyAndFinalize = async () => {
       setState('verifying')
-      setProcessingLabel('Confirming your payment…')
 
       try {
         // Get fresh session token
@@ -121,9 +136,16 @@ export default function BookingPaymentResult() {
         setResumeId(verifyData.canResume ? verifyData.bookingId : '')
 
         if (verifyData.paymentStatus === 'completed') {
-          setProcessingLabel('Payment received.')
+          setDoneStages(prev => ({ ...prev, payment: true, secured: true }))
           // If booking already has a Meet link (e.g. from prior finalization or recovery), display success immediately
           if (verifyData.meetLink) {
+            setDoneStages({
+              payment: true,
+              secured: true,
+              meet: true,
+              calendar: verifyData.calendarStatus === 'created',
+              email: true,
+            })
             setBooking({
               id: verifyData.bookingId,
               mentorName: verifyData.mentorName,
@@ -134,6 +156,7 @@ export default function BookingPaymentResult() {
               timezone: verifyData.timezone,
               meetUrl: verifyData.meetLink,
               calendarStatus: verifyData.calendarStatus || null,
+              sessionLanguage: verifyData.sessionLanguage || null,
               amount: verifyData.amount,
               currency: verifyData.currency,
             })
@@ -142,7 +165,6 @@ export default function BookingPaymentResult() {
           }
 
           // Step 2: Call book-finalize to complete the flow
-          setProcessingLabel('Preparing your Google Meet…')
           const finalizeRes = await fetch('/api/book-finalize', {
             method: 'POST',
             headers: {
@@ -165,6 +187,7 @@ export default function BookingPaymentResult() {
               timezone: verifyData.timezone,
               meetUrl: '',
               calendarStatus: verifyData.calendarStatus || null,
+              sessionLanguage: verifyData.sessionLanguage || null,
               amount: verifyData.amount,
               currency: verifyData.currency,
             })
@@ -172,9 +195,15 @@ export default function BookingPaymentResult() {
             return
           }
 
-          setProcessingLabel('Your session is confirmed.')
           const finalizeData = await finalizeRes.json()
           if (!active) return
+          setDoneStages({
+            payment: true,
+            secured: true,
+            meet: Boolean(finalizeData.booking.meetUrl),
+            calendar: finalizeData.booking.calendarStatus === 'created',
+            email: true,
+          })
 
           // Display success with booking details
           setBooking({
@@ -187,6 +216,7 @@ export default function BookingPaymentResult() {
             timezone: verifyData.timezone,
             meetUrl: finalizeData.booking.meetUrl,
             calendarStatus: finalizeData.booking.calendarStatus || null,
+            sessionLanguage: finalizeData.booking.sessionLanguage || verifyData.sessionLanguage || null,
             amount: verifyData.amount,
             currency: verifyData.currency,
           })
@@ -212,6 +242,41 @@ export default function BookingPaymentResult() {
     void verifyAndFinalize()
     return () => { active = false }
   }, [orderId, user?.id, authLoading])
+
+  // Auto-poll when payment succeeded but Google Meet link is still being generated
+  useEffect(() => {
+    if (state !== 'success' || !booking || booking.meetUrl || !orderId || !user) return
+    let cancelled = false
+    let polls = 0
+    const timer = window.setInterval(async () => {
+      polls += 1
+      if (cancelled || polls > 12) {
+        window.clearInterval(timer)
+        return
+      }
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token || cancelled) return
+        const res = await fetch('/api/cashfree-verify-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ orderId }),
+        })
+        if (!res.ok) return
+        const data = await res.json()
+        if (!cancelled && data.meetLink) {
+          setBooking(prev => prev ? { ...prev, meetUrl: data.meetLink, calendarStatus: data.calendarStatus || prev.calendarStatus } : prev)
+          window.clearInterval(timer)
+        }
+      } catch {
+        // silent retry
+      }
+    }, 5000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [state, booking?.id, booking?.meetUrl, orderId, user?.id])
 
   async function resume() {
     if (!resumeId) return
@@ -254,19 +319,31 @@ export default function BookingPaymentResult() {
             <div className="w-12 h-12 rounded-full border-3 border-ink border-t-transparent animate-spin mx-auto" />
             <div>
               <h1 className="text-display-md font-display text-ink mb-2">
-                {state === 'loading' ? 'Loading order…' : processingLabel}
+                {state === 'loading' ? 'Loading order…' : 'Finalizing your session…'}
               </h1>
               <p className="text-secondary text-sm">
                 Please keep this window open — you won&apos;t be charged twice.
               </p>
             </div>
-            <ol className="text-left max-w-xs mx-auto space-y-2 text-xs pt-2 border-t border-warm-grey">
-              {['Confirming your payment…', 'Payment received.', 'Preparing your Google Meet…', 'Your session is confirmed.'].map(stage => {
-                const active = processingLabel === stage
+            <ol className="text-left max-w-xs mx-auto space-y-3 text-xs pt-3 border-t border-warm-grey">
+              {PROGRESS_STAGES.map((stage, idx) => {
+                const done = doneStages[stage.key]
+                const active = !done && (idx === 0 || doneStages[PROGRESS_STAGES[idx - 1].key])
                 return (
-                  <li key={stage} className={`flex items-center gap-2 ${active ? 'font-semibold text-ink' : 'text-secondary'}`}>
-                    <span className={`h-2 w-2 rounded-full ${active ? 'bg-lime border border-ink/25' : 'bg-warm-grey'}`} aria-hidden="true" />
-                    <span>{stage}</span>
+                  <li key={stage.key} className={`flex items-center gap-2.5 ${done || active ? 'font-semibold text-ink' : 'text-secondary'}`}>
+                    <span
+                      className={`h-5 w-5 rounded-full flex items-center justify-center text-[10px] shrink-0 border transition-colors ${
+                        done
+                          ? 'bg-[#C8EF83] border-[#263D31]/30 text-[#191B18]'
+                          : active
+                            ? 'bg-[#EAE7F8] border-[#191B18]/25 text-[#191B18] animate-pulse'
+                            : 'bg-[#F8F7F2] border-[#191B18]/10 text-[#60665F]'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {done ? '✓' : idx + 1}
+                    </span>
+                    <span>{stage.label}</span>
                   </li>
                 )
               })}
@@ -285,6 +362,8 @@ export default function BookingPaymentResult() {
               timezone={booking.timezone}
               meetUrl={booking.meetUrl}
               calendarStatus={booking.calendarStatus}
+              sessionLanguage={booking.sessionLanguage}
+              mentorVerified
               priceCents={booking.amount}
               currency={booking.currency}
               isFirstSession={false}

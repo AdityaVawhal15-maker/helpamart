@@ -2,7 +2,7 @@ import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Calendar, CalendarPlus, Clock, Download, MessageSquareHeart, Video, X } from 'lucide-react'
+import { Calendar, CalendarPlus, Check, Clock, Copy, Download, FileText, MessageSquareHeart, Video, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/Toast'
@@ -30,7 +30,8 @@ export default function Bookings() {
   const [choices,setChoices]=useState<{id:string;slots:{start:string}[]}>()
   const [resuming, setResuming] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'upcoming' | 'payment_pending' | 'preparing' | 'completed' | 'cancelled' | 'refunds'>('upcoming')
+  const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'pending' | 'cancelled' | 'refunds'>('upcoming')
+  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [prepOpenId, setPrepOpenId] = useState<string | null>(null)
   const [prepDrafts, setPrepDrafts] = useState<Record<string, { q1: string; q2: string; q3: string; privateNote: string }>>({})
 
@@ -107,7 +108,10 @@ export default function Bookings() {
     }
     void fetchBookings()
 
-    // Real-time student dashboard sync + safe fallback poll
+    // Real-time student dashboard sync + safe 15s fallback poll
+    const interval = window.setInterval(() => {
+      if (active) void fetchBookings()
+    }, 15000)
     const channel = supabase
       .channel(`bookings:mentee_id=eq.${studentId}`)
       .on(
@@ -119,6 +123,7 @@ export default function Bookings() {
 
     return () => {
       active = false
+      window.clearInterval(interval)
       void supabase.removeChannel(channel)
     }
   }, [user, authLoading, navigate])
@@ -193,21 +198,42 @@ export default function Bookings() {
 
   const now = new Date()
   const upcoming = bookings.filter(b => new Date(b.startAt) >= now && b.status === 'confirmed')
-  const paymentPending = bookings.filter(b => ['reserved', 'pending', 'payment_pending'].includes(b.status) && b.paymentStatus !== 'completed')
-  const preparing = bookings.filter(b => b.status === 'paid_pending_meeting')
+  const pending = bookings.filter(b => ['reserved', 'pending', 'payment_pending', 'paid_pending_meeting'].includes(b.status))
   const completed = bookings.filter(b => b.status === 'completed' || (b.status === 'confirmed' && new Date(b.startAt) < now))
   const cancelled = bookings.filter(b => b.status === 'cancelled' || b.status === 'expired')
   const refunds = bookings.filter(b => ['refund_pending', 'refunded'].includes(b.paymentStatus || '') || b.status === 'refund_pending')
-  const tabMap = { upcoming, payment_pending: paymentPending, preparing, completed, cancelled, refunds }
+  const tabMap = { upcoming, completed, pending, cancelled, refunds }
   const shown = tabMap[activeTab]
   const tabDefs: Array<{ id: typeof activeTab; label: string; count: number }> = [
     { id: 'upcoming', label: 'Upcoming', count: upcoming.length },
-    { id: 'payment_pending', label: 'Payment pending', count: paymentPending.length },
-    { id: 'preparing', label: 'Preparing Meet', count: preparing.length },
     { id: 'completed', label: 'Completed', count: completed.length },
+    { id: 'pending', label: 'Pending', count: pending.length },
     { id: 'cancelled', label: 'Cancelled', count: cancelled.length },
-    { id: 'refunds', label: 'Refunds', count: refunds.length },
+    { id: 'refunds', label: 'Refunded', count: refunds.length },
   ]
+
+  function copyLink(id: string, url: string) {
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopiedId(id)
+      window.setTimeout(() => setCopiedId(prev => (prev === id ? null : prev)), 2000)
+    }).catch(() => undefined)
+  }
+
+  function downloadBookingReceipt(b: Booking) {
+    const shortRef = `HM-${b.id.slice(0, 8).toUpperCase()}`
+    const safe = (v: string) => v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    const amt = b.priceCents > 0 ? `₹${(b.priceCents / 100).toFixed(b.priceCents % 100 ? 2 : 0)}` : 'Complimentary'
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${safe(shortRef)}</title></head><body style="font-family:Inter,sans-serif;background:#FAF7F0;padding:32px"><div style="max-width:480px;margin:auto;background:#fff;border:1px solid #E5E2D9;border-radius:16px;padding:28px"><h1 style="margin:0 0 8px;font-size:20px">Helpamart Receipt</h1><p style="font-size:12px;color:#666">Ref: ${safe(shortRef)}</p><p><strong>Mentor:</strong> ${safe(b.mentorName || 'Mentor')}</p><p><strong>Session:</strong> ${safe(b.serviceTitle || '1:1 Mentorship')}</p><p><strong>When:</strong> ${safe(new Date(b.startAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))} IST</p><p><strong>Status:</strong> ${safe(b.paymentStatus || b.status)}</p><p style="font-size:16px"><strong>Amount:</strong> ${safe(amt)}</p></div></body></html>`
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `helpamart-receipt-${shortRef}.html`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   return (
     <div className="min-h-screen bg-ivory">
@@ -217,7 +243,7 @@ export default function Bookings() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
         >
-          <h1 className="text-display-md font-display text-navy mb-6">My Bookings</h1>
+          <h1 className="text-display-md font-display text-navy mb-6">My Upcoming Sessions</h1>
 
           <div className="flex flex-wrap gap-1.5 p-1.5 bg-ivory-dark rounded-2xl mb-8" role="tablist" aria-label="Booking status filter">
             {tabDefs.map(tab => (
@@ -269,15 +295,26 @@ export default function Bookings() {
                 return (
                   <div key={b.id} className="bg-white rounded-2xl border border-grey-soft p-5">
                     <div className="flex items-start gap-4">
-                      <div className="w-14 h-14 rounded-2xl bg-gold/8 flex flex-col items-center justify-center shrink-0">
-                        <span className="text-[0.625rem] font-bold text-gold uppercase">{start.toLocaleString('en', { month: 'short' })}</span>
-                        <span className="text-xl font-bold text-navy">{start.getDate()}</span>
-                      </div>
+                      {b.mentorPhoto ? (
+                        <img
+                          src={b.mentorPhoto}
+                          alt={b.mentorName || 'Mentor'}
+                          className="w-14 h-14 rounded-2xl object-cover object-top border border-warm-grey shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-2xl bg-gold/8 flex flex-col items-center justify-center shrink-0">
+                          <span className="text-[0.625rem] font-bold text-gold uppercase">{start.toLocaleString('en', { month: 'short' })}</span>
+                          <span className="text-xl font-bold text-navy">{start.getDate()}</span>
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2 flex-wrap">
                           <div>
                             <p className="font-semibold text-navy">{b.serviceTitle || 'Session'}</p>
-                            <p className="text-sm text-grey mt-0.5">with {b.mentorName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}</p>
+                            <p className="text-sm text-grey mt-0.5">
+                              with {b.mentorName}{b.sessionLanguage && ' · ' + (LANGUAGE_BY_CODE[b.sessionLanguage]?.english || b.sessionLanguage)}
+                              {' · '}<span className="font-mono text-[11px]">HM-{b.id.slice(0, 8).toUpperCase()}</span>
+                            </p>
                           </div>
                           <div className="flex items-center gap-2 flex-wrap">
                             {countdown && (
@@ -285,8 +322,13 @@ export default function Bookings() {
                                 {countdown}
                               </span>
                             )}
+                            {b.paymentStatus === 'completed' && (
+                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-lime/55 text-ink">
+                                Paid
+                              </span>
+                            )}
                             <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[b.status] || 'bg-grey-soft text-grey'}`}>
-                              {b.status}
+                              {b.status.replaceAll('_', ' ')}
                             </span>
                           </div>
                         </div>
@@ -328,15 +370,35 @@ export default function Bookings() {
                         </button>
                       )}
                       {b.status === 'confirmed' && hasRealMeet && (
-                        <a
-                          href={b.meetLink!}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-1.5 px-4 py-2 bg-navy text-white rounded-xl text-xs font-semibold hover:bg-navy-mid transition-colors"
-                        >
-                          <Video className="h-3.5 w-3.5" /> Join Google Meet
-                        </a>
+                        <>
+                          <a
+                            href={b.meetLink!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 px-4 py-2 bg-navy text-white rounded-xl text-xs font-semibold hover:bg-navy-mid transition-colors"
+                          >
+                            <Video className="h-3.5 w-3.5" /> Join Google Meet
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => copyLink(b.id, b.meetLink!)}
+                            className="flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors cursor-pointer"
+                          >
+                            {copiedId === b.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                            {copiedId === b.id ? 'Copied' : 'Copy Link'}
+                          </button>
+                        </>
                       )}
+                      {b.paymentStatus === 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => downloadBookingReceipt(b)}
+                          className="flex items-center gap-1.5 px-3.5 py-2 border border-grey-soft rounded-xl text-xs font-medium text-ink hover:border-ink transition-colors cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Receipt
+                        </button>
+                      )}
+                      <FileText className="hidden" aria-hidden="true" />
                       {b.status === 'confirmed' && start > now && (
                         <>
                           <a

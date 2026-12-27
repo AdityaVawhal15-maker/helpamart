@@ -144,7 +144,7 @@ export async function upsertBookingCalendarEvent(
   const insertUrl = `${baseUrl}?conferenceDataVersion=1&sendUpdates=all`
   const payload = {
     id: eventId,
-    summary: `Helpamart | 1:1 Mentorship with ${input.mentorName}`,
+    summary: `1:1 Mentorship — ${input.mentorName} | Helpamart`,
     description: buildDescription(input),
     start: { dateTime: new Date(input.startAt).toISOString(), timeZone },
     end: { dateTime: new Date(input.endAt).toISOString(), timeZone },

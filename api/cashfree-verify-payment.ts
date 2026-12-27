@@ -67,6 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       timezone: booking.timezone,
       meetLink: booking.status === 'confirmed' && isValidMeetUrl(booking.meet_link) ? booking.meet_link : null,
       calendarStatus: (booking as { calendar_status?: string | null }).calendar_status ?? null,
+      sessionLanguage: (booking as { session_language?: string | null }).session_language ?? null,
       amount: booking.price_cents,
       currency: booking.currency,
     })

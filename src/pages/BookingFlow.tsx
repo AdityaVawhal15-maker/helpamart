@@ -327,13 +327,14 @@ export default function BookingFlow() {
 
     setSubmitting(true)
     setStep('processing')
-    setProcessingStage('Securing your session…')
+    setProcessingStage('Securing your time slot…')
 
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData?.session?.access_token
       if (!token) throw new Error('Session expired. Please sign in again.')
 
+      setProcessingStage('Preparing secure checkout…')
       const res = await fetch(`${API_BASE}/api/cashfree`, {
         method: 'POST',
         headers: {
@@ -378,7 +379,11 @@ export default function BookingFlow() {
       if (cashfree_environment !== expectedEnv || json.amount_cents !== displayPriceCents) {
         throw Error('Online payments are currently unavailable. Please try again later or contact Helpamart support.')
       }
+      setProcessingStage('Opening Cashfree…')
       if (expires_at) setHoldExpiresAt(expires_at)
+      if (json.google_meet_warning) {
+        toast('Checkout is ready. Your Google Meet link will be prepared after payment and emailed to you.', 'info')
+      }
       sessionStorage.setItem('pendingBookingId', booking_id)
       sessionStorage.setItem('cashfreeOrderId', order_id)
       sessionStorage.setItem('cashfreePaymentSessionId', payment_session_id)
@@ -418,6 +423,8 @@ export default function BookingFlow() {
             priceCents={booking.priceCents}
             currency={booking.currency}
             notes={notes.trim() || null}
+            sessionLanguage={sessionLanguage}
+            mentorVerified={mentorInfo.isVerified}
             calendarStatus={booking.calendarStatus}
           />
         </motion.div>

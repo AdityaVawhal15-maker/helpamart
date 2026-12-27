@@ -3,6 +3,7 @@ import { authorize, serverDb } from './_auth.js'
 import { finalize } from './_finalize.js'
 import { GoogleMeetError, MEET_CALENDAR_SCOPE, getGoogleAccessToken, resolveCentralMeetCredentials } from './_googleMeet.js'
 import { updateBookingCalendarEvent } from './_googleCalendar.js'
+import { cancelBookingReminders, enqueueBookingReminders } from './_reminders.js'
 import { offer, openSlots } from './_reservation.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -27,7 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const {bookingId,startAt} = req.body
       if (typeof bookingId!=='string' || !/^[a-f0-9-]{36}$/.test(bookingId)) return res.status(400).end()
       const {data:booking,error} = await db.from('hm_bookings')
-        .select('service_id,start_at,end_at,timezone,updated_at,calendar_event_id,mentor:hm_mentors!inner(slug)')
+        .select('service_id,service_title,start_at,end_at,timezone,updated_at,calendar_event_id,mentor_email,student_email,meet_link,mentor:hm_mentors!inner(slug,name)')
         .eq('id',bookingId).eq('mentee_id',user.id).eq('status','confirmed')
         .gt('start_at',new Date().toISOString()).maybeSingle()
       if(error) throw error
@@ -64,6 +65,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           console.warn('[BOOK] calendar reschedule sync pending', { requestId })
         }
       }
+      // Replace scheduled reminder jobs for the rescheduled session window (never affects other bookings).
+      await cancelBookingReminders(db, bookingId)
+      const { data: studentProfile } = await db.from('hm_profiles').select('full_name').eq('id', user.id).maybeSingle()
+      await enqueueBookingReminders(db, {
+        bookingId,
+        mentorName: mentor.name || 'Mentor',
+        mentorEmail: booking.mentor_email || null,
+        menteeName: studentProfile?.full_name || 'Learner',
+        menteeEmail: booking.student_email || null,
+        serviceTitle: booking.service_title || '1:1 Mentorship Session',
+        startAt: slot.start,
+        endAt: slot.end,
+        timezone: booking.timezone,
+        meetUrl: booking.meet_link || null,
+      })
       return res.json({ ...slot, calendarSynced })
     }
     // Checkout alone can create a paid reservation. Retry only an existing owned booking.

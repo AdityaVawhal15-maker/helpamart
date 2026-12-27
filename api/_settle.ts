@@ -6,7 +6,7 @@ import { sendUdaanEnrollmentNotification } from './_udaanEmail.js'
 // Only transition a pending order. A webhook and the browser can arrive in either order.
 export async function settleBooking(db: SupabaseClient, orderId: string, owner?: string) {
   const read = () => {
-    let query = db.from('hm_bookings').select('id,mentee_id,status,payment_status,price_cents,currency,meet_link,calendar_status,service_title,start_at,end_at,timezone,mentor_id,cashfree_order_id')
+    let query = db.from('hm_bookings').select('id,mentee_id,status,payment_status,price_cents,currency,meet_link,calendar_status,service_title,start_at,end_at,timezone,mentor_id,cashfree_order_id,session_language')
       .eq('cashfree_order_id', orderId).eq('payment_provider', 'cashfree')
     if (owner) query = query.eq('mentee_id', owner)
     return query.maybeSingle()

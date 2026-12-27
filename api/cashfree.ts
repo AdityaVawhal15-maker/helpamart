@@ -107,10 +107,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!/^[0-9]{10}$/.test(phone) || typeof key !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(key)) {
       return res.status(400).json({ error: 'Enter your 10-digit phone number before payment.' })
     }
-    // Verify Google Meet credentials cleanly before creating a charge (non-blocking for Calendar scope upgrades).
-    const result = await resolveCentralMeetCredentials(db, { requestId })
-    if (result.ok === false) return res.status(503).json({ error: result.userMessage, requestId })
-    await getGoogleAccessToken(result.credentials, db, { requestId })
+    // Check Google Meet readiness non-blockingly so a transient OAuth/scope refresh never
+    // prevents a student from paying for an available mentor slot; finalization & admin retry
+    // handle MEETING_PENDING cleanly after verified payment.
+    let googleMeetWarning = false
+    try {
+      const result = await resolveCentralMeetCredentials(db, { requestId })
+      if (result.ok === false) {
+        googleMeetWarning = true
+        console.warn('[CASHFREE] google meet not ready at checkout; will queue post-payment', { requestId, code: result.code })
+      } else {
+        await getGoogleAccessToken(result.credentials, db, { requestId })
+      }
+    } catch {
+      googleMeetWarning = true
+      console.warn('[CASHFREE] google token check deferred; checkout continues', { requestId })
+    }
 
     const saved = await reserve(db, user.id, body, key)
     if (!saved.orderId) return res.status(409).json(saved)
@@ -181,6 +193,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       amount_cents: minorUnits(order.order_amount),
       cashfree_environment: env,
       expires_at: expiresAtIso,
+      google_meet_warning: googleMeetWarning,
     })
   } catch (error) {
     if (error instanceof RejectedOrder && pendingId) {

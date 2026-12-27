@@ -11,6 +11,7 @@ import {
   resolveCentralMeetCredentials,
 } from './_googleMeet.js'
 import { upsertBookingCalendarEvent } from './_googleCalendar.js'
+import { enqueueBookingReminders } from './_reminders.js'
 
 function escapeText(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -218,7 +219,7 @@ async function sendMentorBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.mentorEmail,
-    subject: 'You have a new mentorship session — Helpamart',
+    subject: 'You have a new mentorship booking — Helpamart',
     html,
     text,
     maxRetries: 1,
@@ -349,7 +350,7 @@ async function sendMenteeBookingEmail(db: SupabaseClient, opts: {
     from: resolveFromAddress('Helpamart'),
     replyTo: 'hello@helpamart.com',
     to: opts.menteeEmail,
-    subject: 'Your mentorship session is confirmed — Helpamart',
+    subject: "You're booked! Your Helpamart mentorship is confirmed",
     html,
     text,
     maxRetries: 1,
@@ -519,6 +520,18 @@ export async function finalize(
         endAt: booking.end_at,
         timezone: booking.timezone,
         priceCents,
+        meetUrl,
+      }),
+      enqueueBookingReminders(db, {
+        bookingId,
+        mentorName,
+        mentorEmail: mentorEmail || booking.mentor_email,
+        menteeName,
+        menteeEmail,
+        serviceTitle: booking.service_title || 'Mentorship Session',
+        startAt: booking.start_at,
+        endAt: booking.end_at,
+        timezone: booking.timezone,
         meetUrl,
       }),
     ])

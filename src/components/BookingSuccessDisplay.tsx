@@ -29,6 +29,7 @@ interface BookingSuccessDisplayProps {
   bookingId?: string
   mentorName: string
   mentorPhoto?: string | null
+  mentorVerified?: boolean
   serviceTitle?: string
   studentName?: string
   startAt: string
@@ -39,6 +40,7 @@ interface BookingSuccessDisplayProps {
   currency: string
   isFirstSession?: boolean
   notes?: string | null
+  sessionLanguage?: string | null
   calendarStatus?: string | null
   emailStatus?: 'queued' | 'pending' | 'sent' | 'delayed'
 }
@@ -60,6 +62,7 @@ export default function BookingSuccessDisplay({
   bookingId,
   mentorName,
   mentorPhoto,
+  mentorVerified,
   serviceTitle,
   studentName,
   startAt,
@@ -69,6 +72,7 @@ export default function BookingSuccessDisplay({
   priceCents,
   currency,
   notes,
+  sessionLanguage,
   calendarStatus,
   emailStatus = 'pending',
 }: BookingSuccessDisplayProps) {
@@ -202,14 +206,12 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         </motion.div>
         <div className="min-w-0">
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#191B18] leading-tight">
-            {firstName ? `You're booked, ${firstName}!` : "You're booked!"}
+            Congratulations, you&apos;re booked!
           </h1>
           <p className="mt-1 text-sm text-[#60665F] leading-relaxed">
-            {hasRealMeet
-              ? calendarStatus === 'created'
-                ? 'Your next conversation is on the calendar.'
-                : `Your conversation with ${mentorName} is confirmed.`
-              : `Your payment is secured with ${mentorName}.`}
+            {hasRealMeet && calendarStatus === 'created'
+              ? 'Your next step starts with a conversation. Your invite is on the calendar.'
+              : 'Your next step starts with a conversation.'}
           </p>
         </div>
       </div>
@@ -231,7 +233,14 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="font-display font-bold text-base text-[#191B18] truncate">{mentorName}</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="font-display font-bold text-base text-[#191B18] truncate">{mentorName}</p>
+            {mentorVerified && (
+              <span className="rounded-full bg-[#C8EF83] border border-[#263D31]/15 px-2 py-0.5 text-[10px] font-bold text-[#191B18]">
+                Verified
+              </span>
+            )}
+          </div>
           <p className="text-xs text-[#60665F] truncate">{serviceTitle || '1:1 Mentorship Session'}</p>
         </div>
         <span className="font-mono text-[11px] font-semibold text-[#263D31] bg-[#F8F7F2] border border-[#191B18]/10 rounded-lg px-2.5 py-1 shrink-0">
@@ -260,9 +269,25 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
         <div>
           <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Payment</dt>
           <dd className="mt-0.5 text-xs font-semibold text-[#217A50]">
-            {displayPrice}{isPaid ? ' · Paid' : ''}
+            {displayPrice}{isPaid ? ' · Paid & verified' : ''}
           </dd>
         </div>
+        {(firstName || sessionLanguage) && (
+          <>
+            {firstName && (
+              <div>
+                <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Learner</dt>
+                <dd className="mt-0.5 text-xs font-semibold text-[#191B18]">{studentName || firstName}</dd>
+              </div>
+            )}
+            {sessionLanguage && (
+              <div>
+                <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Language</dt>
+                <dd className="mt-0.5 text-xs font-semibold text-[#191B18]">{sessionLanguage}</dd>
+              </div>
+            )}
+          </>
+        )}
         {notes && (
           <div className="col-span-2 pt-2 border-t border-[#191B18]/8">
             <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#60665F]">Your agenda</dt>
@@ -281,7 +306,7 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
             className="btn-ink w-full text-sm !bg-[#191B18] hover:!bg-[#263D31]"
           >
             <VideoIcon className="h-4 w-4 text-[#C8EF83]" aria-hidden="true" />
-            Join Google Meet
+            Join Google Meet →
           </a>
           <button
             type="button"
@@ -289,14 +314,14 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
             className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-[#191B18]/14 bg-white px-4 py-2 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-[#217A50]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-            {copied ? 'Meeting link copied' : 'Copy meeting link'}
+            {copied ? 'Meeting link copied' : 'Copy Meeting Link'}
           </button>
         </div>
       ) : (
         <div className="rounded-2xl border border-[#263D31]/16 bg-[#EAE7F8]/55 px-4 py-3.5 text-xs text-[#191B18] mb-4 leading-relaxed">
-          <p className="font-semibold text-[#263D31]">Payment received.</p>
+          <p className="font-semibold text-[#263D31]">Payment successful! Your session is secured.</p>
           <p className="mt-1">
-            We&apos;re preparing your meeting link. Your booking is saved. You won&apos;t need to pay again.
+            We&apos;re preparing your Google Meet link. You won&apos;t need to pay again.
           </p>
         </div>
       )}
@@ -310,7 +335,7 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
           className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors"
         >
           <CalendarPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Calendar
+          Add to Calendar
         </a>
         <button
           type="button"
@@ -326,7 +351,7 @@ td:last-child{text-align:right;font-weight:600}.total td{border-bottom:0;font-si
           className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#191B18]/14 bg-white px-3 py-2.5 text-xs font-semibold text-[#191B18] hover:border-[#191B18] transition-colors cursor-pointer"
         >
           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Receipt
+          Download Receipt
         </button>
       </div>
 

@@ -134,6 +134,18 @@ export async function POST(request: Request) {
 
     if (refund?.refund_status === 'SUCCESS' && validOrderId(refund.order_id)) {
       await reconcileRefund(db, refund.order_id)
+    } else if (
+      eventType === 'REFUND_STATUS_WEBHOOK' &&
+      refund?.refund_status &&
+      ['PENDING', 'ONHOLD'].includes(String(refund.refund_status).toUpperCase()) &&
+      validOrderId(refund.order_id) &&
+      !refund.order_id.startsWith('UDAAN-')
+    ) {
+      await db
+        .from('hm_bookings')
+        .update({ payment_status: 'refund_pending', updated_at: new Date().toISOString() })
+        .eq('cashfree_order_id', refund.order_id)
+        .eq('payment_status', 'completed')
     } else if (eventType === 'PAYMENT_SUCCESS_WEBHOOK' && payment?.payment_status === 'SUCCESS') {
       if (orderId.startsWith('UDAAN-')) {
         const enrollment = await settleUdaan(db, orderId)
@@ -149,6 +161,17 @@ export async function POST(request: Request) {
           }
         }
       }
+    } else if (
+      ['PAYMENT_FAILED_WEBHOOK', 'PAYMENT_USER_DROPPED_WEBHOOK'].includes(eventType) &&
+      !orderId.startsWith('UDAAN-')
+    ) {
+      // Safe non-regression: ONLY mark pending/reserved bookings failed; never overwrite paid or confirmed rows.
+      await db
+        .from('hm_bookings')
+        .update({ payment_status: 'failed', updated_at: new Date().toISOString() })
+        .eq('cashfree_order_id', orderId)
+        .in('status', ['reserved', 'payment_pending', 'pending'])
+        .eq('payment_status', 'pending')
     }
     // Non-success events (FAILED / USER_DROPPED / PENDING) are durably logged above
     // and never overwrite a previously completed payment or confirmed booking.

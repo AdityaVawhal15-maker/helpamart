@@ -34,6 +34,8 @@ type SectionId =
   | 'users'
   | 'bookings'
   | 'payments'
+  | 'meet_calendar'
+  | 'email_monitoring'
   | 'payouts'
   | 'enquiries'
   | 'udaan'
@@ -75,12 +77,14 @@ const SIDEBAR_ITEMS: Array<{ id: SectionId; label: string; icon: typeof LayoutDa
   { id: 'users', label: 'Students', icon: Users },
   { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
   { id: 'payments', label: 'Revenue & Payments', icon: CreditCard },
+  { id: 'meet_calendar', label: 'Meet & Calendar', icon: Activity },
+  { id: 'email_monitoring', label: 'Email Monitoring', icon: Mail },
   { id: 'payouts', label: 'Mentor Payouts', icon: Wallet },
   { id: 'enquiries', label: 'Contact Enquiries', icon: Mail },
   { id: 'udaan', label: 'Udaan 30', icon: Sparkles },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'audit', label: 'Audit Logs', icon: FileText },
-  { id: 'settings', label: 'Platform Settings', icon: Settings },
+  { id: 'settings', label: 'System Health', icon: Settings },
 ]
 
 const TRANSITIONS: Record<string, string[]> = {
@@ -273,6 +277,21 @@ export default function MentorReview() {
       await adminFetch('/api/admin-mentors?view=bookings', { action: 'booking.retry_meeting', subject: bookingId })
       setBanner({ tone: 'ok', text: 'Meeting provisioning succeeded.' })
       setSelectedBooking(null)
+      setRefreshTick(t => t + 1)
+    } catch (err) {
+      setBanner({ tone: 'err', text: (err as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runRecoveryAction(action: 'booking.recheck_payment' | 'booking.retry_calendar' | 'booking.reconcile' | 'email.retry_failed', subject: string, confirmText: string) {
+    if (!window.confirm(confirmText)) return
+    setBusy(true)
+    setBanner(null)
+    try {
+      const res = await adminFetch(`/api/admin-mentors?view=${section}`, { action, subject })
+      setBanner({ tone: 'ok', text: res.paymentStatus ? `Server check completed (payment status: ${String(res.paymentStatus)}).` : 'Recovery action completed.' })
       setRefreshTick(t => t + 1)
     } catch (err) {
       setBanner({ tone: 'err', text: (err as Error).message })
@@ -855,6 +874,36 @@ export default function MentorReview() {
                   {(settingsData as any)?.payments?.googleMeetScopeHint || 'No credentials are exposed in this view.'}
                 </p>
               </div>
+
+              {(settingsData as any)?.readiness && (
+                <div className="rounded-2xl bg-white border border-warm-grey p-6 space-y-4 text-sm md:col-span-2">
+                  <h2 className="text-base font-semibold text-ink">System Health &amp; Checkout Readiness Diagnostics</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                    {[
+                      { label: 'Cashfree credentials configured', ok: Boolean((settingsData as any).readiness.cashfreeCredentialsConfigured) },
+                      { label: 'Cashfree environment configured', ok: ['production', 'sandbox'].includes(String((settingsData as any).readiness.cashfreeEnvironmentConfigured)), detail: String((settingsData as any).readiness.cashfreeEnvironmentConfigured || 'unset') },
+                      { label: 'Live checkout enabled', ok: Boolean((settingsData as any).readiness.liveCheckoutEnabled) },
+                      { label: 'Merchant configuration valid', ok: Boolean((settingsData as any).readiness.merchantConfigurationValid) },
+                      { label: 'Payment database ready', ok: Boolean((settingsData as any).readiness.paymentDatabaseReady) },
+                      { label: 'Webhook handler ready', ok: Boolean((settingsData as any).readiness.webhookHandlerReady) },
+                      { label: 'Booking reservation ready', ok: Boolean((settingsData as any).readiness.bookingReservationReady) },
+                      { label: 'Google Calendar connected', ok: Boolean((settingsData as any).readiness.googleCalendarConnected) },
+                      { label: 'Google Meet capability available', ok: Boolean((settingsData as any).readiness.googleMeetCapabilityAvailable) },
+                      { label: 'Resend configured', ok: Boolean((settingsData as any).readiness.resendConfigured) },
+                      { label: 'Reminder scheduler active', ok: Boolean((settingsData as any).readiness.reminderSchedulerActive), detail: (settingsData as any).readiness.lastSchedulerRunAt ? `Last run: ${new Date(String((settingsData as any).readiness.lastSchedulerRunAt)).toLocaleString('en-IN')}` : 'No heartbeat recorded yet' },
+                      { label: 'Failed background jobs', ok: Number((settingsData as any).readiness.failedBackgroundJobs || 0) === 0, detail: String((settingsData as any).readiness.failedBackgroundJobs || 0) },
+                    ].map(item => (
+                      <div key={item.label} className={`rounded-xl border p-3 ${item.ok ? 'bg-lime/25 border-ink/12' : 'bg-coral/12 border-coral/40'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-ink">{item.label}</span>
+                          <span className="font-bold uppercase text-[10px]">{item.ok ? 'OK' : 'ACTION'}</span>
+                        </div>
+                        {item.detail && <p className="text-[11px] text-secondary mt-1">{item.detail}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1078,10 +1127,40 @@ export default function MentorReview() {
                       {selectedBooking.notes ? <p><strong>Student goal:</strong> {String(selectedBooking.notes)}</p> : null}
                     </div>
                     <div className="flex flex-wrap gap-2 pt-2 border-t border-warm-grey">
-                      {selectedBooking.payment_status === 'completed' && !selectedBooking.meet_link && selectedBooking.status !== 'cancelled' && (
-                        <button type="button" disabled={busy} onClick={() => void retryMeeting(selectedBooking.id)} className="btn-ink text-xs">
-                          Retry Meeting Provisioning
+                      {selectedBooking.cashfree_order_id ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void runRecoveryAction('booking.recheck_payment', selectedBooking.id, 'Recheck this booking directly with Cashfree? Unverified payments will never be forced to paid.')}
+                          className="btn-outline text-xs"
+                        >
+                          Recheck Payment
                         </button>
+                      ) : null}
+                      {selectedBooking.cashfree_order_id ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void runRecoveryAction('booking.reconcile', selectedBooking.id, 'Run server-verified reconciliation (payment check + Meet provisioning if paid)?')}
+                          className="btn-outline text-xs"
+                        >
+                          Reconcile Booking
+                        </button>
+                      ) : null}
+                      {selectedBooking.payment_status === 'completed' && !selectedBooking.meet_link && selectedBooking.status !== 'cancelled' && (
+                        <>
+                          <button type="button" disabled={busy} onClick={() => void retryMeeting(selectedBooking.id)} className="btn-ink text-xs">
+                            Retry Meeting Creation
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void runRecoveryAction('booking.retry_calendar', selectedBooking.id, 'Retry Google Calendar sync for this booking?')}
+                            className="btn-outline text-xs"
+                          >
+                            Retry Calendar Sync
+                          </button>
+                        </>
                       )}
                       <button type="button" onClick={() => setSelectedBooking(null)} className="btn-outline text-xs">
                         Close
@@ -1126,6 +1205,7 @@ export default function MentorReview() {
                             {col.replaceAll('_', ' ')}
                           </th>
                         ))}
+                        {section === 'email_monitoring' && <th className="px-4 py-3 font-semibold whitespace-nowrap">Action</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-warm-grey">
@@ -1142,6 +1222,20 @@ export default function MentorReview() {
                                     : String(val)}
                             </td>
                           ))}
+                          {section === 'email_monitoring' && (
+                            <td className="px-4 py-3">
+                              {String(row.status) === 'dead' ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void runRecoveryAction('email.retry_failed', row.id, 'Retry this failed email job once?')}
+                                  className="btn-outline !min-h-[30px] !py-1 !px-3 text-[11px]"
+                                >
+                                  Retry Failed Email
+                                </button>
+                              ) : '—'}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
