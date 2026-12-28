@@ -26,11 +26,13 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { calculateRevenueSplit, formatInr } from '@/lib/revenue'
+import { AdminAssistedInvitesPanel } from '@/components/admin/AdminAssistedInvitesPanel'
 
 type SectionId =
   | 'overview'
   | 'applications'
   | 'mentors'
+  | 'assisted_invites'
   | 'users'
   | 'bookings'
   | 'payments'
@@ -74,6 +76,7 @@ const SIDEBAR_ITEMS: Array<{ id: SectionId; label: string; icon: typeof LayoutDa
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'applications', label: 'Mentor Applications', icon: ClipboardCheck },
   { id: 'mentors', label: 'Mentor Directory', icon: Users },
+  { id: 'assisted_invites', label: 'Assisted & Invites', icon: Users },
   { id: 'users', label: 'Students', icon: Users },
   { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
   { id: 'payments', label: 'Revenue & Payments', icon: CreditCard },
@@ -1181,7 +1184,11 @@ export default function MentorReview() {
           )}
 
           {/* GENERIC DATA VIEWS */}
-          {section !== 'overview' && section !== 'applications' && section !== 'settings' && section !== 'mentors' && section !== 'bookings' && (
+          {section === 'assisted_invites' && (
+            <AdminAssistedInvitesPanel />
+          )}
+
+          {section !== 'overview' && section !== 'applications' && section !== 'settings' && section !== 'mentors' && section !== 'bookings' && section !== 'assisted_invites' && (
             <div className="space-y-4">
               {migrationPending && (
                 <div className="rounded-2xl bg-lavender/40 border border-lavender px-4 py-3 text-sm text-ink">

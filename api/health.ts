@@ -5,6 +5,9 @@ import {processJobs} from './_operations.js'
 import {processEmailQueue, resolveEmailProvider} from './_emailService.js'
 import {handleContactEnquiry, handlePublicCareers} from './_careers.js'
 import {handlePublicCourses} from './_courses.js'
+import {handleAssistedOnboardingRequest, handleMentorInviteClaim} from './_invites.js'
+import {handleMentorStudio} from './_studio.js'
+import {handleStudentWorkspace} from './_student.js'
 import {handleResendWebhook} from './_resendWebhook.js'
 import {resolvePaymentsMode} from './_cashfree.js'
 
@@ -13,6 +16,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
   if(route==='careers') return await handlePublicCareers(req,res)
   if(route==='contact') return await handleContactEnquiry(req,res)
   if(route==='courses') return await handlePublicCourses(req,res)
+  if(route==='assisted') return await handleAssistedOnboardingRequest(req,res)
+  if(route==='invites') return await handleMentorInviteClaim(req,res)
+  if(route==='studio') return await handleMentorStudio(req,res)
+  if(route==='student') return await handleStudentWorkspace(req,res)
   if(route==='resend-webhook') return await handleResendWebhook(req,res)
   res.setHeader('Cache-Control','no-store')
   const requestId=crypto.randomUUID()

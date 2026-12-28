@@ -1,132 +1,221 @@
-import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowDown, ArrowUpRight } from 'lucide-react'
-import { GuidanceThreadArtwork } from './GuidanceThreadArtwork'
-import './mentorExperience.css'
-
-const EASE = [0.22, 1, 0.36, 1] as const
+import { useState } from 'react'
+import { ArrowUpRight, Calendar, Clock, Sparkles, Video } from 'lucide-react'
+import { HERO_SAMPLE_CATEGORIES } from '@/data/mentorStudioPresets'
 
 export interface BecomeMentorHeroProps {
-  hasDraft: boolean
-  onStart: () => void
-  onHowItWorks: () => void
+  hasExistingDraft: boolean
+  isSubmittedOrApproved: boolean
+  onStartExpressOnboarding: (presetCategory?: string) => void
+  onContinueApplication: () => void
+  onRequestAssisted: () => void
 }
 
-/**
- * Light-first Warm Porcelain editorial hero for /become-a-mentor.
- * Replaces the rejected dark navy portrait hero with "The Guidance Thread" —
- * warm, human, immediately actionable, zero blocking animation delays.
- */
 export function BecomeMentorHero({
-  hasDraft,
-  onStart,
-  onHowItWorks,
+  hasExistingDraft,
+  isSubmittedOrApproved,
+  onStartExpressOnboarding,
+  onContinueApplication,
+  onRequestAssisted,
 }: BecomeMentorHeroProps) {
-  const reduceMotion = useReducedMotion()
+  const [activeIndex, setActiveIndex] = useState(0)
+  const sample = HERO_SAMPLE_CATEGORIES[activeIndex] || HERO_SAMPLE_CATEGORIES[0]
 
   return (
-    <section className="hc-paper-surface relative border-b border-[#E5E7E8] overflow-x-clip">
-      <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 sm:py-14 lg:py-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-          {/* Left (~48%): Editorial copy & immediate actions */}
-          <div className="lg:col-span-6 xl:col-span-5 space-y-6">
-            <motion.p
-              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, ease: EASE }}
-              className="text-[11.5px] font-semibold uppercase tracking-[0.18em] text-[#176B67]"
-            >
-              Become a Mentor
-            </motion.p>
+    <section
+      aria-labelledby="bm-hero-heading"
+      className="relative overflow-hidden border-b border-[#E5E8EF] bg-[#FAF8F5] pt-10 pb-14 md:pt-14 md:pb-20"
+    >
+      {/* Soft warm daylight studio ambience */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-85"
+        style={{
+          backgroundImage:
+            'radial-gradient(62% 58% at 78% 22%, rgba(224,244,236,0.72), transparent 64%), radial-gradient(50% 48% at 12% 85%, rgba(231,239,252,0.75), transparent 60%)',
+        }}
+      />
 
-            <motion.h1
-              initial={reduceMotion ? false : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.52, delay: 0.05, ease: EASE }}
-              className="font-display font-bold tracking-[-0.036em] leading-[1.03] text-[clamp(2.5rem,1.7rem+2.8vw,4.25rem)] text-[#161B22]"
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:gap-12">
+          {/* Left column: clear headline & immediate action */}
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#D7E3DF] bg-[#E8F5EF] px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[#126B65]">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Helpamart Mentor Studio · 90-second express setup
+            </div>
+
+            <h1
+              id="bm-hero-heading"
+              className="mt-5 font-display text-[clamp(2.2rem,4.3vw,3.55rem)] leading-[1.06] font-semibold tracking-[-0.028em] text-[#151A24]"
             >
-              Your experience could change someone&apos;s{' '}
-              <span className="relative inline-block font-serif-accent italic font-normal text-[#123D3B]">
-                direction.
-                <svg
-                  viewBox="0 0 210 12"
-                  preserveAspectRatio="none"
-                  className="w-full h-[8px] -mt-0.5 block overflow-hidden"
-                  fill="none"
-                  aria-hidden="true"
+              Turn what you know into someone&apos;s next step.
+            </h1>
+
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-[#4F596B] sm:text-[17px]">
+              Build a focused mentor profile in minutes. Choose how you&apos;d like to guide learners, set hours that fit your week, and keep 70% of every verified session with Google Meet handled automatically.
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-3.5">
+              <button
+                type="button"
+                onClick={() => onStartExpressOnboarding(sample.id)}
+                className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#172B4D] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1E3A68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#172B4D]"
+              >
+                <span>{isSubmittedOrApproved ? 'Open mentor workspace' : 'Create my mentor profile'}</span>
+                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              {hasExistingDraft || isSubmittedOrApproved ? (
+                <button
+                  type="button"
+                  onClick={onContinueApplication}
+                  className="inline-flex min-h-12 items-center rounded-full border border-[#CED5E2] bg-white px-5 py-3 text-sm font-medium text-[#151A24] transition hover:border-[#172B4D] hover:bg-[#F7F9FC]"
                 >
-                  <motion.path
-                    d="M2 8 Q 56 2, 106 7 T 206 5"
-                    stroke="#D1F58A"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    initial={reduceMotion ? false : { pathLength: 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={{ duration: 0.65, delay: 0.42, ease: EASE }}
-                  />
-                  <motion.path
-                    d="M2 8 Q 56 2, 106 7 T 206 5"
-                    stroke="#123D3B"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeOpacity="0.45"
-                    initial={reduceMotion ? false : { pathLength: 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={{ duration: 0.65, delay: 0.48, ease: EASE }}
-                  />
-                </svg>
-              </span>
-            </motion.h1>
+                  {isSubmittedOrApproved ? 'Check application status' : 'Continue my saved draft'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRequestAssisted}
+                  className="inline-flex min-h-12 items-center rounded-full border border-[#CED5E2] bg-white px-5 py-3 text-sm font-medium text-[#151A24] transition hover:border-[#172B4D] hover:bg-[#F7F9FC]"
+                >
+                  Prefer a little help?
+                </button>
+              )}
+            </div>
 
-            <motion.p
-              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.12, ease: EASE }}
-              className="text-[16px] sm:text-[17px] leading-[1.6] text-[#303741] max-w-[44ch]"
-            >
-              You&apos;ve already figured out something someone else is struggling with.
-              Share what you know, one conversation at a time.
-            </motion.p>
-
-            <motion.div
-              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.18, ease: EASE }}
-              className="flex flex-wrap items-center gap-3.5 pt-1"
-            >
-              <button
-                type="button"
-                onClick={onStart}
-                className="hc-btn-teal group"
-              >
-                <span>
-                  {hasDraft ? 'Continue your application' : 'Start your mentor profile'}
-                </span>
-                <ArrowUpRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onHowItWorks}
-                className="inline-flex items-center gap-1.5 rounded-full px-4 min-h-[46px] text-[14px] font-display font-semibold text-[#161B22] hover:text-[#123D3B] hover:bg-[#E5F3EF]/60 transition-colors cursor-pointer"
-              >
-                <span>See how it works</span>
-                <ArrowDown className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </motion.div>
-
-            <motion.p
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.4, delay: 0.28, ease: EASE }}
-              className="text-[13px] text-[#59636E] pt-2 border-t border-[#E5E7E8] max-w-[44ch]"
-            >
-              Something you learned the hard way could become someone else&apos;s first clear step.
-            </motion.p>
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#5C6678]">
+              <span>Zero upfront fee</span>
+              <span aria-hidden="true">·</span>
+              <span>70% goes to you, 30% platform</span>
+              <span aria-hidden="true">·</span>
+              <span>Verified learners &amp; auto Google Meet</span>
+            </div>
           </div>
 
-          {/* Right (~52%): Original Guidance Thread Illustration */}
-          <div className="lg:col-span-6 xl:col-span-7">
-            <GuidanceThreadArtwork />
+          {/* Right column: interactive sample profile builder */}
+          <div className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#5C6678]">
+                See your profile take shape
+              </span>
+              <span className="rounded-full bg-[#EFECE6] px-2.5 py-0.5 text-[11px] font-medium text-[#5C6678]">
+                Interactive preview
+              </span>
+            </div>
+
+            {/* Domain selector pills */}
+            <div
+              role="tablist"
+              aria-label="Preview mentor category"
+              className="mb-3.5 flex flex-wrap gap-1.5"
+            >
+              {HERO_SAMPLE_CATEGORIES.map((item, idx) => {
+                const selected = idx === activeIndex
+                return (
+                  <button
+                    key={item.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={selected}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`min-h-9 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                      selected
+                        ? 'bg-[#126B65] text-white shadow-xs'
+                        : 'border border-[#DCE1EC] bg-white text-[#3F495A] hover:border-[#126B65]/40 hover:text-[#126B65]'
+                    }`}
+                  >
+                    {item.id}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Live sample profile window */}
+            <div className="rounded-2xl border border-[#DCE1EC] bg-white p-5 shadow-[0_14px_38px_rgba(23,43,77,0.08)] sm:p-6">
+              <div className="flex items-start justify-between gap-4 border-b border-[#EEF1F6] pb-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#E7EFFC] font-display text-base font-bold text-[#172B4D]">
+                    {sample.name.split(' ').map(s => s[0]).slice(0, 2).join('')}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate font-display text-base font-semibold text-[#151A24]">
+                        {sample.name}
+                      </p>
+                      <span className="rounded-full bg-[#E0F4EC] px-2 py-0.5 text-[11px] font-semibold text-[#126B65]">
+                        Sample
+                      </span>
+                    </div>
+                    <p className="truncate text-sm text-[#4F596B]">{sample.role}</p>
+                  </div>
+                </div>
+                <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DCE1EC] px-2.5 py-1 text-[11px] font-medium text-[#4F596B]">
+                  <Video className="h-3 w-3 text-[#126B65]" aria-hidden="true" />
+                  Google Meet
+                </span>
+              </div>
+
+              <p className="mt-3.5 text-sm leading-relaxed text-[#3E4757]">
+                {sample.intro}
+              </p>
+
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
+                {sample.tags.map(tag => (
+                  <span
+                    key={tag}
+                    className="rounded-lg bg-[#F4F6FA] px-2.5 py-1 text-xs font-medium text-[#364153]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+
+              {/* Sample bookable session card */}
+              <div className="mt-4 rounded-xl border border-[#DCE6F5] bg-[#F7FAFF] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#172B4D]">
+                      First session offering
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-[#151A24]">
+                      {sample.sessionTitle}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-3 py-1 text-sm font-bold text-[#172B4D] shadow-xs">
+                    {sample.price}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4F596B]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#126B65]" aria-hidden="true" />
+                    {sample.duration} · Instant calendar invite
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onStartExpressOnboarding(sample.id)}
+                    className="font-semibold text-[#172B4D] underline decoration-[#172B4D]/40 underline-offset-4 hover:decoration-[#172B4D]"
+                  >
+                    Build this in ~90s →
+                  </button>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#E4EAF5] pt-3">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C6678]">
+                    <Calendar className="h-3 w-3" aria-hidden="true" /> Sample times:
+                  </span>
+                  {sample.slots.map(slot => (
+                    <span
+                      key={slot}
+                      className="rounded-md border border-[#DCE1EC] bg-white px-2 py-0.5 text-[11px] font-medium text-[#151A24]"
+                    >
+                      {slot}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

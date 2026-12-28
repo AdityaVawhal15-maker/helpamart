@@ -1,112 +1,62 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { Loader2 } from 'lucide-react'
+import { useState } from 'react'
+import { Save } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { StudentDashboardLayout } from '@/components/studio/StudentDashboardLayout'
 import { useToast } from '@/components/ui/Toast'
-import { PhotoCropUpload } from '@/components/ui/PhotoCropUpload'
-import { StudentLanguagePreferences } from '@/components/ui/StudentLanguagePreferences'
 
-export default function DashboardProfile() {
-  const { user, loading, refresh, updateUserProfile } = useAuth()
-  const navigate = useNavigate()
+export default function Profile() {
+  const { user, updateUserProfile } = useAuth()
   const { toast } = useToast()
-  const [name, setName] = useState(user?.name || '')
-  const [photoUrl, setPhotoUrl] = useState(user?.photoUrl || '')
+  const [fullName, setFullName] = useState(user?.name || '')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (user?.name) setName(user.name)
-    if (user?.photoUrl) setPhotoUrl(user.photoUrl)
-  }, [user?.name, user?.photoUrl])
-
-  useEffect(() => {
-    if (!loading && !user) navigate('/login?next=/dashboard/profile')
-  }, [loading, user, navigate])
-
-  async function save() {
-    if (!name.trim()) {
-      toast('Please enter your name.', 'error')
-      return
-    }
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    if (!fullName.trim()) return
     setSaving(true)
     try {
-      await updateUserProfile({ name: name.trim(), photoUrl: photoUrl || undefined })
-      await refresh()
-      toast('Profile updated.', 'success')
-    } catch (e: unknown) {
-      toast((e as Error).message || 'Could not save.', 'error')
+      await updateUserProfile({ name: fullName.trim() })
+      toast('Profile name updated.', 'success')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Unable to update profile.', 'error')
     } finally {
       setSaving(false)
     }
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-ivory flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-gold border-t-transparent animate-spin" />
-      </div>
-    )
-  }
-
-  if (!user) return null
-
   return (
-    <div className="min-h-screen bg-ivory">
-      <div className="max-w-2xl mx-auto px-6 py-10">
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-          <h1 className="text-display-md font-display text-navy mb-8">Profile Settings</h1>
-
-          <div className="bg-white rounded-2xl border border-grey-soft p-6 space-y-5">
-            {/* Profile Photo Section */}
-            <div>
-              <label className="field-label">Profile Photo</label>
-              <PhotoCropUpload
-                currentPhotoUrl={photoUrl}
-                photoInitials={name?.[0]?.toUpperCase() || '?'}
-                onPhotoUploadSuccess={async (url) => {
-                  setPhotoUrl(url)
-                  try {
-                    await updateUserProfile({ photoUrl: url })
-                    toast('Photo updated.', 'success')
-                  } catch (error) {
-                    console.error('[Profile] Failed to update profile with new photo:', error)
-                    toast('Photo uploaded but failed to save profile.', 'error')
-                  }
-                }}
-                disabled={saving}
-              />
-            </div>
-
-            {/* Full Name */}
-            <div>
-              <label className="field-label">Full Name</label>
-              <input value={name} onChange={e => setName(e.target.value)} className="field-input" placeholder="Your full name" />
-            </div>
-
-            {/* Email */}
-            <div>
-              <label className="field-label">Email</label>
-              <input value={user.email || ''} readOnly className="field-input opacity-60 cursor-not-allowed" />
-              <p className="text-xs text-grey mt-1">Email cannot be changed here.</p>
-            </div>
-
-            {/* Save Button */}
-            <button
-              onClick={save}
-              disabled={saving}
-              className="px-6 py-2.5 bg-navy text-white rounded-xl text-sm font-semibold hover:bg-navy-mid transition-all disabled:opacity-50 flex items-center gap-2 cursor-pointer"
-            >
-              {saving ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : 'Save Changes'}
-            </button>
-          </div>
-
-          {/* Student Mentorship Language Preferences (Optional) */}
-          <div className="mt-8">
-            <StudentLanguagePreferences />
-          </div>
-        </motion.div>
-      </div>
-    </div>
+    <StudentDashboardLayout
+      title="Your Learner Profile"
+      subtitle="Update the display name shown on your session bookings."
+    >
+      <form onSubmit={handleSave} className="max-w-xl rounded-2xl border border-[#E2E6EF] bg-white p-6 space-y-4">
+        <label className="block text-xs font-semibold text-[#364153]">
+          Full name
+          <input
+            type="text"
+            required
+            value={fullName}
+            onChange={e => setFullName(e.target.value)}
+            className="mt-1.5 min-h-11 w-full rounded-xl border border-[#CBD3E1] px-3.5 text-sm"
+          />
+        </label>
+        <label className="block text-xs font-semibold text-[#364153]">
+          Email address (managed via authentication)
+          <input
+            type="email"
+            disabled
+            value={user?.email || ''}
+            className="mt-1.5 min-h-11 w-full rounded-xl border border-[#E2E6EF] bg-[#F6F8FB] px-3.5 text-sm text-[#5C6678]"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#172B4D] px-5 text-xs font-semibold text-white"
+        >
+          <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save profile'}
+        </button>
+      </form>
+    </StudentDashboardLayout>
   )
 }

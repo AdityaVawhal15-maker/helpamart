@@ -1,211 +1,373 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { Calendar, User, Settings, LogOut, BookOpen } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Plus,
+  Star,
+  Target,
+  Video,
+} from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { StudentDashboardLayout } from '@/components/studio/StudentDashboardLayout'
+import { LEARNER_GOAL_PRESETS } from '@/data/mentorStudioPresets'
+import { fetchStudentWorkspace, postStudentWorkspace, type StudentWorkspaceResponse } from '@/lib/studioApi'
 import { supabase } from '@/lib/supabase'
-import type { Booking } from '@/types'
+import { buildGoogleCalendarUrl, downloadIcsFile, formatSessionCountdown, isRealMeetUrl } from '@/lib/calendar'
+import { useToast } from '@/components/ui/Toast'
 
-const NAV = [
-  { to: '/dashboard', label: 'Overview', icon: <BookOpen className="h-4 w-4" />, end: true },
-  { to: '/dashboard/bookings', label: 'My Bookings', icon: <Calendar className="h-4 w-4" /> },
-  { to: '/dashboard/profile', label: 'Profile', icon: <User className="h-4 w-4" /> },
-  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
-]
-
-export default function Dashboard() {
-  const { user, loading, logout } = useAuth()
-  const navigate = useNavigate()
-  const [totals, setTotals] = useState({ upcoming: 0, completed: 0 })
-  const [upcoming, setUpcoming] = useState<Booking[]>([])
-
-  useEffect(() => {
-    if (loading) return
-    if (!user) {
-      navigate('/login?next=/dashboard')
-      return
-    }
-    let active = true
-    async function fetchUpcoming() {
-      if (!user) return
-      try {
-        const now = new Date().toISOString()
-        const [{ data, count, error }, completed] = await Promise.all([supabase
-          .from('hm_bookings')
-          .select('id,mentor_id,mentee_id,service_id,service_title,start_at,end_at,timezone,status,payment_status,price_cents,currency,meet_link,mentors:hm_mentors(name,slug)', { count: 'exact' })
-          .eq('mentee_id', user.id)
-          .eq('status', 'confirmed')
-          .gte('start_at', now)
-          .order('start_at', { ascending: true })
-          .limit(3),
-          supabase.from('hm_bookings').select('id', { head: true, count: 'exact' })
-            .eq('mentee_id', user.id).eq('status', 'completed'),
-        ])
-        if (!active || error || completed.error) return
-        setTotals({ upcoming: count ?? 0, completed: completed.count ?? 0 })
-        const mapped: Booking[] = (data || []).map((row: any) => ({
-          id: row.id,
-          mentorId: row.mentor_id,
-          menteeId: row.mentee_id,
-          serviceId: row.service_id,
-          startAt: row.start_at,
-          endAt: row.end_at,
-          timezone: row.timezone || 'UTC',
-          status: row.status,
-          paymentStatus: row.payment_status || 'not_required',
-          priceCents: row.price_cents ?? 0,
-          currency: row.currency || 'INR',
-          meetLink: row.meet_link || null,
-          calendarEventId: row.calendar_event_id || null,
-          calendarStatus: row.calendar_status || null,
-          mentorName: row.mentors?.name || null,
-          mentorSlug: row.mentors?.slug || null,
-          mentorPhoto: null,
-          serviceTitle: row.service_title || null,
-        }))
-        setUpcoming(mapped)
-      } catch {}
-    }
-    fetchUpcoming()
-    return () => { active = false }
-  }, [user, loading, navigate])
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-ivory flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-gold border-t-transparent animate-spin" />
-      </div>
-    )
-  }
-
-  if (!user) return null
-
-  return (
-    <div className="min-h-screen bg-ivory">
-      <div className="max-w-6xl mx-auto px-6 py-10 grid grid-cols-1 lg:grid-cols-4 gap-8">
-        {/* Sidebar */}
-        <aside className="lg:col-span-1">
-          <div className="bg-white rounded-2xl border border-grey-soft p-5 sticky top-24">
-            {/* Avatar */}
-            <div className="flex items-center gap-3 mb-6 pb-5 border-b border-grey-soft">
-              <div className="w-11 h-11 rounded-xl bg-navy text-white flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
-                {user.photoUrl ? <img src={user.photoUrl} className="w-full h-full object-cover" alt="" /> : (user.name?.[0] || '?')}
-              </div>
-              <div className="min-w-0">
-                <p className="font-semibold text-navy text-sm truncate">{user.name}</p>
-                <p className="text-xs text-grey truncate">{user.email}</p>
-              </div>
-            </div>
-            <nav className="space-y-1">
-              {NAV.map(n => (
-                <NavLink
-                  key={n.to}
-                  to={n.to}
-                  end={n.end}
-                  className={({ isActive }) =>
-                    `flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                      isActive ? 'bg-navy text-white' : 'text-navy/70 hover:bg-ivory-dark hover:text-navy'
-                    }`
-                  }
-                >
-                  {n.icon}
-                  {n.label}
-                </NavLink>
-              ))}
-              <button
-                onClick={async () => { await logout(); navigate('/') }}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-maroon hover:bg-maroon/5 transition-all w-full text-left mt-2"
-              >
-                <LogOut className="h-4 w-4" /> Sign Out
-              </button>
-            </nav>
-          </div>
-        </aside>
-
-        {/* Main */}
-        <main className="lg:col-span-3">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <h1 className="text-display-md font-display text-navy mb-1">
-              Welcome back, <em className="italic-serif" style={{ fontStyle: 'italic' }}>{user.name?.split(' ')[0] || 'there'}</em>.
-            </h1>
-            <p className="text-grey text-sm mb-8">Here's what's happening with your HELPAMART journey.</p>
-
-            {/* Quick stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-8">
-              {[
-                { label: 'Upcoming Sessions', value: totals.upcoming, link: '/dashboard/bookings' },
-                { label: 'Sessions Completed', value: totals.completed, link: '/dashboard/bookings' },
-                { label: 'Mentors Explored', value: 0, link: '/find-mentor' },
-              ].map(stat => (
-                <Link key={stat.label} to={stat.link} className="bg-white rounded-2xl border border-grey-soft p-5 hover:border-gold/30 transition-all group">
-                  <p className="text-3xl font-display text-navy">{stat.value}</p>
-                  <p className="text-xs text-grey mt-1">{stat.label}</p>
-                </Link>
-              ))}
-            </div>
-
-            {/* Upcoming sessions */}
-            <div className="bg-white rounded-2xl border border-grey-soft p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-base font-display text-navy">Upcoming Sessions</h2>
-                <Link to="/dashboard/bookings" className="text-xs text-gold hover:underline">View all</Link>
-              </div>
-              {upcoming.length === 0 ? (
-                <div className="text-center py-10">
-                  <Calendar className="h-8 w-8 text-grey-mid mx-auto mb-3" />
-                  <p className="text-sm text-grey mb-4">No upcoming sessions yet.</p>
-                  <Link to="/find-mentor" className="inline-flex items-center gap-2 bg-navy text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-navy-mid transition-all">
-                    Find a Mentor
-                  </Link>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {upcoming.map(b => <BookingRow key={b.id} booking={b} />)}
-                </div>
-              )}
-            </div>
-
-            {/* CTA to become a mentor */}
-            <div className="mt-6 bg-ink rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <p className="text-white font-display font-semibold text-lg">Share your experience.</p>
-                <p className="text-white/70 text-sm mt-0.5">Become a mentor and help others grow.</p>
-              </div>
-              <Link to="/become-a-mentor" className="btn-lime shrink-0">
-                Become a Mentor
-              </Link>
-            </div>
-          </motion.div>
-        </main>
-      </div>
-    </div>
-  )
+interface StudentBookingSummary {
+  id: string
+  mentor_id: string
+  service_title: string | null
+  start_at: string
+  end_at: string
+  status: string
+  meet_link: string | null
+  notes: string | null
+  mentor?: { name: string; role: string; slug: string } | null
 }
 
-function BookingRow({ booking }: { booking: Booking }) {
-  const start = new Date(booking.startAt)
+export default function Dashboard() {
+  const { user } = useAuth()
+  const { toast } = useToast()
+  const navigate = useNavigate()
+
+  const [workspace, setWorkspace] = useState<StudentWorkspaceResponse | null>(null)
+  const [bookings, setBookings] = useState<StudentBookingSummary[]>([])
+  const [loading, setLoading] = useState(true)
+  const [savingGoalId, setSavingGoalId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!user?.id) return
+    let active = true
+    async function loadAll() {
+      setLoading(true)
+      try {
+        const [wsRes, bkRes] = await Promise.all([
+          fetchStudentWorkspace().catch(() => null),
+          supabase
+            .from('hm_bookings')
+            .select('id, mentor_id, service_title, start_at, end_at, status, meet_link, notes, mentor:hm_mentors(name, role, slug)')
+            .eq('mentee_id', user!.id)
+            .order('start_at', { ascending: false })
+            .limit(30),
+        ])
+        if (!active) return
+        setWorkspace(wsRes)
+        if (bkRes.data) {
+          setBookings(
+            bkRes.data.map(row => ({
+              ...row,
+              mentor: Array.isArray(row.mentor) ? row.mentor[0] : row.mentor,
+            })) as StudentBookingSummary[],
+          )
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadAll()
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  const nowMs = Date.now()
+  const upcoming = bookings
+    .filter(b => b.status === 'confirmed' && Date.parse(b.end_at) > nowMs)
+    .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+  const completedOrEnded = bookings.filter(
+    b => b.status === 'completed' || (b.status === 'confirmed' && Date.parse(b.end_at) <= nowMs),
+  )
+  const reviewedIds = new Set((workspace?.myReviews || []).map(r => r.booking_id))
+  const unreviewedCompleted = completedOrEnded.filter(b => !reviewedIds.has(b.id))
+
+  const nextCall = upcoming[0] || null
+  const firstName = (user?.name || 'there').split(' ')[0]
+
+  const isFirstTime =
+    !loading &&
+    bookings.length === 0 &&
+    (workspace?.savedMentors?.length || 0) === 0 &&
+    (workspace?.goals?.length || 0) === 0
+
+  async function savePresetGoalAndDiscover(preset: (typeof LEARNER_GOAL_PRESETS)[number]) {
+    setSavingGoalId(preset.id)
+    try {
+      await postStudentWorkspace({
+        action: 'save_goal',
+        title: preset.title,
+        categoryHint: preset.categoryQuery,
+      }).catch(() => null)
+      toast(`Goal saved: ${preset.title}`, 'success')
+      navigate(`/find-mentor?category=${encodeURIComponent(preset.categoryQuery)}`)
+    } finally {
+      setSavingGoalId(null)
+    }
+  }
+
   return (
-    <div className="flex items-center gap-4 p-4 bg-ivory-light rounded-xl">
-      <div className="w-12 h-12 rounded-xl bg-gold/10 flex flex-col items-center justify-center shrink-0">
-        <span className="text-xs font-bold text-gold uppercase">{start.toLocaleString('en', { month: 'short' })}</span>
-        <span className="text-lg font-bold text-navy leading-none">{start.getDate()}</span>
+    <StudentDashboardLayout
+      title={`Welcome, ${firstName}`}
+      subtitle={
+        isFirstTime
+          ? 'Start by choosing what you would like to work on next.'
+          : 'Your upcoming mentoring calls, saved mentors, and personal goals.'
+      }
+      savedCount={workspace?.savedMentors?.length || 0}
+      goalsCount={(workspace?.goals || []).filter(g => g.status === 'active').length}
+    >
+      <div className="space-y-6">
+        {/* FIRST-TIME LEARNER GOAL SELECTOR (replaces dead 0-stat empty dashboard!) */}
+        {isFirstTime ? (
+          <section className="rounded-3xl border border-[#DCE1EC] bg-white p-6 shadow-xs sm:p-8">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.09em] text-[#126B65]">
+                Personalize your first step
+              </p>
+              <h2 className="mt-1.5 font-display text-2xl font-semibold text-[#151A24] sm:text-3xl">
+                What would you like to work on?
+              </h2>
+              <p className="mt-2 text-sm text-[#4F596B]">
+                Pick a focus below to save it privately to your goals and browse verified mentors who guide learners in that exact area.
+              </p>
+            </div>
+
+            <div className="mt-6 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {LEARNER_GOAL_PRESETS.map(preset => (
+                <div
+                  key={preset.id}
+                  className="flex flex-col justify-between rounded-2xl border border-[#E2E6EF] bg-[#FAFBFD] p-5 transition hover:border-[#172B4D]/45 hover:bg-white"
+                >
+                  <div>
+                    <span
+                      className="inline-block rounded-full px-3 py-1 text-[11px] font-semibold"
+                      style={{ backgroundColor: preset.colorBg, color: preset.colorInk }}
+                    >
+                      {preset.categoryQuery}
+                    </span>
+                    <h3 className="mt-3 font-display text-base font-semibold text-[#151A24]">
+                      {preset.title}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-[#5C6678]">
+                      {preset.subtitle}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#ECEFF4] pt-3">
+                    <Link
+                      to={`/find-mentor?category=${encodeURIComponent(preset.categoryQuery)}`}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#172B4D] hover:underline"
+                    >
+                      Browse mentors <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={savingGoalId === preset.id}
+                      onClick={() => savePresetGoalAndDiscover(preset)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#172B4D] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1E3A68]"
+                    >
+                      <Plus className="h-3 w-3" /> Save &amp; explore
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : (
+          /* RETURNING USER SUMMARY & NEXT SESSION CARD */
+          <>
+            {nextCall && (
+              <section className="rounded-3xl border border-[#CED9EC] bg-gradient-to-br from-[#172B4D] to-[#1F3A68] p-6 text-white shadow-md sm:p-7">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+                      <Clock className="h-3.5 w-3.5" />
+                      {formatSessionCountdown(nextCall.start_at) || 'Upcoming mentorship call'}
+                    </div>
+                    <h2 className="mt-3 font-display text-2xl font-semibold">
+                      {nextCall.service_title || '1:1 Guidance Session'}
+                    </h2>
+                    <p className="mt-1 text-sm text-white/85">
+                      With <strong className="text-white">{nextCall.mentor?.name || 'Mentor'}</strong> ·{' '}
+                      {new Date(nextCall.start_at).toLocaleString('en-IN', {
+                        weekday: 'short',
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        timeZone: 'Asia/Kolkata',
+                      })}{' '}
+                      IST
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {isRealMeetUrl(nextCall.meet_link) ? (
+                      <a
+                        href={nextCall.meet_link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#E0F4EC] px-5 text-xs font-bold text-[#0E554F] hover:bg-white"
+                      >
+                        <Video className="h-4 w-4" />
+                        Join Google Meet
+                      </a>
+                    ) : (
+                      <span className="rounded-full bg-white/15 px-4 py-2 text-xs">Meet link preparing...</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadIcsFile({
+                          id: nextCall.id,
+                          title: `Helpamart: ${nextCall.service_title || 'Mentorship'} with ${nextCall.mentor?.name || 'Mentor'}`,
+                          startAt: nextCall.start_at,
+                          endAt: nextCall.end_at,
+                          meetUrl: nextCall.meet_link,
+                        })
+                      }
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/30 px-4 text-xs font-semibold text-white"
+                    >
+                      <Calendar className="h-3.5 w-3.5" /> Add .ics
+                    </button>
+                    <a
+                      href={buildGoogleCalendarUrl({
+                        title: `Helpamart: ${nextCall.service_title || 'Mentorship'}`,
+                        startAt: nextCall.start_at,
+                        endAt: nextCall.end_at,
+                        meetUrl: nextCall.meet_link,
+                      })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-11 items-center rounded-full border border-white/30 px-4 text-xs font-semibold text-white"
+                    >
+                      Google Calendar
+                    </a>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Prompt to review completed sessions */}
+            {unreviewedCompleted.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE6F5] bg-[#EEF4FC] p-4 text-xs text-[#172B4D]">
+                <span className="flex items-center gap-2">
+                  <Star className="h-4 w-4 text-[#126B65]" />
+                  You have <strong>{unreviewedCompleted.length}</strong> completed session
+                  {unreviewedCompleted.length > 1 ? 's' : ''} ready for your honest review.
+                </span>
+                <Link
+                  to="/dashboard/reviews"
+                  className="rounded-full bg-[#172B4D] px-4 py-1.5 font-semibold text-white"
+                >
+                  Share feedback →
+                </Link>
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="rounded-2xl border border-[#E2E6EF] bg-white p-5">
+                <p className="text-xs text-[#5C6678]">Upcoming sessions</p>
+                <p className="mt-2 font-display text-2xl font-semibold">{upcoming.length}</p>
+              </div>
+              <div className="rounded-2xl border border-[#E2E6EF] bg-white p-5">
+                <p className="text-xs text-[#5C6678]">Saved mentors</p>
+                <p className="mt-2 font-display text-2xl font-semibold">{workspace?.savedMentors?.length || 0}</p>
+              </div>
+              <div className="rounded-2xl border border-[#E2E6EF] bg-white p-5">
+                <p className="text-xs text-[#5C6678]">Active personal goals</p>
+                <p className="mt-2 font-display text-2xl font-semibold">
+                  {(workspace?.goals || []).filter(g => g.status === 'active').length}
+                </p>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Saved Mentors & Goals Preview Row */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-2xl border border-[#E2E6EF] bg-white p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-display text-base font-semibold text-[#151A24]">
+                <Target className="h-4 w-4 text-[#126B65]" /> Your Goals
+              </div>
+              <Link to="/dashboard/goals" className="text-xs font-semibold text-[#172B4D] hover:underline">
+                Manage goals →
+              </Link>
+            </div>
+            {(workspace?.goals || []).length === 0 ? (
+              <p className="text-xs text-[#5C6678]">
+                No personal goals saved yet. Add a milestone to organize mentor conversations around what matters to you.
+              </p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {(workspace?.goals || []).slice(0, 3).map(g => (
+                  <li key={g.id} className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] px-3.5 py-2.5 border border-[#E5E2DC]">
+                    <span className="flex items-center gap-2 font-medium text-[#151A24] truncate">
+                      <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${g.status === 'completed' ? 'text-[#126B65]' : 'text-[#BCC5D3]'}`} />
+                      {g.title}
+                    </span>
+                    {g.category_hint && (
+                      <Link
+                        to={`/find-mentor?category=${encodeURIComponent(g.category_hint)}`}
+                        className="shrink-0 text-[11px] font-semibold text-[#172B4D] underline"
+                      >
+                        Mentors
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-[#E2E6EF] bg-white p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-display text-base font-semibold text-[#151A24]">
+                <Bookmark className="h-4 w-4 text-[#172B4D]" /> Saved Mentors
+              </div>
+              <Link to="/dashboard/saved" className="text-xs font-semibold text-[#172B4D] hover:underline">
+                View shortlist →
+              </Link>
+            </div>
+            {(workspace?.savedMentors || []).length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#5C6678]">
+                <span>Bookmark mentors while browsing so you can revisit them anytime.</span>
+                <Link
+                  to="/find-mentor"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#172B4D] px-4 py-1.5 font-semibold text-white"
+                >
+                  <Compass className="h-3.5 w-3.5" /> Explore mentors
+                </Link>
+              </div>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {(workspace?.savedMentors || []).slice(0, 3).map(m => (
+                  <li key={String(m.id)} className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] px-3.5 py-2.5 border border-[#E5E2DC]">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#151A24]">{String(m.name)}</p>
+                      <p className="truncate text-[11px] text-[#5C6678]">{String(m.role)}</p>
+                    </div>
+                    <Link
+                      to={`/mentor/${String(m.slug)}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1 font-semibold text-[#172B4D] border border-[#DCE1EC]"
+                    >
+                      Book <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-medium text-navy text-sm truncate">{booking.serviceTitle || 'Session'}</p>
-        <p className="text-xs text-grey mt-0.5">
-          {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {booking.mentorName}
-        </p>
-      </div>
-      {booking.meetLink && (
-        <a href={booking.meetLink} target="_blank" rel="noopener noreferrer"
-          className="text-xs font-semibold text-gold hover:underline shrink-0">
-          Join →
-        </a>
-      )}
-    </div>
+    </StudentDashboardLayout>
   )
 }

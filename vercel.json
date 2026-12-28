@@ -37,12 +37,32 @@
       "destination": "/api/health?route=courses"
     },
     {
+      "source": "/api/assisted-onboarding",
+      "destination": "/api/health?route=assisted"
+    },
+    {
+      "source": "/api/mentor-invites",
+      "destination": "/api/health?route=invites"
+    },
+    {
+      "source": "/api/mentor-studio",
+      "destination": "/api/health?route=studio"
+    },
+    {
+      "source": "/api/student-workspace",
+      "destination": "/api/health?route=student"
+    },
+    {
       "source": "/api/resend-webhook",
       "destination": "/api/health?route=resend-webhook"
     },
     {
       "source": "/api/admin-careers",
       "destination": "/api/admin-mentors?view=careers"
+    },
+    {
+      "source": "/api/admin-invites",
+      "destination": "/api/admin-mentors?view=invites"
     },
     {
       "source": "/api/(.+)",
@@ -59,6 +79,14 @@
     {
       "source": "/careers/jobs",
       "destination": "/careers/jobs.html"
+    },
+    {
+      "source": "/explore",
+      "destination": "/detail.html"
+    },
+    {
+      "source": "/explore/:category",
+      "destination": "/detail.html"
     },
     {
       "source": "/careers/jobs/:slug",

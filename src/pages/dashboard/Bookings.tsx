@@ -1,7 +1,8 @@
 import { LANGUAGE_BY_CODE } from '@/i18n/catalogue'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import { StudentDashboardLayout } from '@/components/studio/StudentDashboardLayout'
 import { Calendar, CalendarPlus, Check, Clock, Copy, Download, FileText, MessageSquareHeart, Video, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
@@ -236,14 +237,16 @@ export default function Bookings() {
   }
 
   return (
-    <div className="min-h-screen bg-ivory">
-      <div className="max-w-3xl mx-auto px-6 py-10">
+    <StudentDashboardLayout
+      title="My Bookings & Sessions"
+      subtitle="Join upcoming Google Meet rooms, export calendar invites, prepare notes, or share verified session feedback."
+    >
+      <div className="max-w-4xl">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
         >
-          <h1 className="text-display-md font-display text-navy mb-6">My Upcoming Sessions</h1>
 
           <div className="flex flex-wrap gap-1.5 p-1.5 bg-ivory-dark rounded-2xl mb-8" role="tablist" aria-label="Booking status filter">
             {tabDefs.map(tab => (
@@ -353,6 +356,14 @@ export default function Bookings() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-grey-soft">
+                      {(b.status === 'completed' || (b.status === 'confirmed' && start <= now)) && (
+                        <Link
+                          to="/dashboard/reviews"
+                          className="btn-outline inline-flex items-center gap-1.5 text-xs font-semibold"
+                        >
+                          Leave verified review
+                        </Link>
+                      )}
                       {b.status==='confirmed' && start>now && <button className="btn-outline" disabled={resuming} onClick={()=>move(b.id)}>Reschedule</button>}
                       {b.status==='confirmed' && choices?.id===b.id && choices.slots.length>0 &&
                         <form className="flex flex-wrap gap-2 max-w-full" onSubmit={e=>{e.preventDefault();void move(b.id,String(new FormData(e.currentTarget).get('slot')))}} >
@@ -494,6 +505,6 @@ export default function Bookings() {
           )}
         </motion.div>
       </div>
-    </div>
+    </StudentDashboardLayout>
   )
 }

@@ -231,11 +231,11 @@ export default function Navbar({ transparent = false }: Props) {
           Skip to main content
         </a>
 
-        <div className="mx-auto flex h-[72px] max-w-[90rem] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
+        <div className="mx-auto flex h-[72px] max-w-[90rem] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-10">
           {/* Left: Brand */}
           <Link
             to="/"
-            className="shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ink"
+            className="shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ink max-[360px]:scale-90 max-[360px]:origin-left"
             aria-label="Helpamart home"
           >
             <HelpamartLogo tone="dark" size="md" />
@@ -391,7 +391,7 @@ export default function Navbar({ transparent = false }: Props) {
           </nav>
 
           {/* Right: Utilities & Primary Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -407,7 +407,7 @@ export default function Navbar({ transparent = false }: Props) {
 
             <LanguageSelector className="hidden sm:block" />
 
-            {user && <NotificationBell />}
+            {user && <div className="hidden min-[375px]:block"><NotificationBell /></div>}
 
             {user ? (
               <div className="relative" ref={userMenuRef}>
@@ -416,7 +416,7 @@ export default function Navbar({ transparent = false }: Props) {
                   onClick={() => setUserMenuOpen(v => !v)}
                   aria-expanded={userMenuOpen}
                   aria-controls={userMenuId}
-                  className="flex items-center gap-2 rounded-full border border-ink/12 bg-white py-1 pl-1 pr-3 hover:border-ink/30 transition-all cursor-pointer"
+                  className="flex items-center gap-2 rounded-full border border-ink/12 bg-white p-1 sm:pr-3 hover:border-ink/30 transition-all cursor-pointer"
                 >
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-xs font-bold text-white overflow-hidden">
                     {user.photoUrl ? (

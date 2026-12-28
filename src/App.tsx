@@ -28,11 +28,39 @@ const Dashboard = lazyWithRetry(() => import('@/pages/dashboard/Dashboard'))
 const DashboardBookings = lazyWithRetry(() => import('@/pages/dashboard/Bookings'))
 const DashboardProfile = lazyWithRetry(() => import('@/pages/dashboard/Profile'))
 const DashboardSettings = lazyWithRetry(() => import('@/pages/dashboard/Settings'))
+const SavedMentorsPage = lazyWithRetry(() =>
+  import('@/pages/dashboard/StudentWorkspacePages').then(m => ({ default: m.SavedMentorsPage })),
+)
+const StudentGoalsPage = lazyWithRetry(() =>
+  import('@/pages/dashboard/StudentWorkspacePages').then(m => ({ default: m.StudentGoalsPage })),
+)
+const StudentReviewsPage = lazyWithRetry(() =>
+  import('@/pages/dashboard/StudentWorkspacePages').then(m => ({ default: m.StudentReviewsPage })),
+)
+const StudentResourcesPage = lazyWithRetry(() =>
+  import('@/pages/dashboard/StudentWorkspacePages').then(m => ({ default: m.StudentResourcesPage })),
+)
+const ExploreCategory = lazyWithRetry(() => import('@/pages/ExploreCategory'))
 const MentorDashboard = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorDashboard'))
 const MentorBookings = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorBookings'))
 const MentorAvailability = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorAvailability'))
 const MentorServices = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorServices'))
 const MentorProfileEdit = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
+const MentorAnnouncements = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorAnnouncements'))
+const MentorTestimonials = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorTestimonials'))
+const MentorAnalytics = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorAnalytics'))
+const MentorEarnings = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorEarnings'))
+const MentorShare = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorShare'))
+const MentorContentStudio = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorContentStudio'))
+const MentorResources = lazyWithRetry(() =>
+  import('@/pages/mentor-dashboard/MentorStudioSupport').then(m => ({ default: m.MentorResources })),
+)
+const MentorSettings = lazyWithRetry(() =>
+  import('@/pages/mentor-dashboard/MentorStudioSupport').then(m => ({ default: m.MentorSettings })),
+)
+const MentorHelp = lazyWithRetry(() =>
+  import('@/pages/mentor-dashboard/MentorStudioSupport').then(m => ({ default: m.MentorHelp })),
+)
 const MentorReview = lazyWithRetry(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazyWithRetry(() => import('@/pages/admin/AdminMeet'))
 const AdminCareers = lazyWithRetry(() => import('@/pages/admin/AdminCareers'))
@@ -136,8 +164,14 @@ export default function App() {
           <Route path="/recover" element={<AccountSecurity />} />
           <Route path="/password" element={<AccountSecurity />} />
           <Route path="/signup" element={<Signup />} />
+          <Route path="/explore" element={<ExploreCategory />} />
+          <Route path="/explore/:category" element={<ExploreCategory />} />
           <Route path="/dashboard" element={<Protected><DashboardEntry /></Protected>} />
           <Route path="/dashboard/bookings" element={<Protected><DashboardBookings /></Protected>} />
+          <Route path="/dashboard/saved" element={<Protected><SavedMentorsPage /></Protected>} />
+          <Route path="/dashboard/goals" element={<Protected><StudentGoalsPage /></Protected>} />
+          <Route path="/dashboard/reviews" element={<Protected><StudentReviewsPage /></Protected>} />
+          <Route path="/dashboard/resources" element={<Protected><StudentResourcesPage /></Protected>} />
           <Route path="/dashboard/profile" element={<Protected><DashboardProfile /></Protected>} />
           <Route path="/dashboard/settings" element={<Protected><DashboardSettings /></Protected>} />
           <Route path="/mentor-dashboard" element={<Protected><MentorDashboard /></Protected>} />
@@ -145,6 +179,15 @@ export default function App() {
           <Route path="/mentor-dashboard/availability" element={<Protected><MentorAvailability /></Protected>} />
           <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
           <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
+          <Route path="/mentor-dashboard/announcements" element={<Protected><MentorAnnouncements /></Protected>} />
+          <Route path="/mentor-dashboard/testimonials" element={<Protected><MentorTestimonials /></Protected>} />
+          <Route path="/mentor-dashboard/analytics" element={<Protected><MentorAnalytics /></Protected>} />
+          <Route path="/mentor-dashboard/earnings" element={<Protected><MentorEarnings /></Protected>} />
+          <Route path="/mentor-dashboard/share" element={<Protected><MentorShare /></Protected>} />
+          <Route path="/mentor-dashboard/content" element={<Protected><MentorContentStudio /></Protected>} />
+          <Route path="/mentor-dashboard/resources" element={<Protected><MentorResources /></Protected>} />
+          <Route path="/mentor-dashboard/settings" element={<Protected><MentorSettings /></Protected>} />
+          <Route path="/mentor-dashboard/help" element={<Protected><MentorHelp /></Protected>} />
           <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
           <Route path="/admin/careers" element={<Protected admin><AdminCareers /></Protected>} />
           <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />

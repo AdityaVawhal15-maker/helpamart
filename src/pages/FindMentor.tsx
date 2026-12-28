@@ -492,6 +492,12 @@ export default function FindMentor() {
                     </button>
                   )
                 })}
+                <Link
+                  to="/explore"
+                  className="ml-auto font-semibold text-[#123D3B] underline decoration-[#123D3B]/40 underline-offset-4 hover:decoration-[#123D3B]"
+                >
+                  Browse by goal →
+                </Link>
               </div>
             </div>
           </div>

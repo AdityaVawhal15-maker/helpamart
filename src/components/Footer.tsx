@@ -3,15 +3,22 @@ import { ArrowUpRight, Instagram, Linkedin } from 'lucide-react'
 import type { SVGProps } from 'react'
 import { HelpamartLogo } from './HelpamartLogo'
 
-const PLATFORM_LINKS = [
+const FOR_LEARNERS_LINKS = [
   { label: 'Find a Mentor', to: '/find-mentor' },
-  { label: 'Become a Mentor', to: '/become-a-mentor' },
+  { label: 'Explore by Goal', to: '/explore' },
+  { label: 'Courses', to: '/courses' },
   { label: 'Udaan 30', to: '/udaan-30' },
-  { label: 'How It Works', to: '/how-it-works' },
   { label: 'Pricing', to: '/pricing' },
 ]
 
-const DISCOVER_LINKS = [
+const FOR_MENTORS_LINKS = [
+  { label: 'Become a Mentor', to: '/become-a-mentor' },
+  { label: 'Mentor Studio', to: '/mentor-dashboard' },
+  { label: 'How It Works', to: '/how-it-works' },
+  { label: 'Help and Support', to: '/help' },
+]
+
+const COMPANY_LINKS = [
   { label: 'About Helpamart', to: '/about' },
   { label: 'Careers', to: '/careers' },
   { label: 'Stories', to: '/stories' },
@@ -19,8 +26,7 @@ const DISCOVER_LINKS = [
   { label: 'Contact Us', to: '/contact' },
 ]
 
-const SUPPORT_LINKS = [
-  { label: 'Help and Support', to: '/help' },
+const LEGAL_LINKS = [
   { label: 'Terms and Conditions', to: '/terms' },
   { label: 'Privacy Policy', to: '/privacy' },
 ]
@@ -87,14 +93,14 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Navigation Columns */}
-          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-8">
+          {/* Navigation Columns — Clean 4-Column IA */}
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-6">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lime mb-5">
-                Mentorship
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lime mb-4">
+                For Learners
               </p>
-              <ul className="space-y-3">
-                {PLATFORM_LINKS.map(item => (
+              <ul className="space-y-2.5">
+                {FOR_LEARNERS_LINKS.map(item => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
@@ -108,11 +114,11 @@ export default function Footer() {
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lavender mb-5">
-                Platform
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lime mb-4">
+                For Mentors
               </p>
-              <ul className="space-y-3">
-                {DISCOVER_LINKS.map(item => (
+              <ul className="space-y-2.5">
+                {FOR_MENTORS_LINKS.map(item => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
@@ -125,12 +131,30 @@ export default function Footer() {
               </ul>
             </div>
 
-            <div className="col-span-2 sm:col-span-1">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral mb-5">
-                Support &amp; Legal
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lavender mb-4">
+                Company
               </p>
-              <ul className="space-y-3">
-                {SUPPORT_LINKS.map(item => (
+              <ul className="space-y-2.5">
+                {COMPANY_LINKS.map(item => (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      className="text-sm text-white/75 hover:text-white transition-colors inline-flex items-center gap-1"
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-coral mb-4">
+                Legal
+              </p>
+              <ul className="space-y-2.5">
+                {LEGAL_LINKS.map(item => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
@@ -142,13 +166,13 @@ export default function Footer() {
                 ))}
               </ul>
 
-              <div className="mt-7 rounded-2xl border border-white/12 bg-white/5 p-4">
-                <p className="text-xs font-semibold text-white">Ready to guide someone?</p>
+              <div className="mt-6 rounded-2xl border border-white/12 bg-white/5 p-3.5">
+                <p className="text-xs font-semibold text-white">Share what you know</p>
                 <Link
                   to="/become-a-mentor"
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-lime hover:underline"
+                  className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-lime hover:underline"
                 >
-                  Start mentor profile <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  Start profile <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
             </div>

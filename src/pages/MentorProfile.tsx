@@ -14,6 +14,17 @@ import { MentorIdentity } from '@/components/mentor/MentorIdentity'
 import { MentorExpertiseSection } from '@/components/mentor/MentorExpertiseSection'
 import { MentorServiceCard } from '@/components/mentor/MentorServiceCard'
 import { MentorBookingPanel } from '@/components/mentor/MentorBookingPanel'
+import {
+  MentorProfileAnnouncementBanner,
+  MentorProfilePortfolioExtras,
+  MentorSaveBookmarkButton,
+} from '@/components/mentor/MentorProfileStudioEnhancements'
+import {
+  fetchPublicMentorExtras,
+  type MentorStudioSettings,
+  type SessionReviewItem,
+} from '@/lib/studioApi'
+import { STUDIO_THEMES } from '@/data/mentorStudioPresets'
 import type { Mentor, MentorService } from '@/types'
 
 type SlotData = {
@@ -65,6 +76,25 @@ export default function MentorProfile() {
   const [slotLoading, setSlotLoading] = useState(false)
   const [demoBookingConfirm, setDemoBookingConfirm] = useState(false)
   const [aboutExpanded, setAboutExpanded] = useState(false)
+  const [studioSettings, setStudioSettings] = useState<MentorStudioSettings | null>(null)
+  const [verifiedReviews, setVerifiedReviews] = useState<SessionReviewItem[]>([])
+  const [ratingAverage, setRatingAverage] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!mentor?.id || mentor.isDemo) return
+    let active = true
+    void fetchPublicMentorExtras(mentor.id)
+      .then(res => {
+        if (!active) return
+        setStudioSettings(res.settings)
+        setVerifiedReviews(res.reviews)
+        setRatingAverage(res.ratingAverage)
+      })
+      .catch(() => null)
+    return () => {
+      active = false
+    }
+  }, [mentor?.id, mentor?.isDemo])
 
   const servicesRef = useRef<HTMLElement>(null)
   const bookingRef = useRef<HTMLDivElement>(null)
@@ -299,12 +329,16 @@ export default function MentorProfile() {
     ...mentor.education.map(label => ({ kind: 'edu' as const, label })),
   ]
 
+  const studioTheme = studioSettings ? STUDIO_THEMES[studioSettings.theme_id] : null
   const isLongAbout = mentor.about.length > 440
 
   return (
     <main
       id="main-content"
-      style={mentorAccentVars(accent)}
+      style={{
+        ...mentorAccentVars(accent),
+        ...(studioTheme && !studioTheme.isDark ? { backgroundColor: studioTheme.pageBg } : {}),
+      }}
       className="relative min-h-screen bg-[#FAF9F6] text-[#161B22]"
     >
       {/* Restrained thin scroll-progress hairline */}
@@ -318,9 +352,15 @@ export default function MentorProfile() {
 
       {/* THE PERSONAL EDITION — Two-Column Unified Canvas */}
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10 pt-8 pb-28 lg:pt-10 lg:pb-20">
+        <MentorProfileAnnouncementBanner settings={studioSettings} />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           {/* Left (~34%): Sticky Personal Identity Column */}
-          <div className="lg:col-span-4 lg:sticky lg:top-[96px] min-w-0">
+          <div className="lg:col-span-4 lg:sticky lg:top-[96px] min-w-0 space-y-3">
+            {!isDemo && (
+              <div className="flex justify-start">
+                <MentorSaveBookmarkButton mentorId={mentor.id} />
+              </div>
+            )}
             <MentorIdentity
               mentor={mentor}
               accent={accent}
@@ -452,6 +492,13 @@ export default function MentorProfile() {
               categories={mentor.categories}
               skills={mentor.skills}
               accent={accent}
+            />
+
+            <MentorProfilePortfolioExtras
+              mentorName={mentor.name}
+              settings={studioSettings}
+              reviews={verifiedReviews}
+              ratingAverage={ratingAverage}
             />
 
             {/* About me (comfortable reading measure + expandable if long) */}

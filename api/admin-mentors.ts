@@ -1,5 +1,6 @@
 import {dashboard} from './_dashboard.js'
 import {handleAdminCareers} from './_adminCareers.js'
+import {handleAdminInvites} from './_invites.js'
 import {dispatchMentorNotification, type MentorEmailKind} from './_mentorEmails.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { authorize } from './_auth.js'
@@ -12,6 +13,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const { db, user } = auth
   try {
     if(req.query?.view==='careers') return await handleAdminCareers(db,user.id,req,res)
+    if(req.query?.view==='invites') return await handleAdminInvites(req,res,user)
     if(req.query?.view) return await dashboard(db,user.id,req,res)
     if (req.method === 'GET') {
       const offset = Number(req.query?.offset || 0)
