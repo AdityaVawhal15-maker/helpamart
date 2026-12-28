@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, User } from 'lucide-react'
+import { User } from 'lucide-react'
 import { portraitTransitionName } from './mentorTheme'
 import './mentorExperience.css'
 
@@ -7,37 +7,51 @@ export interface FullBleedPortraitProps {
   src?: string | null
   alt: string
   name?: string
-  variant?: 'card' | 'compact' | 'hero'
+  variant?: 'home' | 'directory' | 'compact-row' | 'hero'
   transitionSlug?: string
   eager?: boolean
-  showHoverArrow?: boolean
   emptyMode?: 'user-icon' | 'initial'
   className?: string
 }
 
+function defaultAspect(variant: FullBleedPortraitProps['variant']): string {
+  switch (variant) {
+    case 'home':
+      return '4 / 2.95'
+    case 'directory':
+      return '4 / 2.75'
+    case 'compact-row':
+      return '1 / 1'
+    case 'hero':
+    default:
+      return '1 / 1'
+  }
+}
+
 /**
- * Full-bleed, edge-to-edge portrait component with zero surrounding matte,
- * zero blurred background filler, zero inner padding, and zero corner brackets.
- * Square uploads fill 1:1 edge-to-edge with 0% crop; non-square uploads adapt
- * their aspect safely within [0.86, 1.32] to preserve faces and natural framing.
+ * Clean full-bleed portrait component for "The Human Connection" (v5).
+ * Zero colored matte, zero padding, zero blurred duplicate filler, zero corner
+ * brackets, zero artificial face zoom. Adapts aspect ratio gently to preserve
+ * faces across square, portrait, and landscape uploads.
  */
 export function FullBleedPortrait({
   src,
   alt,
   name = '',
-  variant = 'card',
+  variant = 'directory',
   transitionSlug,
   eager = false,
-  showHoverArrow = false,
   emptyMode = 'initial',
   className = '',
 }: FullBleedPortraitProps) {
   const [failed, setFailed] = useState(false)
-  const [aspectRatio, setAspectRatio] = useState<string>(variant === 'compact' ? '4 / 3.6' : '1 / 1')
+  const [aspectRatio, setAspectRatio] = useState<string>(() => defaultAspect(variant))
+  const [objectPos, setObjectPos] = useState<string>('50% 18%')
 
   useEffect(() => {
     setFailed(false)
-    setAspectRatio(variant === 'compact' ? '4 / 3.6' : '1 / 1')
+    setAspectRatio(defaultAspect(variant))
+    setObjectPos('50% 18%')
   }, [src, variant])
 
   const hasPhoto = Boolean(src) && !failed
@@ -47,23 +61,55 @@ export function FullBleedPortrait({
     const img = e.currentTarget
     if (!img.naturalWidth || !img.naturalHeight) return
     const ratio = img.naturalWidth / img.naturalHeight
-    if (variant === 'compact') {
-      const clamped = Math.max(0.95, Math.min(1.4, ratio))
-      setAspectRatio(String(clamped))
+
+    if (variant === 'compact-row') {
+      setAspectRatio('1 / 1')
+      setObjectPos(ratio > 1.2 ? '50% 50%' : '50% 16%')
       return
     }
-    // Near-square images get crisp 1:1 zero-crop framing; others adapt gently
+
+    if (variant === 'home' || variant === 'directory') {
+      // Keep card row visually harmonious (~190–215px tall on 265–290px card)
+      // while avoiding harsh cropping on tall portraits or wide landscapes
+      if (ratio >= 1.2) {
+        setObjectPos('50% 45%')
+      } else if (ratio < 0.85) {
+        setObjectPos('50% 12%')
+      } else {
+        setObjectPos('50% 16%')
+      }
+      return
+    }
+
+    // Hero portrait on /mentor/:slug — adapt closely to native framing
     if (ratio >= 0.92 && ratio <= 1.08) {
       setAspectRatio('1 / 1')
+      setObjectPos('50% 18%')
+    } else if (ratio > 1.2) {
+      setAspectRatio(String(Math.min(1.42, ratio)))
+      setObjectPos('50% 45%')
     } else {
-      const clamped = Math.max(0.84, Math.min(1.32, ratio))
-      setAspectRatio(String(clamped))
+      setAspectRatio(String(Math.max(0.84, ratio)))
+      setObjectPos('50% 14%')
     }
   }
 
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase() || '')
+    .join('')
+
   return (
     <div
-      className={`mx-photo-wrap ${variant === 'hero' ? 'mx-photo-wrap--hero' : ''} ${className}`}
+      className={`hc-photo-wrap ${
+        variant === 'compact-row'
+          ? 'hc-photo-wrap--row'
+          : variant === 'hero'
+            ? 'hc-photo-wrap--hero'
+            : ''
+      } ${className}`}
       style={{
         aspectRatio,
         ...(vtName ? { viewTransitionName: vtName } : {}),
@@ -75,27 +121,48 @@ export function FullBleedPortrait({
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
+          referrerPolicy="no-referrer"
           onLoad={handleLoad}
           onError={() => setFailed(true)}
-          className="mx-photo-depth"
+          style={{ objectPosition: objectPos }}
+          className="hc-photo-img"
           draggable={false}
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[#F3F2EF]">
-          {emptyMode === 'user-icon' || !name.trim() ? (
-            <User className={variant === 'hero' ? 'h-16 w-16 text-[#596273]/45' : 'h-12 w-12 text-[#596273]/45'} strokeWidth={1.3} aria-hidden="true" />
+        <div
+          className="flex h-full w-full items-center justify-center"
+          style={{
+            background:
+              'linear-gradient(145deg, #E5F3EF 0%, #F7F6F2 60%, #E7F0FA 100%)',
+          }}
+        >
+          {emptyMode === 'user-icon' || !initials ? (
+            <User
+              className={
+                variant === 'compact-row'
+                  ? 'h-8 w-8 text-[#123D3B]/45'
+                  : variant === 'hero'
+                    ? 'h-16 w-16 text-[#123D3B]/40'
+                    : 'h-12 w-12 text-[#123D3B]/40'
+              }
+              strokeWidth={1.3}
+              aria-hidden="true"
+            />
           ) : (
-            <span className="font-display text-5xl font-bold text-[#11131A]/45" aria-hidden="true">
-              {name.trim().slice(0, 1).toUpperCase()}
+            <span
+              className={`font-display font-bold tracking-[-0.03em] text-[#123D3B]/75 ${
+                variant === 'compact-row'
+                  ? 'text-xl'
+                  : variant === 'hero'
+                    ? 'text-6xl'
+                    : 'text-4xl'
+              }`}
+              aria-hidden="true"
+            >
+              {initials}
             </span>
           )}
         </div>
-      )}
-
-      {showHoverArrow && (
-        <span className="mx-corner-arrow" aria-hidden="true">
-          <ArrowUpRight className="h-4 w-4" />
-        </span>
       )}
     </div>
   )

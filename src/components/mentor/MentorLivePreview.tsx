@@ -34,10 +34,10 @@ function summarizeAvailability(
 ): string | null {
   const active = rules.filter(r => r.enabled)
   if (active.length === 0) return null
-  if (active.length === 7) return 'Available daily'
+  if (active.length === 7) return 'Daily'
   const sorted = [...active].sort((a, b) => a.weekday - b.weekday)
   if (sorted.length <= 2) return sorted.map(r => SHORT_DAYS[r.weekday]).join(' & ')
-  return `${active.length} days open`
+  return `${active.length} days/wk`
 }
 
 function formatMiniPrice(cents: number, currency = 'INR') {
@@ -47,9 +47,9 @@ function formatMiniPrice(cents: number, currency = 'INR') {
 }
 
 /**
- * Live Profile Canvas using the EXACT full-bleed MentorDiscoveryCard plus a
- * discreet [Card preview] / [Profile preview] toggle. Zero colored photo
- * surrounds, zero theme labels, zero private fields, zero fake Verified badge.
+ * Live Profile Canvas matching the exact v5 full-bleed MentorDiscoveryCard
+ * plus a discreet Card / Profile preview toggle. Zero private fields, zero
+ * fake Verified badge, zero exposed theme names.
  */
 export function MentorLivePreview(props: MentorLivePreviewProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -102,57 +102,61 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
   const availabilitySummary = summarizeAvailability(props.availability)
 
   const renderProfileMini = () => (
-    <div className="rounded-3xl border border-[#E7E8EC] bg-white overflow-hidden shadow-[0_8px_28px_rgba(17,19,26,0.05)]">
+    <div className="rounded-[1.25rem] border border-[#E5E7E8] bg-white overflow-hidden shadow-[0_6px_22px_rgba(22,27,34,0.04)]">
       <FullBleedPortrait
         src={props.photoUrl || null}
         alt="Your profile portrait preview"
         name={props.name}
-        variant="compact"
+        variant="directory"
         emptyMode="user-icon"
         eager
       />
-      <div className="p-5 space-y-3.5">
+      <div className="p-4.5 space-y-3">
         <div>
-          <p className="font-display font-bold text-[19px] text-[#11131A] leading-tight">
-            {props.name.trim() || <span className="text-[#596273] italic font-medium">Your name</span>}
+          <p className="font-display font-bold text-[18px] text-[#161B22] leading-tight">
+            {props.name.trim() || (
+              <span className="text-[#59636E] italic font-medium">Your name</span>
+            )}
           </p>
-          <p className="mt-1 text-[13px] text-[#596273]">
+          <p className="mt-1 text-[13px] text-[#59636E]">
             {props.role.trim() || 'Your professional headline'}
             {props.company?.trim() ? ` · ${props.company.trim()}` : ''}
           </p>
         </div>
 
-        <p className="text-[13px] leading-relaxed text-[#343842] line-clamp-3">
+        <p className="text-[13px] leading-relaxed text-[#303741] line-clamp-3">
           {props.intro.trim() || 'Your short introduction appears here as you write it.'}
         </p>
 
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-[#596273] pt-2 border-t border-[#E7E8EC]">
-          {props.location?.trim() && (
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="h-3.5 w-3.5" style={{ color: accent.primary }} aria-hidden="true" />
-              {props.location}
-            </span>
-          )}
-          {props.languages.length > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <Globe className="h-3.5 w-3.5" style={{ color: accent.primary }} aria-hidden="true" />
-              {props.languages.slice(0, 2).join(' · ')}
-            </span>
-          )}
-        </div>
+        {(props.location?.trim() || props.languages.length > 0) && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-[#59636E] pt-2.5 border-t border-[#E5E7E8]">
+            {props.location?.trim() && (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5" style={{ color: accent.primary }} aria-hidden="true" />
+                {props.location}
+              </span>
+            )}
+            {props.languages.length > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <Globe className="h-3.5 w-3.5" style={{ color: accent.primary }} aria-hidden="true" />
+                {props.languages.slice(0, 2).join(' · ')}
+              </span>
+            )}
+          </div>
+        )}
 
         {displayServices.length > 0 && (
-          <div className="rounded-2xl border border-[#E7E8EC] bg-[#FAFAF8] p-3 flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-[#E5E7E8] bg-[#FAF9F6] p-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[12.5px] font-display font-bold text-[#11131A] truncate">
+              <p className="text-[12.5px] font-display font-bold text-[#161B22] truncate">
                 {displayServices[0].title || '1:1 Session'}
               </p>
-              <p className="text-[11px] text-[#596273] inline-flex items-center gap-1">
+              <p className="text-[11px] text-[#59636E] inline-flex items-center gap-1">
                 <Clock className="h-3 w-3" aria-hidden="true" />
                 {displayServices[0].durationMinutes} min · Google Meet
               </p>
             </div>
-            <span className="font-display font-bold text-[13.5px] text-[#11131A] shrink-0">
+            <span className="font-display font-bold text-[13.5px] text-[#161B22] shrink-0 tabular-nums">
               {formatMiniPrice(displayServices[0].priceCents, displayServices[0].currency) || 'Set price'}
             </span>
           </div>
@@ -165,30 +169,29 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
     <div className="space-y-3.5">
       {!hideTopRow && (
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#11131A]">
-            <Eye className="h-3.5 w-3.5 text-[#5146E5]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#123D3B]">
+            <Eye className="h-3.5 w-3.5 text-[#176B67]" aria-hidden="true" />
             Live preview
           </span>
-          <span className="text-[11.5px] font-semibold text-[#596273] tabular-nums">
-            {filledCount}/5 essentials
+          <span className="text-[11.5px] font-medium text-[#59636E] tabular-nums">
+            {filledCount}/5 complete
           </span>
         </div>
       )}
 
-      {/* Discreet Card / Profile toggle */}
       <div
         role="group"
         aria-label="Preview format"
-        className="grid grid-cols-2 rounded-full border border-[#E7E8EC] bg-[#F3F2EF] p-0.5"
+        className="grid grid-cols-2 rounded-lg border border-[#E5E7E8] bg-[#F7F6F2] p-0.5"
       >
         <button
           type="button"
           onClick={() => setMode('card')}
           aria-pressed={mode === 'card'}
-          className={`rounded-full py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
+          className={`rounded-md py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
             mode === 'card'
-              ? 'bg-white text-[#11131A] shadow-sm'
-              : 'text-[#596273] hover:text-[#11131A]'
+              ? 'bg-white text-[#161B22] shadow-xs'
+              : 'text-[#59636E] hover:text-[#161B22]'
           }`}
         >
           Card preview
@@ -197,10 +200,10 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
           type="button"
           onClick={() => setMode('profile')}
           aria-pressed={mode === 'profile'}
-          className={`rounded-full py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
+          className={`rounded-md py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
             mode === 'profile'
-              ? 'bg-white text-[#11131A] shadow-sm'
-              : 'text-[#596273] hover:text-[#11131A]'
+              ? 'bg-white text-[#161B22] shadow-xs'
+              : 'text-[#59636E] hover:text-[#161B22]'
           }`}
         >
           Profile preview
@@ -210,7 +213,7 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
       {mode === 'card' ? (
         <MentorDiscoveryCard
           mentor={previewMentor}
-          density="comfortable"
+          variant="directory"
           previewMode
           availabilitySummary={availabilitySummary}
         />
@@ -218,10 +221,10 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
         renderProfileMini()
       )}
 
-      <p className="flex items-start gap-2 rounded-2xl border border-[#E7E8EC] bg-white px-3.5 py-3 text-[11.5px] text-[#596273] leading-relaxed">
-        <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#123C32]" aria-hidden="true" />
+      <p className="flex items-start gap-2 text-[11.5px] text-[#59636E] leading-relaxed px-1">
+        <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#176B67]" aria-hidden="true" />
         <span>
-          Email, credentials, payout details, and review status always stay strictly private.
+          Email, credentials, payout details, and review status always stay private.
         </span>
       </p>
     </div>
@@ -229,7 +232,7 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
 
   return (
     <>
-      <div className="lg:hidden mb-6 rounded-2xl border border-[#E7E8EC] bg-white overflow-hidden">
+      <div className="lg:hidden mb-6 rounded-xl border border-[#E5E7E8] bg-white overflow-hidden">
         <button
           type="button"
           onClick={() => setMobileOpen(v => !v)}
@@ -237,41 +240,41 @@ export function MentorLivePreview(props: MentorLivePreviewProps) {
           className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-[#F3F2EF] overflow-hidden shrink-0 flex items-center justify-center font-display font-bold text-sm text-[#11131A]">
+            <div className="h-9 w-9 rounded-lg bg-[#E5F3EF] overflow-hidden shrink-0 flex items-center justify-center font-display font-bold text-sm text-[#123D3B]">
               {props.photoUrl ? (
                 <img src={props.photoUrl} alt="" className="h-full w-full object-cover object-top" />
               ) : props.name?.trim() ? (
                 props.name.trim().slice(0, 1).toUpperCase()
               ) : (
-                <User className="h-4 w-4 text-[#596273]" aria-hidden="true" />
+                <User className="h-4 w-4 text-[#123D3B]" aria-hidden="true" />
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-[#11131A] truncate">
-                Live preview · {filledCount}/5 essentials
+              <p className="text-xs font-bold text-[#161B22] truncate">
+                Live preview · {filledCount}/5 complete
               </p>
-              <p className="text-[11px] text-[#596273] truncate">
+              <p className="text-[11px] text-[#59636E] truncate">
                 {props.name?.trim() || 'Your name'}
                 {props.role?.trim() ? ` · ${props.role.trim()}` : ''}
               </p>
             </div>
           </div>
           {mobileOpen ? (
-            <ChevronUp className="h-4 w-4 text-[#11131A] shrink-0" aria-hidden="true" />
+            <ChevronUp className="h-4 w-4 text-[#161B22] shrink-0" aria-hidden="true" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-[#11131A] shrink-0" aria-hidden="true" />
+            <ChevronDown className="h-4 w-4 text-[#161B22] shrink-0" aria-hidden="true" />
           )}
         </button>
 
         {mobileOpen && (
-          <div className="border-t border-[#E7E8EC] bg-[#FAFAF8] p-4">
+          <div className="border-t border-[#E5E7E8] bg-[#FAF9F6] p-4">
             {renderBody(true)}
           </div>
         )}
       </div>
 
       <div className="hidden lg:block">
-        <div className="max-w-[356px] ml-auto">
+        <div className="max-w-[310px] ml-auto">
           {renderBody(false)}
         </div>
       </div>

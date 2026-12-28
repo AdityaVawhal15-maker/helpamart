@@ -28,7 +28,8 @@ import {
 } from '@/components/ui/MentorshipLanguageSelector'
 import type { MentorLanguageEntry } from '@/i18n/catalogue'
 import RevenueAgreementCard from '@/components/mentor/RevenueAgreementCard'
-import { MentorCinematicIntro } from '@/components/mentor/MentorCinematicIntro'
+import { BecomeMentorHero } from '@/components/mentor/BecomeMentorHero'
+import { BecomeMentorScrollStory } from '@/components/mentor/BecomeMentorScrollStory'
 import { MentorLivePreview } from '@/components/mentor/MentorLivePreview'
 import '@/components/mentor/mentorExperience.css'
 
@@ -56,11 +57,11 @@ const FORMATS = [
 ]
 
 const STEPS = [
-  { n: 1, title: 'Identity', subtitle: 'Name, email, photo & headline' },
-  { n: 2, title: 'Expertise', subtitle: 'Topics, skills, background & languages' },
-  { n: 3, title: 'Sessions', subtitle: 'Offerings, pricing & schedule' },
+  { n: 1, title: 'About you', subtitle: 'Name, email, photo & headline' },
+  { n: 2, title: 'Your expertise', subtitle: 'Topics, skills, background & languages' },
+  { n: 3, title: 'Your sessions', subtitle: 'Offerings, pricing & schedule' },
   { n: 4, title: 'Preview', subtitle: 'Review your public profile' },
-  { n: 5, title: 'Review', subtitle: 'Confirm & submit' },
+  { n: 5, title: 'Review and submit', subtitle: 'Confirm & submit' },
 ]
 
 const DEFAULT_AVAIL: AvailRule[] = [
@@ -607,23 +608,45 @@ function Onboarding() {
   const progressPct = Math.round(((step + 1) / STEPS.length) * 100)
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#FAFAF8] text-[#11131A]">
-      <MentorCinematicIntro
+    <main id="main-content" className="min-h-screen bg-[#FAF9F6] text-[#161B22]">
+      <BecomeMentorHero
         hasDraft={hasDraft}
         onStart={scrollToWorkspace}
         onHowItWorks={() => {
-          const target = document.getElementById('mentor-workspace')
+          const target = document.getElementById('how-mentoring-works')
           target?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
         }}
       />
 
+      <BecomeMentorScrollStory onJumpToWorkspace={scrollToWorkspace} />
+
       <section
         id="mentor-workspace"
         ref={workspaceRef}
-        className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 py-10 lg:py-14 scroll-mt-20"
+        className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 py-12 lg:py-16 scroll-mt-20"
       >
+        {/* Warm Welcoming Workspace Introduction */}
+        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#176B67] mb-1.5">
+              Mentor application
+            </p>
+            <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.1] text-[clamp(1.75rem,1.3rem+1.3vw,2.35rem)] text-[#161B22]">
+              {hasDraft
+                ? "Welcome back. Let's continue where you left off."
+                : "Let's build your mentor profile."}
+            </h2>
+            <p className="mt-1.5 text-[15px] text-[#59636E]">
+              Start with the essentials. You can review everything before submitting.
+            </p>
+          </div>
+          <span className="text-[12.5px] font-semibold text-[#123D3B] tabular-nums shrink-0">
+            Step {step + 1} of {STEPS.length} · {progressPct}%
+          </span>
+        </div>
+
         {/* Slim horizontal chapter progress rail */}
-        <div className="mb-8 rounded-2xl border border-[#E7E8EC] bg-white px-4 py-3.5 sm:px-5 shadow-[0_2px_12px_rgba(17,19,26,0.03)]">
+        <div className="mb-8 rounded-xl border border-[#E5E7E8] bg-white px-4 py-3 sm:px-5">
           <div className="flex items-center justify-between gap-4 mb-2.5">
             <nav aria-label="Onboarding steps" className="overflow-x-auto no-scrollbar">
               <ol className="flex items-center gap-1.5 sm:gap-2 min-w-max">
@@ -637,12 +660,12 @@ function Onboarding() {
                         onClick={() => i < step && goToStep(i)}
                         disabled={i > step}
                         aria-current={isCurrent ? 'step' : undefined}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[32px] text-[12px] font-semibold transition-colors ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-[34px] text-[12.5px] font-semibold transition-colors ${
                           isCurrent
-                            ? 'bg-[#11131A] text-white'
+                            ? 'bg-[#123D3B] text-white'
                             : isDone
-                              ? 'bg-[#E8E8FF] text-[#4035BC] cursor-pointer hover:bg-[#dcdbff]'
-                              : 'text-[#596273] cursor-default'
+                              ? 'bg-[#E5F3EF] text-[#123D3B] cursor-pointer hover:bg-[#d5ece5]'
+                              : 'text-[#59636E] cursor-default'
                         }`}
                       >
                         <span className="font-display text-[11px] font-bold tabular-nums">
@@ -652,16 +675,20 @@ function Onboarding() {
                       </button>
                     </li>
                   )
-              })}
-            </ol>
+                })}
+              </ol>
             </nav>
-            <span className="hidden sm:inline text-[11.5px] font-semibold text-[#596273] tabular-nums shrink-0">
-              {progressPct}%
-            </span>
           </div>
-          <div className="mx-progress-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Mentor onboarding progress">
+          <div
+            className="hc-progress-track"
+            role="progressbar"
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Mentor onboarding progress"
+          >
             <div
-              className="mx-progress-fill"
+              className="hc-progress-fill"
               style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }}
             />
           </div>
@@ -689,14 +716,14 @@ function Onboarding() {
             </div>
 
             {!user && (
-              <div className="mb-6 rounded-2xl border border-ink/12 bg-lavender/45 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-xs sm:text-sm text-ink">
-                  Your progress saves automatically in this browser.{' '}
-                  <span className="text-secondary">Sign in anytime to publish to your account.</span>
+              <div className="mb-6 rounded-xl border border-[#B8D8D1] bg-[#E5F3EF]/55 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-[13px] text-[#161B22]">
+                  Drafts save locally in this browser.{' '}
+                  <span className="text-[#303741]">Sign in anytime to submit to your account.</span>
                 </p>
                 <Link
                   to="/login?next=/become-a-mentor"
-                  className="text-xs font-bold text-ink underline shrink-0"
+                  className="text-[12.5px] font-semibold text-[#123D3B] underline underline-offset-4 shrink-0"
                 >
                   Sign in →
                 </Link>
@@ -722,7 +749,7 @@ function Onboarding() {
                       subtitle="Give future mentees a reason to start a conversation."
                     />
 
-                    <div className="mx-field-card p-6 sm:p-8 space-y-6">
+                    <div className="hc-workspace-surface p-6 sm:p-8 space-y-6">
                       <div>
                         <p className="field-label">Profile photograph</p>
                         <PhotoCropUpload
@@ -881,7 +908,7 @@ function Onboarding() {
                 )}
 
                 {step === 1 && (
-                  <div className="mx-field-card mt-6 p-6 sm:p-8 space-y-4">
+                  <div className="hc-workspace-surface mt-6 p-6 sm:p-8 space-y-4">
                     <p className="field-label mb-0">Professional links <span className="font-normal text-secondary">(optional)</span></p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <label className="field-label">LinkedIn profile<input type="url" placeholder="https://linkedin.com/in/..." className="field-input mt-1.5" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
@@ -984,7 +1011,7 @@ function Onboarding() {
                   onClick={saveAndContinue}
                   disabled={saving}
                   enterKeyHint="next"
-                  className="btn-ink active:scale-[0.98]"
+                  className="hc-btn-teal"
                 >
                   {saving ? (
                     <>
@@ -1041,17 +1068,17 @@ function StepHeading({
 }) {
   return (
     <div>
-      <p className="text-xs font-bold uppercase tracking-[0.16em] text-secondary mb-2">
+      <p className="text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#176B67] mb-1.5">
         Step {stepNumber}
       </p>
       <h2
         ref={refProp}
         tabIndex={-1}
-        className="text-editorial-lg font-display text-ink outline-none"
+        className="font-display font-bold tracking-[-0.028em] leading-[1.1] text-[clamp(1.65rem,1.25rem+1.1vw,2.1rem)] text-[#161B22] outline-none"
       >
         {title}
       </h2>
-      <p className="mt-2 text-sm sm:text-base text-secondary">{subtitle}</p>
+      <p className="mt-1.5 text-[14.5px] text-[#59636E]">{subtitle}</p>
     </div>
   )
 }
@@ -1112,7 +1139,7 @@ function StepExpertise({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <StepHeading
         refProp={refProp}
         stepNumber="02"
@@ -1120,8 +1147,9 @@ function StepExpertise({
         subtitle="Select your areas of focus, skills, languages, and a concise intro."
       />
 
-      {/* Areas of expertise */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-4">
+      <div className="hc-workspace-surface divide-y divide-[#E5E7E8]">
+        {/* Areas of expertise */}
+        <div className="p-6 sm:p-8 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <p className="field-label mb-0">
             Areas of expertise <span aria-hidden="true">*</span>
@@ -1198,8 +1226,8 @@ function StepExpertise({
         )}
       </div>
 
-      {/* Skills */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-4">
+        {/* Skills */}
+        <div className="p-6 sm:p-8 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <p className="field-label mb-0">Specific skills</p>
           <span className="text-xs font-semibold text-secondary">{skills.length} selected</span>
@@ -1270,8 +1298,8 @@ function StepExpertise({
         </div>
       </div>
 
-      {/* Professional experience & Qualifications */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-6">
+        {/* Professional experience & Qualifications */}
+        <div className="p-6 sm:p-8 space-y-6">
         <div>
           <label htmlFor="years-exp-input" className="field-label">
             Years of relevant experience
@@ -1305,8 +1333,8 @@ function StepExpertise({
         />
       </div>
 
-      {/* Languages */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8">
+        {/* Languages */}
+        <div className="p-6 sm:p-8">
         <MentorshipLanguageSelector
           value={languageEntries}
           onChange={onChangeLanguageEntries}
@@ -1318,8 +1346,8 @@ function StepExpertise({
         )}
       </div>
 
-      {/* Short introduction & About */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-5">
+        {/* Short introduction & About */}
+        <div className="p-6 sm:p-8 space-y-5">
         <div>
           <label htmlFor="mentor-intro" className="field-label">
             Short introduction <span aria-hidden="true">*</span>{' '}
@@ -1356,6 +1384,7 @@ function StepExpertise({
             className="field-input field-textarea"
           />
         </div>
+      </div>
       </div>
     </div>
   )
@@ -2038,7 +2067,7 @@ function StepSubmit({
               type="button"
               onClick={onSubmitLive}
               disabled={!ready || publishing}
-              className="btn-ink w-full sm:w-auto disabled:opacity-50"
+              className="hc-btn-teal w-full sm:w-auto"
             >
               {publishing ? (
                 <>

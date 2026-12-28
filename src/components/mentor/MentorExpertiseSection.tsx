@@ -11,7 +11,7 @@ import {
   Minus,
   Plus,
   Rocket,
-  Sparkles,
+  Tag,
 } from 'lucide-react'
 import type { MentorAccent } from './mentorTheme'
 
@@ -29,7 +29,7 @@ function pickIcon(label: string) {
   for (const rule of ICON_RULES) {
     if (rule.test.test(label)) return rule.Icon
   }
-  return Sparkles
+  return Tag
 }
 
 function consolidateExpertise(categories: string[], skills: string[]): string[] {
@@ -78,12 +78,12 @@ export function MentorExpertiseSection({
 
   return (
     <section aria-labelledby="expertise-heading" className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b border-[#E7E8EC]">
+      <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b border-[#E5E7E8]">
         <h2
           id="expertise-heading"
-          className="font-display font-bold text-[24px] tracking-[-0.025em] text-[#11131A]"
+          className="font-display font-bold text-[22px] tracking-[-0.025em] text-[#161B22]"
         >
-          What we can work on
+          Areas of expertise
         </h2>
 
         {remaining.length > 0 && (
@@ -91,7 +91,7 @@ export function MentorExpertiseSection({
             type="button"
             onClick={() => setExpanded(v => !v)}
             aria-expanded={expanded}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E8EC] bg-white hover:border-[#11131A] px-3.5 py-1.5 text-[12px] font-semibold text-[#11131A] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7E8] bg-white hover:border-[#123D3B] px-3.5 py-1.5 text-[12px] font-semibold text-[#161B22] transition-colors cursor-pointer"
           >
             {expanded ? (
               <>
@@ -101,7 +101,7 @@ export function MentorExpertiseSection({
             ) : (
               <>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>View all ({consolidated.length})</span>
+                <span>Show all expertise ({consolidated.length})</span>
               </>
             )}
           </button>
@@ -114,16 +114,16 @@ export function MentorExpertiseSection({
           return (
             <li
               key={topic}
-              className="flex items-center gap-3 py-3 border-b border-[#E7E8EC]/80"
+              className="flex items-center gap-3 py-3 border-b border-[#E5E7E8]/80"
             >
               <span
-                className="font-display text-[11.5px] font-bold tabular-nums w-6 shrink-0"
+                className="font-display text-[11px] font-bold tabular-nums w-5 shrink-0"
                 style={{ color: accent.primary }}
               >
                 {String(idx + 1).padStart(2, '0')}
               </span>
-              <Icon className="h-4 w-4 shrink-0 text-[#596273]" strokeWidth={1.7} aria-hidden="true" />
-              <span className="font-display font-semibold text-[14.5px] text-[#11131A]">
+              <Icon className="h-4 w-4 shrink-0 text-[#59636E]" strokeWidth={1.7} aria-hidden="true" />
+              <span className="font-display font-semibold text-[14.5px] text-[#161B22]">
                 {topic}
               </span>
             </li>
@@ -137,14 +137,14 @@ export function MentorExpertiseSection({
             initial={reduceMotion ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={reduceMotion ? undefined : { opacity: 0, height: 0 }}
-            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
             <div className="pt-2 flex flex-wrap gap-2">
               {remaining.map(topic => (
                 <span
                   key={topic}
-                  className="rounded-full bg-[#F3F2EF] px-3 py-1.5 text-[12.5px] font-medium text-[#343842]"
+                  className="rounded-md bg-[#F7F6F2] px-2.5 py-1 text-[12.5px] font-medium text-[#303741]"
                 >
                   {topic}
                 </span>

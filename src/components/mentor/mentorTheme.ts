@@ -15,58 +15,50 @@ export interface MentorAccent {
 }
 
 /**
- * Six restrained, high-contrast personal accents derived deterministically from
- * public mentor identifiers. Never exposed as visible theme labels to visitors,
- * never used as colored frames around portraits, and requires zero DB changes.
+ * Five restrained, WCAG AA-accessible personal accents derived deterministically
+ * from public mentor identifiers. Never exposed as visible theme labels, never
+ * used as colored frames around portraits, and requires zero database changes.
  */
 export const MENTOR_ACCENTS: readonly MentorAccent[] = [
   {
-    id: 'electric-indigo',
-    primary: '#5146E5',
-    deep: '#4035BC',
-    soft: '#E8E8FF',
-    border: '#C9C6FA',
-    tint: '#F5F4FF',
+    id: 'deep-teal',
+    primary: '#123D3B',
+    deep: '#0C2B29',
+    soft: '#E5F3EF',
+    border: '#B8D8D1',
+    tint: '#F3F9F7',
   },
   {
-    id: 'deep-emerald',
-    primary: '#123C32',
-    deep: '#0D2C24',
-    soft: '#E2EEE8',
-    border: '#BFD4CA',
-    tint: '#F2F7F5',
+    id: 'refined-cobalt',
+    primary: '#1D4E89',
+    deep: '#153A66',
+    soft: '#E7F0FA',
+    border: '#BDD2EC',
+    tint: '#F3F7FC',
   },
   {
-    id: 'deep-iris',
-    primary: '#4035BC',
-    deep: '#312798',
-    soft: '#EAE8FC',
-    border: '#CCC8F6',
-    tint: '#F5F4FE',
+    id: 'muted-terracotta',
+    primary: '#8F4230',
+    deep: '#6E3223',
+    soft: '#FBEADC',
+    border: '#E5C4AA',
+    tint: '#FDF6F1',
   },
   {
-    id: 'burgundy',
-    primary: '#6E1F36',
-    deep: '#561729',
-    soft: '#F4E5EA',
-    border: '#DEC0CA',
-    tint: '#FAF3F5',
+    id: 'forest-green',
+    primary: '#1F543A',
+    deep: '#163D2A',
+    soft: '#E5F2EA',
+    border: '#BBD6C6',
+    tint: '#F3F8F5',
   },
   {
-    id: 'deep-navy',
-    primary: '#1A2E52',
-    deep: '#13223D',
-    soft: '#E4ECF8',
-    border: '#C1D1E8',
-    tint: '#F3F6FB',
-  },
-  {
-    id: 'graphite',
-    primary: '#23262F',
-    deep: '#14161D',
-    soft: '#ECEEF2',
-    border: '#D0D3DB',
-    tint: '#F6F7F9',
+    id: 'deep-plum',
+    primary: '#572C5C',
+    deep: '#412045',
+    soft: '#EEEAFB',
+    border: '#D1C5E6',
+    tint: '#F7F4FB',
   },
 ] as const
 
@@ -90,16 +82,16 @@ export function getMentorAccent(identifier?: string | null): MentorAccent {
 
 export function mentorAccentVars(accent: MentorAccent): CSSProperties {
   return {
-    '--mx-accent': accent.primary,
-    '--mx-accent-deep': accent.deep,
-    '--mx-accent-soft': accent.soft,
-    '--mx-accent-border': accent.border,
-    '--mx-accent-tint': accent.tint,
+    '--hc-accent': accent.primary,
+    '--hc-accent-deep': accent.deep,
+    '--hc-accent-soft': accent.soft,
+    '--hc-accent-border': accent.border,
+    '--hc-accent-tint': accent.tint,
   } as CSSProperties
 }
 
 export function portraitTransitionName(slug?: string | null): string | undefined {
   if (!slug) return undefined
   const safe = slug.toLowerCase().replace(/[^a-z0-9_-]/g, '-')
-  return safe ? `mx-portrait-${safe}` : undefined
+  return safe ? `hc-portrait-${safe}` : undefined
 }

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { motion, useInView, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
   ArrowUpRight,
-  Search,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { DISCOVERY_AREAS } from '@/data/taxonomy'
@@ -19,7 +18,8 @@ import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 import { MentorCardSkeleton } from '@/components/ui/LoadingSkeleton'
-import { MentorDiscoveryCard, getDiscoveryGridClass } from '@/components/mentor/MentorDiscoveryCard'
+import { MentorDiscoveryCard } from '@/components/mentor/MentorDiscoveryCard'
+import { HomeMentorGallery } from '@/components/mentor/HomeMentorGallery'
 import type { Mentor } from '@/types'
 
 const HOW_STEPS = [
@@ -102,7 +102,6 @@ function parseArr(val: unknown): any[] {
 }
 
 export default function Home() {
-  const navigate = useNavigate()
   const reduce = useReducedMotion()
   const heroSectionRef = useRef<HTMLElement>(null)
   const heroMotion = useHeroMotion(heroSectionRef)
@@ -243,22 +242,10 @@ export default function Home() {
           m.skills.some(s => s.toLowerCase().includes(q)),
       )
     }
-    return list.slice(0, 4)
+    return list.slice(0, 8)
   }, [baseMentors, selectedAreaId, searchQuery])
 
   const heroMentors = baseMentors.slice(0, 3)
-
-  function handleHeroSearchSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    const next = new URLSearchParams()
-    if (searchQuery.trim()) next.set('q', searchQuery.trim())
-    if (selectedAreaId !== 'all') {
-      const area = DISCOVERY_AREAS.find(a => a.id === selectedAreaId)
-      if (area) next.set('category', area.matchCategories[0])
-    }
-    const qs = next.toString()
-    navigate(qs ? `/find-mentor?${qs}` : '/find-mentor')
-  }
 
   return (
     <main id="main-content" className="bg-ivory text-ink overflow-x-clip">
@@ -363,119 +350,65 @@ export default function Home() {
       <MentorEffectSection />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          3. FIND A MENTOR — DISCOVERY PREVIEW
+          3. MEET YOUR MENTORS — EDITORIAL HORIZONTAL GALLERY
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-white py-20 lg:py-28 border-b border-warm-grey">
-        <div className="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-10">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-10">
-            <div className="max-w-2xl">
-              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary mb-4">
-                <span className="h-2 w-2 rounded-full bg-ink" aria-hidden="true" />
-                Find a Mentor
+      <section className="bg-[#FAF9F6] py-16 lg:py-22 border-b border-[#E5E7E8]">
+        <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between mb-8">
+            <div className="max-w-xl">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#176B67] mb-2.5">
+                Meet your mentors
               </p>
-              <h2 className="text-editorial-lg font-display text-ink">
-                Find someone who&apos;s already walked the path.
+              <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.08] text-[clamp(2rem,1.45rem+1.6vw,2.9rem)] text-[#161B22]">
+                Real people.
+                <br />
+                <span className="font-serif-accent italic font-normal text-[#123D3B]">
+                  Meaningful guidance.
+                </span>
               </h2>
-              <p className="mt-3 text-editorial-body text-secondary">
-                Whatever you&apos;re working towards, meet someone who can help you move forward.
+              <p className="mt-2.5 text-[15.5px] leading-[1.55] text-[#59636E]">
+                Find the right guidance for wherever you are in your journey.
               </p>
             </div>
 
             <Link
               to="/find-mentor"
-              className="btn-outline self-start lg:self-auto"
+              className="group inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-[#E5E7E8] bg-white hover:border-[#123D3B] hover:text-[#123D3B] px-5 min-h-[42px] text-[13.5px] font-display font-semibold text-[#161B22] transition-colors shrink-0"
             >
-              Open mentor marketplace <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <span>Explore all mentors</span>
+              <ArrowUpRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
             </Link>
-          </div>
-
-          {/* Search Experience */}
-          <search>
-            <form
-              onSubmit={handleHeroSearchSubmit}
-              className="rounded-3xl border border-warm-grey bg-ivory p-3 sm:p-4 mb-6"
-            >
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="relative flex-1 flex items-center bg-white rounded-2xl border border-warm-grey focus-within:border-ink transition-colors">
-                  <Search className="h-5 w-5 text-secondary ml-4 shrink-0" aria-hidden="true" />
-                  <label htmlFor="home-mentor-search" className="visually-hidden">
-                    What would you like guidance with?
-                  </label>
-                  <input
-                    id="home-mentor-search"
-                    type="search"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="What would you like guidance with?"
-                    className="w-full bg-transparent px-3.5 py-3.5 text-base text-ink placeholder:text-muted outline-none min-h-[48px]"
-                  />
-                </div>
-                <button type="submit" className="btn-ink shrink-0">
-                  Search mentors
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </form>
-          </search>
-
-          {/* 8-Domain Category Filter Strip */}
-          <div
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-4 mb-8 border-b border-warm-grey"
-            role="group"
-            aria-label="Filter mentors by domain"
-          >
-            <button
-              type="button"
-              onClick={() => setSelectedAreaId('all')}
-              aria-pressed={selectedAreaId === 'all'}
-              className={`pill ${selectedAreaId === 'all' ? 'pill-active' : ''}`}
-            >
-              All areas
-            </button>
-            {DISCOVERY_AREAS.map(area => (
-              <button
-                key={area.id}
-                type="button"
-                onClick={() => setSelectedAreaId(area.id === selectedAreaId ? 'all' : area.id)}
-                aria-pressed={selectedAreaId === area.id}
-                className={`pill ${selectedAreaId === area.id ? 'pill-active' : ''}`}
-              >
-                {area.shortLabel}
-              </button>
-            ))}
           </div>
 
           {/* Transparent Demo Indicator when previewing */}
           {isPreviewMode && (
-            <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-ink/12 bg-lavender/45 px-5 py-3.5">
-              <p className="text-xs sm:text-sm text-ink">
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#B8D8D1] bg-[#E5F3EF]/60 px-4 py-3">
+              <p className="text-xs sm:text-[13px] text-[#161B22]">
                 <strong className="font-semibold">Demonstration preview:</strong> Showing sample
-                mentor profiles to illustrate the discovery layout. Live published mentors will
-                appear here automatically.
+                mentor profiles. Live published mentors appear here automatically.
               </p>
               <Link
                 to="/become-a-mentor"
-                className="text-xs font-bold text-ink underline shrink-0"
+                className="text-xs font-semibold text-[#123D3B] underline shrink-0"
               >
                 Create a mentor profile →
               </Link>
             </div>
           )}
 
-          {/* Mentor Cards Grid */}
+          {/* Horizontal Editorial Mentor Gallery */}
           {mentorsLoading ? (
-            <div className={getDiscoveryGridClass(3, 'comfortable')}>
-              {Array.from({ length: 3 }).map((_, i) => (
-                <MentorCardSkeleton key={i} density="comfortable" />
+            <HomeMentorGallery count={4} label="Loading mentors">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="hc-home-slide">
+                  <MentorCardSkeleton variant="home" />
+                </div>
               ))}
-            </div>
+            </HomeMentorGallery>
           ) : filteredPreviewMentors.length === 0 ? (
-            <div className="rounded-3xl border border-warm-grey bg-ivory p-12 text-center">
-              <p className="text-card-title font-display text-ink">
-                No profiles matched that filter yet.
-              </p>
-              <p className="mt-2 text-sm text-secondary max-w-md mx-auto">
-                Clear the search or explore another mentorship domain to browse available profiles.
+            <div className="rounded-2xl border border-[#E5E7E8] bg-white p-10 text-center">
+              <p className="font-display font-semibold text-[17px] text-[#161B22]">
+                No mentors available yet.
               </p>
               <button
                 type="button"
@@ -483,45 +416,43 @@ export default function Home() {
                   setSearchQuery('')
                   setSelectedAreaId('all')
                 }}
-                className="btn-ink mt-6"
+                className="hc-btn-teal mt-4 !min-h-[40px] !text-xs"
               >
                 Reset filters
               </button>
             </div>
           ) : (
-            <>
-              <motion.div
-                key={`${selectedAreaId}-${searchQuery.trim()}-${isPreviewMode}`}
-                initial={reduce ? false : { opacity: 0.25 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className={getDiscoveryGridClass(filteredPreviewMentors.length, 'comfortable')}
+            <motion.div
+              key={`${selectedAreaId}-${searchQuery.trim()}-${isPreviewMode}`}
+              initial={reduce ? false : { opacity: 0.3 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <HomeMentorGallery
+                count={filteredPreviewMentors.length}
+                label="Featured mentors"
               >
                 {filteredPreviewMentors.map((mentor, idx) => (
                   <motion.div
                     key={mentor.id}
-                    initial={reduce ? false : { opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.34, delay: idx * 0.055, ease: [0.22, 1, 0.36, 1] }}
-                    className="h-full"
+                    role="group"
+                    aria-roledescription="slide"
+                    aria-label={`${idx + 1} of ${filteredPreviewMentors.length}`}
+                    initial={reduce ? false : { opacity: 0, y: 10 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{
+                      duration: 0.34,
+                      delay: Math.min(idx * 0.05, 0.2),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="hc-home-slide"
                   >
-                    <MentorDiscoveryCard mentor={mentor} density="comfortable" />
+                    <MentorDiscoveryCard mentor={mentor} variant="home" eager={idx < 4} />
                   </motion.div>
                 ))}
-              </motion.div>
-              <div className="mt-10 flex flex-col items-center text-center gap-3">
-                <p className="text-sm text-secondary max-w-md">
-                  Find the right guidance for wherever you are in your journey.
-                </p>
-                <Link
-                  to="/find-mentor"
-                  className="btn-ink group"
-                >
-                  Explore all mentors
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                </Link>
-              </div>
-            </>
+              </HomeMentorGallery>
+            </motion.div>
           )}
         </div>
       </section>

@@ -28,9 +28,9 @@ export interface MentorIdentityProps {
 }
 
 /**
- * Left personal identity column for The Personal Edition (/mentor/:slug).
- * Full-bleed edge-to-edge portrait with zero colored matte, zero exposed theme
- * label, and mentor name presented once with refined typography.
+ * Left sticky personal identity column for /mentor/:slug (v5).
+ * Full-bleed edge-to-edge portrait, restrained personal accent, zero colored
+ * surrounds, zero exposed theme labels, zero duplicate info.
  */
 export function MentorIdentity({
   mentor,
@@ -58,27 +58,27 @@ export function MentorIdentity({
     <motion.aside
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: EASE }}
+      transition={{ duration: 0.42, ease: EASE }}
       className="space-y-5"
       aria-label="Mentor identity"
     >
       <div className="flex items-center justify-between gap-2">
         <Link
           to="/find-mentor"
-          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#596273] hover:text-[#11131A] transition-colors"
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#59636E] hover:text-[#123D3B] transition-colors"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           All mentors
         </Link>
         {isDemo && (
-          <span className="rounded-full bg-[#F3F2EF] border border-[#E7E8EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#596273]">
+          <span className="rounded-md bg-[#F7F6F2] border border-[#E5E7E8] px-2 py-0.5 text-[11px] font-semibold text-[#59636E]">
             Demo Preview
           </span>
         )}
       </div>
 
-      {/* Edge-to-edge portrait — zero colored surround, zero extra rectangle */}
-      <div className="max-w-[360px] mx-auto lg:mx-0">
+      {/* Full-bleed natural portrait — zero matte, zero colored frame */}
+      <div className="max-w-[340px] mx-auto lg:mx-0">
         <FullBleedPortrait
           src={mentor.photoUrl}
           alt={mentor.name}
@@ -89,10 +89,18 @@ export function MentorIdentity({
         />
       </div>
 
-      {/* Single authoritative identity presentation */}
+      {/* Authoritative Single Identity Presentation */}
       <div className="space-y-3">
         <div>
-          <h1 className="font-display font-bold tracking-[-0.03em] leading-[1.08] text-[clamp(1.9rem,1.4rem+1.4vw,2.55rem)] text-[#11131A]">
+          <span
+            className="block h-[2.5px] w-9 rounded-full mb-3"
+            style={{ backgroundColor: accent.primary }}
+            aria-hidden="true"
+          />
+          <h1
+            tabIndex={-1}
+            className="font-display font-bold tracking-[-0.032em] leading-[1.07] text-[clamp(1.95rem,1.4rem+1.4vw,2.6rem)] text-[#161B22] outline-none"
+          >
             {mentor.name}
             {isVerified && (
               <BadgeCheck
@@ -104,52 +112,57 @@ export function MentorIdentity({
             )}
           </h1>
 
-          <p className="mt-1.5 text-[14.5px] leading-[1.48] font-medium text-[#343842]">
-            {mentor.role}
-            {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
-          </p>
+          {mentor.role && (
+            <p className="mt-2 text-[14.5px] leading-[1.5] font-medium text-[#303741]">
+              {mentor.role}
+              {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
+            </p>
+          )}
 
           {hasRealReviews && (
-            <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#11131A]">
-              <Star className="h-3.5 w-3.5 fill-[#11131A]" aria-hidden="true" />
+            <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#161B22]">
+              <Star className="h-3.5 w-3.5 fill-[#161B22]" aria-hidden="true" />
               {mentor.rating?.toFixed(1)}
-              <span className="font-normal text-[#596273]">({mentor.reviewCount} reviews)</span>
+              <span className="font-normal text-[#59636E]">({mentor.reviewCount} reviews)</span>
             </p>
           )}
         </div>
 
-        {/* Metadata */}
-        <ul className="space-y-2 pt-3 border-t border-[#E7E8EC] text-[13.5px] text-[#596273]">
-          {mentor.location && (
-            <li className="flex items-center gap-2.5">
-              <MapPin className="h-4 w-4 shrink-0" style={{ color: accent.primary }} aria-hidden="true" />
-              <span className="text-[#343842]">{mentor.location}</span>
-            </li>
-          )}
-          {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
-            <li className="flex items-center gap-2.5">
-              <Briefcase className="h-4 w-4 shrink-0" style={{ color: accent.primary }} aria-hidden="true" />
-              <span className="text-[#343842]">{mentor.yearsExperience}+ years experience</span>
-            </li>
-          )}
-          {mentor.languages?.length > 0 && (
-            <li className="flex items-start gap-2.5">
-              <Globe className="h-4 w-4 shrink-0 mt-0.5" style={{ color: accent.primary }} aria-hidden="true" />
-              <span className="text-[#343842]">{mentor.languages.join(' · ')}</span>
-            </li>
-          )}
-        </ul>
+        {(mentor.location ||
+          (typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0) ||
+          mentor.languages?.length > 0) && (
+          <ul className="space-y-2 pt-3 border-t border-[#E5E7E8] text-[13.5px] text-[#59636E]">
+            {mentor.location && (
+              <li className="flex items-center gap-2.5">
+                <MapPin className="h-4 w-4 shrink-0" style={{ color: accent.primary }} aria-hidden="true" />
+                <span className="text-[#303741]">{mentor.location}</span>
+              </li>
+            )}
+            {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
+              <li className="flex items-center gap-2.5">
+                <Briefcase className="h-4 w-4 shrink-0" style={{ color: accent.primary }} aria-hidden="true" />
+                <span className="text-[#303741]">{mentor.yearsExperience}+ years experience</span>
+              </li>
+            )}
+            {mentor.languages?.length > 0 && (
+              <li className="flex items-start gap-2.5">
+                <Globe className="h-4 w-4 shrink-0 mt-0.5" style={{ color: accent.primary }} aria-hidden="true" />
+                <span className="text-[#303741]">{mentor.languages.join(' · ')}</span>
+              </li>
+            )}
+          </ul>
+        )}
 
         {/* Share + Approved Social Links */}
         <div className="pt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleShare}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E8EC] bg-white hover:border-[#11131A] px-4 min-h-[38px] text-[12.5px] font-semibold text-[#11131A] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7E8] bg-white hover:border-[#161B22] px-4 min-h-[38px] text-[12.5px] font-semibold text-[#161B22] transition-colors cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#123C32]" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-[#123D3B]" aria-hidden="true" />
                 <span>Link copied</span>
               </>
             ) : (
@@ -165,7 +178,7 @@ export function MentorIdentity({
               href={mentor.linkedinUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E8EC] bg-white hover:border-[#11131A] px-3.5 min-h-[38px] text-[12.5px] font-semibold text-[#11131A] transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7E8] bg-white hover:border-[#161B22] px-3.5 min-h-[38px] text-[12.5px] font-semibold text-[#161B22] transition-colors"
             >
               <Linkedin className="h-3.5 w-3.5" aria-hidden="true" />
               LinkedIn
@@ -177,7 +190,7 @@ export function MentorIdentity({
               href={mentor.websiteUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E8EC] bg-white hover:border-[#11131A] px-3.5 min-h-[38px] text-[12.5px] font-semibold text-[#11131A] transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7E8] bg-white hover:border-[#161B22] px-3.5 min-h-[38px] text-[12.5px] font-semibold text-[#161B22] transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               Website

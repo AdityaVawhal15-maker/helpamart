@@ -235,7 +235,7 @@ export default function MentorProfile() {
 
   if (loading) {
     return (
-      <main id="main-content" className="min-h-screen bg-[#FAFAF8] pt-14 pb-16">
+      <main id="main-content" className="min-h-screen bg-[#FAF9F6] pt-14 pb-16">
         <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10">
           <ProfileSkeleton />
         </div>
@@ -305,7 +305,7 @@ export default function MentorProfile() {
     <main
       id="main-content"
       style={mentorAccentVars(accent)}
-      className="relative min-h-screen bg-[#FAFAF8] text-[#11131A]"
+      className="relative min-h-screen bg-[#FAF9F6] text-[#161B22]"
     >
       {/* Restrained thin scroll-progress hairline */}
       {!reduceMotion && (
@@ -319,7 +319,7 @@ export default function MentorProfile() {
       {/* THE PERSONAL EDITION — Two-Column Unified Canvas */}
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10 pt-8 pb-28 lg:pt-10 lg:pb-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-        {/* Left (~34%): Sticky Personal Identity Column */}
+          {/* Left (~34%): Sticky Personal Identity Column */}
           <div className="lg:col-span-4 lg:sticky lg:top-[96px] min-w-0">
             <MentorIdentity
               mentor={mentor}
@@ -332,22 +332,22 @@ export default function MentorProfile() {
 
           {/* RIGHT (~66%): Flowing Portfolio, Sessions & Integrated Schedule */}
           <div className="lg:col-span-8 space-y-12 min-w-0">
-            {/* Immediate Conversion Header */}
+            {/* Personal Editorial Opening — centered on mentor's real voice */}
             <motion.header
-              initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.05, ease: EASE }}
+              transition={{ duration: 0.42, delay: 0.04, ease: EASE }}
               className="space-y-4"
             >
-              <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.08] text-[clamp(1.8rem,1.25rem+1.6vw,2.6rem)] text-[#11131A]">
-                Let&apos;s work on your next step.
-              </h2>
-
-              {mentor.intro && (
-                <p className="text-[16px] sm:text-[17px] leading-[1.65] text-[#596273] max-w-[60ch]">
+              {mentor.intro ? (
+                <p className="font-display font-semibold tracking-[-0.025em] leading-[1.35] text-[clamp(1.25rem,1rem+0.9vw,1.65rem)] text-[#161B22] max-w-[44ch]">
                   {mentor.intro}
                 </p>
-              )}
+              ) : mentor.role ? (
+                <p className="font-display font-semibold tracking-[-0.025em] leading-[1.35] text-[clamp(1.25rem,1rem+0.9vw,1.65rem)] text-[#161B22] max-w-[44ch]">
+                  {mentor.role}
+                </p>
+              ) : null}
 
               <div className="pt-1 flex flex-wrap items-center gap-4">
                 {mentor.services.length > 0 && (
@@ -362,15 +362,15 @@ export default function MentorProfile() {
                     style={{ backgroundColor: accent.primary }}
                     className="inline-flex items-center gap-2 rounded-full px-5 min-h-[44px] text-[13.5px] font-display font-semibold text-white hover:opacity-92 active:scale-[0.98] transition-all cursor-pointer"
                   >
-                    <span>Choose a session</span>
+                    <span>Book a session with {mentor.name.split(' ')[0]}</span>
                     <ArrowDown className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
 
                 {startingPriceLabel && (
-                  <span className="text-[14px] text-[#596273]">
-                    Starting at{' '}
-                    <strong className="font-display font-bold text-[#11131A]">
+                  <span className="text-[14px] text-[#59636E]">
+                    Sessions from{' '}
+                    <strong className="font-display font-bold text-[#161B22] tabular-nums">
                       {startingPriceLabel}
                     </strong>
                   </span>
@@ -381,16 +381,16 @@ export default function MentorProfile() {
             {/* Interactive Session Collection + Progressive Schedule Panel */}
             {mentor.services.length > 0 && (
               <section ref={servicesRef} aria-labelledby="services-heading" className="space-y-5 scroll-mt-24">
-                <div className="flex items-end justify-between gap-3 pb-3 border-b border-[#E7E8EC]">
+                <div className="flex items-end justify-between gap-3 pb-3 border-b border-[#E5E7E8]">
                   <div>
                     <h2
                       id="services-heading"
-                      className="font-display font-bold text-[24px] tracking-[-0.025em] text-[#11131A]"
+                      className="font-display font-bold text-[24px] tracking-[-0.025em] text-[#161B22]"
                     >
                       Choose your session
                     </h2>
                   </div>
-                  <span className="text-[12.5px] text-[#596273]">
+                  <span className="text-[12.5px] text-[#59636E]">
                     {mentor.services.length} {mentor.services.length === 1 ? 'offering' : 'offerings'}
                   </span>
                 </div>
@@ -459,7 +459,7 @@ export default function MentorProfile() {
               <section aria-labelledby="about-heading" className="space-y-3.5">
                 <h2
                   id="about-heading"
-                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E5E7E8] text-[#161B22]"
                 >
                   About me
                 </h2>
@@ -496,26 +496,26 @@ export default function MentorProfile() {
               <section aria-labelledby="experience-heading" className="space-y-4">
                 <h2
                   id="experience-heading"
-                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E5E7E8] text-[#161B22]"
                 >
                   Experience &amp; Education
                 </h2>
-                <ol className="relative space-y-4 pl-7 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-[#E7E8EC]">
+                <ol className="relative space-y-4 pl-7 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-[#E5E7E8]">
                   {timelineItems.map((item, idx) => {
                     const Icon = item.kind === 'work' ? Briefcase : GraduationCap
                     return (
                       <li key={`${item.kind}-${idx}`} className="relative">
                         <span
-                          className="absolute -left-7 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-[#E7E8EC] bg-white"
+                          className="absolute -left-7 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-[#E5E7E8] bg-white"
                           style={{ color: accent.primary }}
                           aria-hidden="true"
                         >
                           <Icon className="h-3 w-3" />
                         </span>
-                        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#596273]">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#59636E]">
                           {item.kind === 'work' ? 'Experience' : 'Education'}
                         </p>
-                        <p className="mt-0.5 text-[15px] font-medium text-[#11131A] leading-snug">
+                        <p className="mt-0.5 text-[15px] font-medium text-[#161B22] leading-snug">
                           {item.label}
                         </p>
                       </li>
@@ -529,14 +529,14 @@ export default function MentorProfile() {
               <section aria-labelledby="reviews-heading" className="space-y-3">
                 <h2
                   id="reviews-heading"
-                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E5E7E8] text-[#161B22]"
                 >
                   Reviews
                 </h2>
-                <p className="inline-flex items-center gap-2 text-[14.5px] text-[#596273]">
-                  <Star className="h-4 w-4 fill-[#11131A] text-[#11131A]" aria-hidden="true" />
+                <p className="inline-flex items-center gap-2 text-[14.5px] text-[#59636E]">
+                  <Star className="h-4 w-4 fill-[#161B22] text-[#161B22]" aria-hidden="true" />
                   <span>
-                    Rated <strong className="text-[#11131A]">{mentor.rating?.toFixed(1)}</strong>{' '}
+                    Rated <strong className="text-[#161B22]">{mentor.rating?.toFixed(1)}</strong>{' '}
                     across {mentor.reviewCount} verified sessions.
                   </span>
                 </p>
@@ -550,14 +550,14 @@ export default function MentorProfile() {
       {selectedService && (
         <div
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E7E8EC] bg-white/95 backdrop-blur-md px-4 pt-3 lg:hidden shadow-[0_-8px_24px_rgba(17,19,26,0.08)]"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E7E8] bg-white/95 backdrop-blur-md px-4 pt-3 lg:hidden shadow-[0_-8px_24px_rgba(22,27,34,0.08)]"
         >
           <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[12.5px] font-display font-bold text-[#11131A] truncate">
+              <p className="text-[12.5px] font-display font-bold text-[#161B22] truncate">
                 {selectedService.title}
               </p>
-              <p className="text-[11.5px] text-[#596273]">
+              <p className="text-[11.5px] text-[#59636E]">
                 {selectedService.durationMinutes} min
                 {priceFor(selectedService) ? ` · ${priceFor(selectedService)}` : ''}
               </p>

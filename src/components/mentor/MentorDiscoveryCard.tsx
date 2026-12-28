@@ -5,8 +5,8 @@ import {
   BadgeCheck,
   Clock,
   Globe,
-  Grid3x3,
   LayoutGrid,
+  List,
   X,
 } from 'lucide-react'
 import { formatMentorStartingPrice } from '@/lib/calendar'
@@ -17,8 +17,9 @@ import type { Mentor } from '@/types'
 import './mentorExperience.css'
 
 export type MentorGridDensity = 'comfortable' | 'compact'
+export type MentorCardVariant = 'home' | 'directory' | 'compact-row'
 
-const DENSITY_STORAGE_KEY = 'helpamart_mentor_grid_density_v4'
+const DENSITY_STORAGE_KEY = 'helpamart_mentor_grid_density_v5'
 
 export function readStoredMentorDensity(): MentorGridDensity {
   if (typeof window === 'undefined') return 'comfortable'
@@ -39,17 +40,22 @@ export function writeStoredMentorDensity(density: MentorGridDensity) {
   }
 }
 
-export function getDiscoveryGridClass(count: number, density: MentorGridDensity = 'comfortable'): string {
-  const mode = density === 'compact' ? 'mx-grid--compact' : 'mx-grid--comfortable'
+export function getDiscoveryGridClass(
+  count: number,
+  density: MentorGridDensity = 'comfortable',
+): string {
+  if (density === 'compact') {
+    return 'hc-dir-grid hc-dir-grid--compact'
+  }
   const countClass =
     count <= 1
-      ? 'mx-count-1'
+      ? 'hc-count-1'
       : count === 2
-        ? 'mx-count-2'
+        ? 'hc-count-2'
         : count === 3
-          ? 'mx-count-3'
-          : 'mx-count-many'
-  return `mx-grid ${mode} ${countClass}`
+          ? 'hc-count-3'
+          : 'hc-count-many'
+  return `hc-dir-grid hc-dir-grid--comfortable ${countClass}`
 }
 
 function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
@@ -87,6 +93,30 @@ function dedupeExpertise(skills?: string[], categories?: string[]): string[] {
   return merged
 }
 
+function deriveAvailabilityLabel(
+  mentor: Partial<Mentor>,
+  override?: string | null,
+): string | null {
+  if (override) return override
+  const enabled = Array.isArray(mentor.availability)
+    ? mentor.availability.filter(r => r.enabled).map(r => r.weekday).sort((a, b) => a - b)
+    : []
+  if (enabled.length > 0) {
+    const key = enabled.join(',')
+    if (key === '1,2,3,4,5') return 'Mon–Fri'
+    if (key === '0,6') return 'Weekends'
+    if (key === '0,1,2,3,4,5,6') return 'Daily'
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    if (enabled.length <= 2) return enabled.map(d => dayNames[d]).join(' & ')
+    return `${enabled.length} days/wk`
+  }
+  if (mentor.availabilityPreview) {
+    const raw = mentor.availabilityPreview.trim()
+    return raw.length > 26 ? `${raw.slice(0, 24).trimEnd()}…` : raw
+  }
+  return null
+}
+
 export interface MentorDiscoveryCardProps {
   mentor: Partial<Mentor> & {
     id: string
@@ -94,6 +124,7 @@ export interface MentorDiscoveryCardProps {
     slug?: string
     isDemo?: boolean
   }
+  variant?: MentorCardVariant
   density?: MentorGridDensity
   previewMode?: boolean
   availabilitySummary?: string | null
@@ -105,12 +136,14 @@ export interface MentorDiscoveryCardProps {
 }
 
 /**
- * Full-Bleed Portrait Discovery Card ("Portrait Focus").
- * Zero colored matte, zero duplicated biography, quiet editorial hierarchy,
- * subtle verification check, two primary topics + interactive +N popover.
+ * "The Human Connection" (v5) Mentor Card.
+ * - home: Compact showcase card (245–285px wide, ~195px photo, concise info, single CTA).
+ * - directory: Medium discovery card (4-col on 1440px, 2 topics + +N popover, exp/lang/avail).
+ * - compact-row: True horizontal row comparison layout (84–98px photo, aligned price + CTA).
  */
 export function MentorDiscoveryCard({
   mentor,
+  variant,
   density = 'comfortable',
   previewMode = false,
   availabilitySummary,
@@ -123,7 +156,9 @@ export function MentorDiscoveryCard({
   const navigate = useNavigate()
   const [skillsExpanded, setSkillsExpanded] = useState(false)
 
-  const isCompact = density === 'compact'
+  const resolvedVariant: MentorCardVariant =
+    variant ?? (density === 'compact' ? 'compact-row' : 'directory')
+
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !previewMode && !isDemo && mentor.isVerified === true
   const accent = getMentorAccent(mentor.slug || mentor.id || mentor.name)
@@ -135,31 +170,21 @@ export function MentorDiscoveryCard({
     mentor.company && mentor.company !== 'Sample Preview' ? mentor.company.trim() : ''
 
   const services = Array.isArray(mentor.services) ? mentor.services : []
-  const configuredPrice =
+  const rawPrice =
     formatMentorStartingPrice(
       mentor.startingPriceCents,
       services.length || 1,
       services[0]?.currency || 'INR',
     ) ?? formatConfiguredPrice(mentor.startingPriceCents, services[0]?.currency || 'INR')
-
-  const openDaysCount = Array.isArray(mentor.availability)
-    ? mentor.availability.filter(r => r.enabled).length
-    : 0
-  const availabilityLabel =
-    availabilitySummary ??
-    mentor.availabilityPreview ??
-    (openDaysCount > 0 ? (previewMode ? `${openDaysCount} days open` : 'Open slots') : null)
+  const priceLabel =
+    rawPrice || (previewMode ? 'Set price' : isDemo ? 'Sample' : 'View sessions')
 
   const allTopics = dedupeExpertise(mentor.skills, mentor.categories)
   const primaryTopics = allTopics.slice(0, 2)
   const extraTopics = allTopics.slice(2)
 
   const languages = Array.isArray(mentor.languages) ? mentor.languages.filter(Boolean) : []
-  const hasRealRating =
-    !previewMode &&
-    !isDemo &&
-    typeof mentor.rating === 'number' &&
-    typeof mentor.reviewCount === 'number'
+  const availabilityLabel = deriveAvailabilityLabel(mentor, availabilitySummary)
 
   useEffect(() => {
     if (!skillsExpanded) return
@@ -190,33 +215,200 @@ export function MentorDiscoveryCard({
     })
   }
 
+  /* ── COMPACT HORIZONTAL COMPARISON ROW ── */
+  if (resolvedVariant === 'compact-row') {
+    return (
+      <article
+        style={mentorAccentVars(accent)}
+        className={`hc-card hc-card--row ${previewMode ? '' : 'hc-card-interactive'} ${
+          selectedForTransition ? 'hc-card-selected' : ''
+        }`}
+      >
+        <FullBleedPortrait
+          src={mentor.photoUrl}
+          alt={`${displayName}${displayRole ? `, ${displayRole}` : ''}`}
+          name={mentor.name || ''}
+          variant="compact-row"
+          transitionSlug={previewMode ? undefined : mentor.slug}
+          eager={eager}
+          emptyMode={previewMode ? 'user-icon' : 'initial'}
+        />
+
+        <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h3 className="font-display font-bold text-[16.5px] sm:text-[17.5px] tracking-[-0.02em] leading-snug text-[#161B22] truncate">
+                {mentor.slug && !previewMode ? (
+                  <a
+                    href={`/mentor/${mentor.slug}`}
+                    onClick={handleLinkClick}
+                    className="focus:outline-none after:absolute after:inset-0 after:z-[1]"
+                  >
+                    {displayName}
+                  </a>
+                ) : (
+                  displayName
+                )}
+              </h3>
+              {isVerified && (
+                <BadgeCheck
+                  className="h-[16px] w-[16px] shrink-0 text-[#123D3B]"
+                  aria-label="Verified mentor"
+                  strokeWidth={2}
+                />
+              )}
+              {isDemo && (
+                <span className="rounded bg-[#F7F6F2] border border-[#E5E7E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#59636E]">
+                  Demo
+                </span>
+              )}
+            </div>
+
+            <p className="mt-0.5 text-[13px] text-[#59636E] line-clamp-1">
+              {displayRole}
+              {companyLabel ? ` · ${companyLabel}` : ''}
+            </p>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#303741]">
+              {primaryTopics.length > 0 && (
+                <span className="font-medium text-[#123D3B] truncate max-w-[260px]">
+                  {primaryTopics.join(' · ')}
+                  {extraTopics.length > 0 ? ` +${extraTopics.length}` : ''}
+                </span>
+              )}
+              {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
+                <span className="text-[#59636E]">{mentor.yearsExperience}+ yrs</span>
+              )}
+              {languages.length > 0 && (
+                <span className="hidden md:inline-flex items-center gap-1 text-[#59636E]">
+                  <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {languages.slice(0, 2).join(', ')}
+                </span>
+              )}
+              {availabilityLabel && (
+                <span className="hidden lg:inline-flex items-center gap-1 text-[#176B67]">
+                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {availabilityLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0 pt-0.5 sm:pt-0 sm:pl-4 sm:border-l sm:border-[#E5E7E8]/80">
+            <span className="font-display font-bold text-[15px] text-[#161B22] tabular-nums whitespace-nowrap">
+              {priceLabel}
+            </span>
+            <span className="hc-card-cta">
+              <span>View profile</span>
+              <ArrowUpRight className="h-3.5 w-3.5 hc-card-cta-arrow" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+
+        <span className="hc-card-accent-bar" aria-hidden="true" />
+      </article>
+    )
+  }
+
+  /* ── HOMEPAGE COMPACT GALLERY CARD ── */
+  if (resolvedVariant === 'home') {
+    return (
+      <article
+        style={mentorAccentVars(accent)}
+        className={`hc-card ${previewMode ? '' : 'hc-card-interactive'} ${
+          selectedForTransition ? 'hc-card-selected' : ''
+        }`}
+      >
+        <FullBleedPortrait
+          src={mentor.photoUrl}
+          alt={`${displayName}${displayRole ? `, ${displayRole}` : ''}`}
+          name={mentor.name || ''}
+          variant="home"
+          transitionSlug={previewMode ? undefined : mentor.slug}
+          eager={eager}
+          emptyMode="initial"
+        />
+
+        <div className="relative flex flex-1 flex-col p-[17px]">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-display font-bold tracking-[-0.02em] leading-[1.22] text-[18.5px] text-[#161B22]">
+              {mentor.slug && !previewMode ? (
+                <a
+                  href={`/mentor/${mentor.slug}`}
+                  onClick={handleLinkClick}
+                  className="focus:outline-none after:absolute after:inset-0 after:z-[1]"
+                >
+                  {displayName}
+                </a>
+              ) : (
+                displayName
+              )}
+              {isVerified && (
+                <BadgeCheck
+                  className="inline-block ml-1.5 -mt-0.5 h-[16px] w-[16px] shrink-0 text-[#123D3B]"
+                  aria-label="Verified mentor"
+                  strokeWidth={2}
+                />
+              )}
+            </h3>
+            {isDemo && (
+              <span className="rounded bg-[#F7F6F2] border border-[#E5E7E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#59636E] shrink-0">
+                Demo
+              </span>
+            )}
+          </div>
+
+          <p className="mt-1 text-[13.5px] leading-[1.4] text-[#59636E] line-clamp-1">
+            {displayRole}
+          </p>
+
+          {primaryTopics.length > 0 && (
+            <p className="mt-2.5 text-[12px] font-medium text-[#176B67] truncate">
+              {primaryTopics.join(' · ')}
+            </p>
+          )}
+
+          <div className="mt-auto pt-3.5 border-t border-[#E5E7E8]/70 flex items-center justify-between gap-2">
+            <span className="font-display font-bold text-[14px] text-[#161B22] tabular-nums whitespace-nowrap">
+              {priceLabel}
+            </span>
+            <span className="hc-card-cta">
+              <span>View profile</span>
+              <ArrowUpRight className="h-3.5 w-3.5 hc-card-cta-arrow" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+
+        <span className="hc-card-accent-bar" aria-hidden="true" />
+      </article>
+    )
+  }
+
+  /* ── FIND A MENTOR DIRECTORY CARD (4-col desktop medium card) ── */
   return (
     <article
       style={mentorAccentVars(accent)}
-      className={`mx-card ${previewMode ? '' : 'mx-card-interactive'} ${
-        selectedForTransition ? 'mx-card-selected' : ''
+      className={`hc-card ${previewMode ? '' : 'hc-card-interactive'} ${
+        selectedForTransition ? 'hc-card-selected' : ''
       }`}
       aria-label={previewMode ? 'Mentor profile preview card' : undefined}
     >
-      {/* 1. Edge-to-edge Full-Bleed Portrait (zero colored background, zero padding) */}
       <FullBleedPortrait
         src={mentor.photoUrl}
         alt={previewMode ? 'Your portrait preview' : `${displayName}${displayRole ? `, ${displayRole}` : ''}`}
         name={mentor.name || ''}
-        variant={isCompact ? 'compact' : 'card'}
+        variant="directory"
         transitionSlug={previewMode ? undefined : mentor.slug}
         eager={eager || previewMode}
-        showHoverArrow={!previewMode}
         emptyMode={previewMode ? 'user-icon' : 'initial'}
       />
 
-      {/* 2–9. Quiet Editorial Content Area */}
-      <div className={`relative flex flex-1 flex-col ${isCompact ? 'p-4' : 'p-4 sm:p-5'}`}>
+      <div className="relative flex flex-1 flex-col p-4">
         <div className="flex items-start justify-between gap-2">
           <h3
-            className={`font-display font-bold tracking-[-0.02em] leading-[1.2] ${
-              isCompact ? 'text-[18px]' : 'text-[20px]'
-            } ${isPlaceholderName ? 'text-[#596273] italic font-medium' : 'text-[#11131A]'}`}
+            className={`font-display font-bold tracking-[-0.02em] leading-[1.22] text-[18.5px] ${
+              isPlaceholderName ? 'text-[#59636E] italic font-medium' : 'text-[#161B22]'
+            }`}
           >
             {mentor.slug && !previewMode ? (
               <a
@@ -231,7 +423,7 @@ export function MentorDiscoveryCard({
             )}
             {isVerified && (
               <BadgeCheck
-                className="inline-block ml-1.5 -mt-0.5 h-[18px] w-[18px] shrink-0 text-[#5146E5]"
+                className="inline-block ml-1.5 -mt-0.5 h-[16px] w-[16px] shrink-0 text-[#123D3B]"
                 aria-label="Verified mentor"
                 strokeWidth={2}
               />
@@ -239,37 +431,33 @@ export function MentorDiscoveryCard({
           </h3>
 
           {previewMode ? (
-            <span className="rounded-full bg-[#F3F2EF] border border-[#E7E8EC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#596273] shrink-0">
+            <span className="rounded bg-[#F7F6F2] border border-[#E5E7E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#59636E] shrink-0">
               Draft
             </span>
           ) : isDemo ? (
-            <span className="rounded-full bg-[#F3F2EF] border border-[#E7E8EC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#596273] shrink-0">
+            <span className="rounded bg-[#F7F6F2] border border-[#E5E7E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#59636E] shrink-0">
               Demo
-            </span>
-          ) : hasRealRating ? (
-            <span className="text-[12px] font-semibold text-[#11131A] shrink-0 pt-0.5">
-              ★ {mentor.rating!.toFixed(1)}
             </span>
           ) : null}
         </div>
 
         <p
-          className={`mt-1 leading-[1.42] line-clamp-2 ${
-            isCompact ? 'text-[13px]' : 'text-[14px]'
-          } ${previewMode && !mentor.role?.trim() ? 'text-[#596273] italic' : 'text-[#596273]'}`}
+          className={`mt-1 text-[13.5px] leading-[1.42] line-clamp-2 min-h-[2.45rem] ${
+            previewMode && !mentor.role?.trim() ? 'text-[#59636E] italic' : 'text-[#59636E]'
+          }`}
         >
           {displayRole}
           {companyLabel ? ` · ${companyLabel}` : ''}
         </p>
 
-        {/* Two curated expertise areas + accessible +N popover */}
-        <div className={`relative z-[3] flex flex-wrap items-center gap-1.5 ${isCompact ? 'mt-2.5' : 'mt-3'}`}>
+        {/* Single crisp row: up to 2 concise expertise tags + inline +N popover */}
+        <div className="relative z-[3] mt-2 flex items-center gap-1.5 flex-nowrap min-w-0">
           {primaryTopics.length > 0 ? (
             <>
               {primaryTopics.map(topic => (
                 <span
                   key={topic}
-                  className="rounded-full bg-[#F3F2EF] px-2.5 py-1 text-[11.5px] font-medium text-[#343842] max-w-[158px] truncate"
+                  className="rounded-md bg-[#F7F6F2] px-2 py-0.5 text-[11px] font-medium text-[#303741] min-w-0 truncate"
                 >
                   {topic}
                 </span>
@@ -284,15 +472,15 @@ export function MentorDiscoveryCard({
                   }}
                   aria-expanded={skillsExpanded}
                   aria-label={`Show ${extraTopics.length} more expertise topics for ${displayName}`}
-                  className="rounded-full border border-[#E7E8EC] bg-white hover:border-[#5146E5] hover:text-[#5146E5] px-2.5 py-1 text-[11.5px] font-semibold text-[#11131A] transition-colors cursor-pointer"
+                  className="shrink-0 rounded-md border border-[#E5E7E8] bg-white hover:border-[#123D3B] hover:text-[#123D3B] px-1.5 py-0.5 text-[11px] font-semibold text-[#161B22] transition-colors cursor-pointer"
                 >
                   +{extraTopics.length}
                 </button>
               )}
             </>
           ) : previewMode ? (
-            <span className="rounded-full border border-dashed border-[#E7E8EC] px-2.5 py-1 text-[11.5px] text-[#596273] italic">
-              Add your expertise
+            <span className="rounded-md border border-dashed border-[#E5E7E8] px-2 py-0.5 text-[11px] text-[#59636E] italic">
+              Add expertise
             </span>
           ) : null}
 
@@ -304,26 +492,26 @@ export function MentorDiscoveryCard({
                 e.stopPropagation()
                 e.preventDefault()
               }}
-              className="absolute bottom-full left-0 mb-2 w-[min(100%,285px)] rounded-2xl border border-[#E7E8EC] bg-white p-3.5 shadow-[0_18px_40px_rgba(17,19,26,0.14)] z-20"
+              className="absolute bottom-full left-0 mb-2 w-[min(100%,260px)] rounded-xl border border-[#E5E7E8] bg-white p-3 shadow-[0_14px_34px_rgba(22,27,34,0.14)] z-20"
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#596273]">
+                <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#59636E]">
                   All topics ({allTopics.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setSkillsExpanded(false)}
                   aria-label="Close expertise list"
-                  className="h-6 w-6 rounded-full hover:bg-[#F3F2EF] flex items-center justify-center cursor-pointer"
+                  className="h-6 w-6 rounded-full hover:bg-[#F7F6F2] flex items-center justify-center cursor-pointer"
                 >
-                  <X className="h-3.5 w-3.5 text-[#11131A]" />
+                  <X className="h-3.5 w-3.5 text-[#161B22]" />
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
                 {allTopics.map(topic => (
                   <span
                     key={topic}
-                    className="rounded-full bg-[#F3F2EF] px-2.5 py-0.5 text-[11.5px] text-[#343842]"
+                    className="rounded-md bg-[#F7F6F2] px-2 py-0.5 text-[11.5px] text-[#303741]"
                   >
                     {topic}
                   </span>
@@ -333,46 +521,41 @@ export function MentorDiscoveryCard({
           )}
         </div>
 
-        {/* Languages, Experience & Real Availability */}
-        <div className={`space-y-1 text-[12.5px] text-[#596273] ${isCompact ? 'mt-2.5' : 'mt-3'}`}>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            {languages.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 truncate max-w-[195px]">
-                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {languages.slice(0, 2).join(', ')}
-                  {languages.length > 2 ? ` +${languages.length - 2}` : ''}
-                </span>
+        {/* Supporting Details: Experience, Languages, Real Availability */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#59636E]">
+          {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
+            <span>{mentor.yearsExperience}+ yrs</span>
+          )}
+          {languages.length > 0 && (
+            <span className="inline-flex items-center gap-1 truncate max-w-[165px]">
+              <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>
+                {languages.slice(0, 2).join(', ')}
+                {languages.length > 2 ? ` +${languages.length - 2}` : ''}
               </span>
-            )}
-            {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
-              <span className="shrink-0">· {mentor.yearsExperience}+ yrs</span>
-            )}
-          </div>
-
+            </span>
+          )}
           {availabilityLabel && (
-            <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#123C32]">
-              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate max-w-[240px]">{availabilityLabel}</span>
-            </p>
+            <span className="inline-flex items-center gap-1 text-[#176B67] font-medium">
+              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-[140px]">{availabilityLabel}</span>
+            </span>
           )}
         </div>
 
-        {/* Consistent bottom footer bar */}
-        <div className="mt-auto pt-3 flex items-center justify-between gap-3">
-          <span className="font-display font-bold text-[15px] text-[#11131A] truncate">
-            {configuredPrice ||
-              (previewMode ? 'Set price' : isDemo ? 'Sample' : 'Sessions')}
+        {/* Aligned Footer */}
+        <div className="mt-auto pt-3 border-t border-[#E5E7E8]/70 flex items-center justify-between gap-2">
+          <span className="font-display font-bold text-[14.5px] text-[#161B22] tabular-nums whitespace-nowrap">
+            {priceLabel}
           </span>
-
-          <span className="mx-action-btn shrink-0">
+          <span className="hc-card-cta">
             <span>{previewMode ? 'Preview' : 'View profile'}</span>
-            <ArrowUpRight className="h-3.5 w-3.5 mx-action-arrow" aria-hidden="true" />
+            <ArrowUpRight className="h-3.5 w-3.5 hc-card-cta-arrow" aria-hidden="true" />
           </span>
         </div>
       </div>
 
-      <span className="mx-card-bottom-line" aria-hidden="true" />
+      <span className="hc-card-accent-bar" aria-hidden="true" />
     </article>
   )
 }
@@ -387,33 +570,35 @@ export function MentorDensityToggle({
   return (
     <div
       role="group"
-      aria-label="Card display density"
-      className="inline-flex items-center rounded-full border border-[#E7E8EC] bg-[#F3F2EF] p-0.5 shrink-0"
+      aria-label="Layout view"
+      className="inline-flex items-center rounded-lg border border-[#E5E7E8] bg-[#F7F6F2] p-0.5 shrink-0"
     >
       <button
         type="button"
         onClick={() => onChange('comfortable')}
         aria-pressed={density === 'comfortable'}
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
+        aria-label="Grid view"
+        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
           density === 'comfortable'
-            ? 'bg-white text-[#11131A] shadow-sm'
-            : 'text-[#596273] hover:text-[#11131A]'
+            ? 'bg-white text-[#161B22] shadow-xs'
+            : 'text-[#59636E] hover:text-[#161B22]'
         }`}
       >
         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="hidden sm:inline">Comfortable</span>
+        <span className="hidden sm:inline">Grid</span>
       </button>
       <button
         type="button"
         onClick={() => onChange('compact')}
         aria-pressed={density === 'compact'}
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
+        aria-label="Compact list view"
+        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
           density === 'compact'
-            ? 'bg-white text-[#11131A] shadow-sm'
-            : 'text-[#596273] hover:text-[#11131A]'
+            ? 'bg-white text-[#161B22] shadow-xs'
+            : 'text-[#59636E] hover:text-[#161B22]'
         }`}
       >
-        <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
+        <List className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">Compact</span>
       </button>
     </div>
