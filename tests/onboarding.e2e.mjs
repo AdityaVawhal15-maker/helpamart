@@ -50,7 +50,7 @@ try {
     await page.getByLabel('Price (INR)').first().fill('157')
     await click('Save & Continue')
     await click('Review complete · Continue')
-    await click('Submit mentor profile')
+    await click('Submit for review')
     await page.getByText('Profile Submitted',{exact:true}).waitFor()
     const last=writes.at(-1)
     assert.equal(last.language_details[0].proficiency,'professional')

@@ -2,18 +2,18 @@ import CredentialUpload from '@/components/ui/CredentialUpload'
 import { validService } from '@/lib/mentorDraft'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
   Clock,
   Copy,
   Edit3,
   Globe,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   Trash2,
@@ -28,7 +28,11 @@ import {
 } from '@/components/ui/MentorshipLanguageSelector'
 import type { MentorLanguageEntry } from '@/i18n/catalogue'
 import RevenueAgreementCard from '@/components/mentor/RevenueAgreementCard'
-import { ease } from '@/lib/motion'
+import { BecomeMentorIntro } from '@/components/mentor/BecomeMentorIntro'
+import { LiveMentorPreview } from '@/components/mentor/LiveMentorPreview'
+import '@/components/mentor/becomeMentor.css'
+
+const MOTION_EASE = [0.22, 1, 0.36, 1] as const
 
 type AvailRule = { weekday: number; startTime: string; endTime: string; enabled: boolean }
 type Service = {
@@ -152,8 +156,11 @@ function Onboarding() {
   const [ready, setReady] = useState(false)
   const navigate = useNavigate()
   const { toast } = useToast()
+  const reduceMotion = useReducedMotion()
 
   const [step, setStep] = useState(0)
+  const [direction, setDirection] = useState(1)
+  const [hasDraft, setHasDraft] = useState(false)
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -161,8 +168,20 @@ function Onboarding() {
   const [uploading,setUploading]=useState(false)
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
 
+  const workspaceRef = useRef<HTMLElement>(null)
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
   const hydratedRevisionRef = useRef<string | null>(null)
+  const prevStepRef = useRef(step)
+
+  function goToStep(next: number) {
+    setDirection(next >= step ? 1 : -1)
+    setStep(next)
+  }
+
+  function scrollToWorkspace() {
+    workspaceRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+    window.setTimeout(() => stepHeadingRef.current?.focus({ preventScroll: true }), 260)
+  }
 
   // Step 1 — Basic Information
   const [fullName, setFullName] = useState('')
@@ -220,6 +239,9 @@ function Onboarding() {
       if (Array.isArray(draft.availability) && draft.availability.length > 0) {
         setAvailability(draft.availability)
       }
+      if (draft.fullName || draft.roleTitle || draft.intro || (Array.isArray(draft.services) && draft.services.length > 0)) {
+        setHasDraft(true)
+      }
     } catch {
       // ignore invalid draft
     } finally { setReady(true) }
@@ -273,6 +295,7 @@ function Onboarding() {
           })),
         )
       }
+      setHasDraft(true)
     }
   }, [ready, mentor, user])
 
@@ -328,11 +351,13 @@ function Onboarding() {
     availability,
   ])
 
-  // Scroll to top & move keyboard focus cleanly when switching wizard steps
+  // Scroll smoothly to workspace & move keyboard focus cleanly only when step actually changes
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-    requestAnimationFrame(() => stepHeadingRef.current?.focus())
-  }, [step])
+    if (prevStepRef.current === step) return
+    prevStepRef.current = step
+    workspaceRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+    requestAnimationFrame(() => stepHeadingRef.current?.focus({ preventScroll: true }))
+  }, [step, reduceMotion])
 
   function clearError(key: string) {
     setFieldErrors(prev => {
@@ -412,7 +437,7 @@ function Onboarding() {
       }
     }
 
-    setStep(s => Math.min(s + 1, STEPS.length - 1))
+    goToStep(Math.min(step + 1, STEPS.length - 1))
   }
 
   async function handleSubmitProfile(asPrototype = false) {
@@ -487,14 +512,31 @@ function Onboarding() {
     return (
       <main id="main-content" className="min-h-screen bg-ivory py-16 px-4 sm:px-6 flex items-center justify-center">
         <motion.div
-          initial={{ opacity: 0, scale: 0.97 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.35, ease }}
+          initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.42, ease: MOTION_EASE }}
           className="max-w-lg w-full rounded-[2rem] border border-warm-grey bg-white p-8 sm:p-10 shadow-[0_24px_60px_rgba(21,21,21,0.08)]"
         >
-          <div className="w-16 h-16 rounded-2xl bg-lime flex items-center justify-center mb-6 border border-ink/15">
-            <CheckCircle2 className="h-8 w-8 text-ink" aria-hidden="true" />
-          </div>
+          <motion.div
+            initial={reduceMotion ? false : { scale: 0.72, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.42, delay: 0.08, ease: MOTION_EASE }}
+            className="w-16 h-16 rounded-2xl bg-lime flex items-center justify-center mb-6 border border-ink/15"
+          >
+            <svg viewBox="0 0 24 24" className="h-8 w-8" aria-hidden="true">
+              <motion.path
+                d="M5 12.5 L10 17.5 L19 7"
+                fill="none"
+                stroke="#151515"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={reduceMotion ? false : { pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ delay: 0.16, duration: 0.42, ease: MOTION_EASE }}
+              />
+            </svg>
+          </motion.div>
 
           <span className="inline-block rounded-full bg-lavender px-3 py-1 text-xs font-semibold text-ink mb-4">
             {existing ? 'Profile Saved' : submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
@@ -562,30 +604,54 @@ function Onboarding() {
     )
   }
 
+  const progressPct = Math.round(((step + 1) / STEPS.length) * 100)
+
   return (
     <main id="main-content" className="min-h-screen bg-ivory text-ink">
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          TOP PROGRESS HEADER
+          CINEMATIC SCROLL-LINKED INTRODUCTION
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <div className="border-b border-warm-grey bg-white sticky top-[72px] z-20">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 py-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-secondary">
-                <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
-                Become a Mentor
-              </p>
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-ink mt-0.5">
-                Share what you know. Help someone take their next step.
-              </h1>
-            </div>
+      <BecomeMentorIntro
+        hasDraft={hasDraft}
+        onStart={scrollToWorkspace}
+        onSkipToWorkspace={scrollToWorkspace}
+      />
 
-            <span className="self-start sm:self-auto rounded-full bg-lavender px-3.5 py-1 text-xs font-bold text-ink border border-ink/10">
-              Step {step + 1} of {STEPS.length}
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          GUIDED TWO-COLUMN APPLICATION WORKSPACE
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section
+        id="mentor-workspace"
+        ref={workspaceRef}
+        className="mx-auto max-w-[88rem] px-4 sm:px-6 lg:px-10 py-10 lg:py-14 scroll-mt-20"
+      >
+        {/* Compact refined 5-step progress indicator (non-competing with navbar) */}
+        <div className="mb-8 rounded-2xl border border-warm-grey bg-white p-4 sm:p-5 shadow-[0_4px_18px_rgba(21,21,21,0.03)]">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-lime text-[11px] font-bold shrink-0">
+                {step + 1}
+              </span>
+              <p className="text-xs sm:text-sm font-display font-bold text-ink truncate">
+                {STEPS[step].title}
+              </p>
+              <span className="hidden md:inline text-xs text-secondary truncate">
+                · {STEPS[step].subtitle}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-secondary tabular-nums shrink-0">
+              {progressPct}% complete
             </span>
           </div>
 
-          <nav aria-label="Onboarding progress" className="mt-5 overflow-x-auto no-scrollbar pb-1">
+          <div className="bm-progress-track mb-3.5" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Mentor onboarding progress">
+            <div
+              className="bm-progress-fill"
+              style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }}
+            />
+          </div>
+
+          <nav aria-label="Onboarding steps" className="overflow-x-auto no-scrollbar">
             <ol className="flex items-center gap-2 min-w-max">
               {STEPS.map((s, i) => {
                 const isCurrent = i === step
@@ -594,19 +660,19 @@ function Onboarding() {
                   <li key={s.n} className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => i < step && setStep(i)}
+                      onClick={() => i < step && goToStep(i)}
                       disabled={i > step}
                       aria-current={isCurrent ? 'step' : undefined}
-                      className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`bm-chip inline-flex items-center gap-1.5 rounded-full px-3 min-h-[34px] text-[11.5px] font-semibold ${
                         isCurrent
                           ? 'bg-ink text-white'
                           : isDone
-                            ? 'bg-lime text-ink cursor-pointer hover:bg-lime-deep'
+                            ? 'bg-lime/80 text-ink cursor-pointer hover:bg-lime'
                             : 'bg-ivory text-secondary cursor-default'
                       }`}
                     >
                       <span
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                        className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
                           isCurrent
                             ? 'bg-white text-ink'
                             : isDone
@@ -618,320 +684,367 @@ function Onboarding() {
                       </span>
                       <span>{s.title}</span>
                     </button>
-                    {i < STEPS.length - 1 && (
-                      <div className={`h-px w-4 ${isDone ? 'bg-ink' : 'bg-warm-grey'}`} aria-hidden="true" />
-                    )}
                   </li>
                 )
               })}
             </ol>
           </nav>
         </div>
-      </div>
 
-      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          MAIN STEP CONTAINER
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="mx-auto max-w-3xl px-4 sm:px-6 py-10 lg:py-14">
-        {!user && (
-          <div className="mb-6 rounded-2xl border border-ink/12 bg-lavender/45 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-ink">
-              Your progress saves automatically in this browser.{' '}
-              <span className="text-secondary">Sign in anytime to publish to your account.</span>
-            </p>
-            <Link
-              to="/login?next=/become-a-mentor"
-              className="text-xs font-bold text-ink underline shrink-0"
-            >
-              Sign in →
-            </Link>
-          </div>
-        )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          {/* LEFT COLUMN (~58–62%): Guided Form Steps */}
+          <div className="lg:col-span-7 min-w-0">
+            {/* Mobile expandable live preview (keeps inputs clear) */}
+            <div className="lg:hidden">
+              <LiveMentorPreview
+                name={fullName}
+                role={roleTitle}
+                company={company}
+                intro={intro}
+                photoUrl={photoUrl}
+                categories={categories}
+                skills={skills}
+                languages={languages}
+                yearsExperience={yearsExp}
+                services={services}
+                availability={availability}
+              />
+            </div>
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.24, ease }}
-          >
-            {/* STEP 1: BASIC INFORMATION */}
-            {step === 0 && (
-              <div className="space-y-6">
-                <StepHeading
-                  refProp={stepHeadingRef}
-                  stepNumber="01"
-                  title="Basic information"
-                  subtitle="Introduce yourself cleanly. You can update your photograph or headline anytime."
-                />
-
-                <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-6">
-                  <div>
-                    <p className="field-label">Profile photograph</p>
-                    <PhotoCropUpload
-                      currentPhotoUrl={photoUrl}
-                      photoInitials={fullName?.[0]?.toUpperCase() || '?'}
-                      allowLocalPreviewFallback={!user}
-                      onPhotoUploadSuccess={url => setPhotoUrl(url)}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div>
-                      <label htmlFor="mentor-fullname" className="field-label">
-                        Full name <span aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="mentor-fullname"
-                        type="text"
-                        required
-                        autoComplete="name"
-                        value={fullName}
-                        onChange={e => {
-                          setFullName(e.target.value)
-                          clearError('fullName')
-                        }}
-                        aria-invalid={Boolean(fieldErrors.fullName)}
-                        aria-describedby={fieldErrors.fullName ? 'err-fullname' : undefined}
-                        placeholder="Your full name"
-                        className="field-input"
-                      />
-                      {fieldErrors.fullName && (
-                        <FieldError id="err-fullname" message={fieldErrors.fullName} />
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="mentor-email" className="field-label">
-                        Email address <span aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="mentor-email"
-                        readOnly={!!user?.email}
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={email}
-                        onChange={e => {
-                          setEmail(e.target.value)
-                          clearError('email')
-                        }}
-                        aria-invalid={Boolean(fieldErrors.email)}
-                        aria-describedby={fieldErrors.email ? 'err-email' : undefined}
-                        placeholder="you@example.com"
-                        className="field-input"
-                      />
-                      {fieldErrors.email && (
-                        <FieldError id="err-email" message={fieldErrors.email} />
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="mentor-headline" className="field-label">
-                      Professional headline <span aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="mentor-headline"
-                      type="text"
-                      required
-                      value={roleTitle}
-                      onChange={e => {
-                        setRoleTitle(e.target.value)
-                        clearError('roleTitle')
-                      }}
-                      aria-invalid={Boolean(fieldErrors.roleTitle)}
-                      aria-describedby={fieldErrors.roleTitle ? 'err-role' : 'hint-role'}
-                      placeholder="e.g. Product Designer · Independent Educator · Software Architect"
-                      className="field-input"
-                    />
-                    <p id="hint-role" className="mt-1.5 text-xs text-secondary">
-                      Describe what you do in a clear, approachable line.
-                    </p>
-                    {fieldErrors.roleTitle && (
-                      <FieldError id="err-role" message={fieldErrors.roleTitle} />
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div>
-                      <label htmlFor="mentor-company" className="field-label">
-                        Organization / Practice <span className="font-normal text-secondary">(optional)</span>
-                      </label>
-                      <input
-                        id="mentor-company"
-                        type="text"
-                        value={company}
-                        onChange={e => setCompany(e.target.value)}
-                        placeholder="e.g. Studio, University, or Independent"
-                        className="field-input"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="mentor-location" className="field-label">
-                        City / Location <span className="font-normal text-secondary">(optional)</span>
-                      </label>
-                      <input
-                        id="mentor-location"
-                        type="text"
-                        value={location}
-                        onChange={e => setLocation(e.target.value)}
-                        placeholder="e.g. Bengaluru, India"
-                        className="field-input"
-                      />
-                    </div>
-                  </div>
-                </div>
+            {!user && (
+              <div className="mb-6 rounded-2xl border border-ink/12 bg-lavender/45 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-ink">
+                  Your progress saves automatically in this browser.{' '}
+                  <span className="text-secondary">Sign in anytime to publish to your account.</span>
+                </p>
+                <Link
+                  to="/login?next=/become-a-mentor"
+                  className="text-xs font-bold text-ink underline shrink-0"
+                >
+                  Sign in →
+                </Link>
               </div>
             )}
 
-            {/* STEP 2: YOUR EXPERTISE */}
-            {step === 1 && (
-              <StepExpertise
-                refProp={stepHeadingRef}
-                categories={categories}
-                setCategories={val => {
-                  setCategories(val)
-                  clearError('categories')
-                }}
-                skills={skills}
-                setSkills={setSkills}
-                yearsExp={yearsExp}
-                setYearsExp={setYearsExp}
-                education={education}
-                setEducation={setEducation}
-                companies={companies}
-                setCompanies={setCompanies}
-                languageEntries={languageEntries}
-                onChangeLanguageEntries={entries => {
-                  setLanguageEntries(entries)
-                  setLanguages(mentorLangEntriesToStringArray(entries))
-                  clearError('languages')
-                }}
-                intro={intro}
-                setIntro={val => {
-                  setIntro(val)
-                  clearError('intro')
-                }}
-                about={about}
-                setAbout={setAbout}
-                fieldErrors={fieldErrors}
-              />
+            <AnimatePresence mode="wait" custom={direction}>
+              <motion.div
+                key={step}
+                custom={direction}
+                initial={reduceMotion ? false : { opacity: 0, x: direction * 18 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, x: direction * -14 }}
+                transition={{ duration: 0.34, ease: MOTION_EASE }}
+              >
+                {/* STEP 1: BASIC INFORMATION */}
+                {step === 0 && (
+                  <div className="space-y-6">
+                    <StepHeading
+                      refProp={stepHeadingRef}
+                      stepNumber="01"
+                      title="Let's introduce you."
+                      subtitle="Help people discover the person behind the experience."
+                    />
+
+                    <div className="bm-field-card p-6 sm:p-8 space-y-6">
+                      <div>
+                        <p className="field-label">Profile photograph</p>
+                        <PhotoCropUpload
+                          currentPhotoUrl={photoUrl}
+                          photoInitials={fullName?.[0]?.toUpperCase() || '?'}
+                          allowLocalPreviewFallback={!user}
+                          onPhotoUploadSuccess={url => setPhotoUrl(url)}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                        <div>
+                          <label htmlFor="mentor-fullname" className="field-label">
+                            Full name <span aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="mentor-fullname"
+                            type="text"
+                            required
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={e => {
+                              setFullName(e.target.value)
+                              clearError('fullName')
+                            }}
+                            aria-invalid={Boolean(fieldErrors.fullName)}
+                            aria-describedby={fieldErrors.fullName ? 'err-fullname' : undefined}
+                            placeholder="Your full name"
+                            className="field-input"
+                          />
+                          {fieldErrors.fullName && (
+                            <FieldError id="err-fullname" message={fieldErrors.fullName} />
+                          )}
+                        </div>
+
+                        <div>
+                          <label htmlFor="mentor-email" className="field-label">
+                            Email address <span aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="mentor-email"
+                            readOnly={!!user?.email}
+                            type="email"
+                            required
+                            autoComplete="email"
+                            value={email}
+                            onChange={e => {
+                              setEmail(e.target.value)
+                              clearError('email')
+                            }}
+                            aria-invalid={Boolean(fieldErrors.email)}
+                            aria-describedby={fieldErrors.email ? 'err-email' : 'hint-email'}
+                            placeholder="you@example.com"
+                            className="field-input"
+                          />
+                          <p id="hint-email" className="mt-1 text-[11px] text-secondary inline-flex items-center gap-1">
+                            <Lock className="h-3 w-3" aria-hidden="true" /> Kept private — never shown on your public card.
+                          </p>
+                          {fieldErrors.email && (
+                            <FieldError id="err-email" message={fieldErrors.email} />
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="mentor-headline" className="field-label">
+                          Professional headline <span aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="mentor-headline"
+                          type="text"
+                          required
+                          value={roleTitle}
+                          onChange={e => {
+                            setRoleTitle(e.target.value)
+                            clearError('roleTitle')
+                          }}
+                          aria-invalid={Boolean(fieldErrors.roleTitle)}
+                          aria-describedby={fieldErrors.roleTitle ? 'err-role' : 'hint-role'}
+                          placeholder="e.g. Product Designer · Independent Educator · Software Architect"
+                          className="field-input"
+                        />
+                        <p id="hint-role" className="mt-1.5 text-xs text-secondary">
+                          Describe what you do in a clear, approachable line.
+                        </p>
+                        {fieldErrors.roleTitle && (
+                          <FieldError id="err-role" message={fieldErrors.roleTitle} />
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                        <div>
+                          <label htmlFor="mentor-company" className="field-label">
+                            Organization / Practice <span className="font-normal text-secondary">(optional)</span>
+                          </label>
+                          <input
+                            id="mentor-company"
+                            type="text"
+                            value={company}
+                            onChange={e => setCompany(e.target.value)}
+                            placeholder="e.g. Studio, University, or Independent"
+                            className="field-input"
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="mentor-location" className="field-label">
+                            City / Location <span className="font-normal text-secondary">(optional)</span>
+                          </label>
+                          <input
+                            id="mentor-location"
+                            type="text"
+                            value={location}
+                            onChange={e => setLocation(e.target.value)}
+                            placeholder="e.g. Bengaluru, India"
+                            className="field-input"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 2: YOUR EXPERTISE */}
+                {step === 1 && (
+                  <StepExpertise
+                    refProp={stepHeadingRef}
+                    categories={categories}
+                    setCategories={val => {
+                      setCategories(val)
+                      clearError('categories')
+                    }}
+                    skills={skills}
+                    setSkills={setSkills}
+                    yearsExp={yearsExp}
+                    setYearsExp={setYearsExp}
+                    education={education}
+                    setEducation={setEducation}
+                    companies={companies}
+                    setCompanies={setCompanies}
+                    languageEntries={languageEntries}
+                    onChangeLanguageEntries={entries => {
+                      setLanguageEntries(entries)
+                      setLanguages(mentorLangEntriesToStringArray(entries))
+                      clearError('languages')
+                    }}
+                    intro={intro}
+                    setIntro={val => {
+                      setIntro(val)
+                      clearError('intro')
+                    }}
+                    about={about}
+                    setAbout={setAbout}
+                    fieldErrors={fieldErrors}
+                  />
+                )}
+
+                {step === 1 && (
+                  <div className="bm-field-card mt-6 p-6 sm:p-8 space-y-4">
+                    <p className="field-label mb-0">Professional links <span className="font-normal text-secondary">(optional)</span></p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <label className="field-label">LinkedIn profile<input type="url" placeholder="https://linkedin.com/in/..." className="field-input mt-1.5" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
+                      <label className="field-label">Professional website<input type="url" placeholder="https://..." className="field-input mt-1.5" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value.trim())}/></label>
+                    </div>
+                    {fieldErrors.links && <FieldError id="err-links" message={fieldErrors.links} />}
+                  </div>
+                )}
+
+                {/* STEP 3: YOUR MENTORSHIP SERVICES & AVAILABILITY */}
+                {step === 2 && (
+                  <StepServicesAndAvailability
+                    refProp={stepHeadingRef}
+                    services={services}
+                    setServices={val => {
+                      setServices(val)
+                      clearError('services')
+                    }}
+                    timezone={timezone}
+                    setTimezone={setTimezone}
+                    availability={availability}
+                    setAvailability={val => {
+                      setAvailability(val)
+                      clearError('availability')
+                    }}
+                    fieldErrors={fieldErrors}
+                  />
+                )}
+
+                {/* STEP 4: PROFILE REVIEW */}
+                {step === 3 && (
+                  <StepProfileReview
+                    refProp={stepHeadingRef}
+                    fullName={fullName}
+                    email={email}
+                    photoUrl={photoUrl}
+                    roleTitle={roleTitle}
+                    company={company}
+                    location={location}
+                    intro={intro}
+                    about={about}
+                    categories={categories}
+                    skills={skills}
+                    yearsExp={yearsExp}
+                    education={education}
+                    companies={companies}
+                    languages={languages}
+                    languageEntries={languageEntries}
+                    linkedinUrl={linkedinUrl}
+                    websiteUrl={websiteUrl}
+                    services={services}
+                    availability={availability}
+                    timezone={timezone}
+                    onJumpToStep={target => goToStep(target)}
+                  />
+                )}
+
+                {step === 4 && user && mentor && mentor.status === 'draft' && (
+                  <div className="mb-6">
+                    <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>
+                  </div>
+                )}
+
+                {/* STEP 5: SUBMIT */}
+                {step === 4 && (
+                  <StepSubmit
+                    refProp={stepHeadingRef}
+                    fullName={fullName}
+                    roleTitle={roleTitle}
+                    photoUrl={photoUrl}
+                    categories={categories}
+                    services={services}
+                    availability={availability}
+                    isSignedIn={Boolean(user)}
+                    publishing={publishing || uploading}
+                    onSubmitLive={() => handleSubmitProfile(false)}
+                    onSubmitPrototype={() => handleSubmitProfile(true)}
+                    onBack={() => goToStep(3)}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Step Navigation Controls (Steps 1–4) */}
+            {step < STEPS.length - 1 && (
+              <div className="mt-10 pt-6 border-t border-warm-grey flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => goToStep(Math.max(0, step - 1))}
+                  disabled={step === 0 || saving}
+                  enterKeyHint="previous"
+                  className="btn-outline disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  Back
+                </button>
+
+                <button
+                  type="button"
+                  onClick={saveAndContinue}
+                  disabled={saving}
+                  enterKeyHint="next"
+                  className="btn-ink active:scale-[0.98]"
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Saving…
+                    </>
+                  ) : (
+                    <>
+                      {step === 3 ? 'Review complete · Continue' : 'Save & Continue'}
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
             )}
-
-            {/* STEP 3: YOUR MENTORSHIP SERVICES & AVAILABILITY */}
-            {step===1 && <div className="mt-6 p-6 bg-white rounded-3xl border border-warm-grey space-y-3">
-              <label className="field-label">LinkedIn profile (optional)<input type="url" className="field-input" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
-              <label className="field-label">Professional website (optional)<input type="url" className="field-input" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value.trim())}/></label>
-              {fieldErrors.links && <p role="alert">{fieldErrors.links}</p>}
-            </div>}
-            {step === 2 && (
-              <StepServicesAndAvailability
-                refProp={stepHeadingRef}
-                services={services}
-                setServices={val => {
-                  setServices(val)
-                  clearError('services')
-                }}
-                timezone={timezone}
-                setTimezone={setTimezone}
-                availability={availability}
-                setAvailability={val => {
-                  setAvailability(val)
-                  clearError('availability')
-                }}
-                fieldErrors={fieldErrors}
-              />
-            )}
-
-            {/* STEP 4: PROFILE REVIEW */}
-            {step === 3 && (
-              <StepProfileReview
-                refProp={stepHeadingRef}
-                fullName={fullName}
-                email={email}
-                photoUrl={photoUrl}
-                roleTitle={roleTitle}
-                company={company}
-                location={location}
-                intro={intro}
-                about={about}
-                categories={categories}
-                skills={skills}
-                yearsExp={yearsExp}
-                education={education}
-                companies={companies}
-                languages={languages}
-                services={services}
-                availability={availability}
-                timezone={timezone}
-                onJumpToStep={target => setStep(target)}
-              />
-            )}
-
-            <>{step===4 && user && mentor && mentor.status==='draft' &&
-              <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>}</>
-            {step===3 && <div className="mt-4 text-sm break-words">
-              {(linkedinUrl || websiteUrl) && <p>{[linkedinUrl,websiteUrl].filter(Boolean).join(' · ')}</p>}
-              {languageEntries.map(l=><p key={l.code}>{l.code} · {l.proficiency} · {l.mode}</p>)}
-            </div>}
-            {/* STEP 5: SUBMIT */}
-            {step === 4 && (
-              <StepSubmit
-                refProp={stepHeadingRef}
-                fullName={fullName}
-                roleTitle={roleTitle}
-                photoUrl={photoUrl}
-                categories={categories}
-                services={services}
-                availability={availability}
-                isSignedIn={Boolean(user)}
-                publishing={publishing || uploading}
-                onSubmitLive={() => handleSubmitProfile(false)}
-                onSubmitPrototype={() => handleSubmitProfile(true)}
-                onBack={() => setStep(3)}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
-
-        {/* Step Navigation Controls (Steps 1–4) */}
-        {step < STEPS.length - 1 && (
-          <div className="mt-10 pt-6 border-t border-warm-grey flex items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={() => setStep(s => Math.max(0, s - 1))}
-              disabled={step === 0 || saving}
-              enterKeyHint="previous"
-              className="btn-outline disabled:opacity-35 disabled:cursor-not-allowed"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back
-            </button>
-
-            <button
-              type="button"
-              onClick={saveAndContinue}
-              disabled={saving}
-              enterKeyHint="next"
-              className="btn-ink"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  {step === 3 ? 'Review complete · Continue' : 'Save & Continue'}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </>
-              )}
-            </button>
           </div>
-        )}
+
+          {/* RIGHT COLUMN (~38–42%): Sticky Live Mentor Profile Preview */}
+          <aside
+            className="hidden lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-[104px]"
+            aria-label="Live mentor profile preview"
+          >
+            <LiveMentorPreview
+              name={fullName}
+              role={roleTitle}
+              company={company}
+              intro={intro}
+              photoUrl={photoUrl}
+              categories={categories}
+              skills={skills}
+              languages={languages}
+              yearsExperience={yearsExp}
+              services={services}
+              availability={availability}
+            />
+          </aside>
+        </div>
       </section>
     </main>
   )
@@ -1025,7 +1138,7 @@ function StepExpertise({
       <StepHeading
         refProp={refProp}
         stepNumber="02"
-        title="Your expertise"
+        title="What can you help someone with?"
         subtitle="Help learners understand where your experience fits and how you introduce your perspective."
       />
 
@@ -1342,7 +1455,7 @@ function StepServicesAndAvailability({
       <StepHeading
         refProp={refProp}
         stepNumber="03"
-        title="Your mentorship services"
+        title="Mentor on your terms."
         subtitle="Define what sessions you offer, set your format, duration, pricing, and weekly availability."
       />
 
@@ -1534,19 +1647,25 @@ function StepServicesAndAvailability({
           {availability.map(rule => (
             <div
               key={rule.weekday}
-              className={`rounded-2xl border p-4 transition-colors ${
-                rule.enabled ? 'border-ink/20 bg-ivory' : 'border-warm-grey bg-white opacity-70'
+              className={`rounded-2xl border p-4 transition-all ${
+                rule.enabled
+                  ? 'border-ink/20 bg-ivory shadow-[0_2px_10px_rgba(21,21,21,0.03)]'
+                  : 'border-warm-grey bg-white opacity-70'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-3 cursor-pointer">
+                <label className="inline-flex items-center gap-3 cursor-pointer min-h-[40px]">
                   <input
                     type="checkbox"
                     checked={rule.enabled}
                     onChange={e => updateDay(rule.weekday, 'enabled', e.target.checked)}
                     className="h-5 w-5 accent-ink rounded cursor-pointer"
                   />
-                  <span className="text-sm font-semibold text-ink w-24">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink w-28">
+                    <span
+                      className={`h-2 w-2 rounded-full ${rule.enabled ? 'bg-lime border border-ink/25' : 'bg-warm-grey'}`}
+                      aria-hidden="true"
+                    />
                     {DAYS[rule.weekday]}
                   </span>
                 </label>
@@ -1608,6 +1727,9 @@ function StepProfileReview({
   education,
   companies,
   languages,
+  languageEntries,
+  linkedinUrl,
+  websiteUrl,
   services,
   availability,
   timezone,
@@ -1628,6 +1750,9 @@ function StepProfileReview({
   education: string[]
   companies: string[]
   languages: string[]
+  languageEntries: MentorLanguageEntry[]
+  linkedinUrl: string
+  websiteUrl: string
   services: Service[]
   availability: AvailRule[]
   timezone: string
@@ -1640,8 +1765,8 @@ function StepProfileReview({
       <StepHeading
         refProp={refProp}
         stepNumber="04"
-        title="Profile review"
-        subtitle="Preview how your public mentor profile will appear and make quick edits if needed."
+        title="Meet your mentor profile."
+        subtitle="Preview how learners will discover you, and clearly verify what stays private."
       />
 
       <div className="rounded-[2rem] border border-warm-grey bg-white overflow-hidden shadow-[0_16px_48px_rgba(21,21,21,0.06)]">
@@ -1649,7 +1774,7 @@ function StepProfileReview({
           <span className="font-semibold uppercase tracking-widest text-lime">
             Public Profile Preview
           </span>
-          <span className="text-white/70">{email}</span>
+          <span className="text-white/70">Visible after approval</span>
         </div>
 
         {/* Basic Info Block */}
@@ -1791,6 +1916,35 @@ function StepProfileReview({
               </span>
             ))}
           </div>
+
+          {(linkedinUrl || websiteUrl || languageEntries.length > 0) && (
+            <div className="pt-3 border-t border-warm-grey text-xs text-secondary space-y-1 break-words">
+              {(linkedinUrl || websiteUrl) && (
+                <p>
+                  <strong className="text-ink">Links:</strong>{' '}
+                  {[linkedinUrl, websiteUrl].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              {languageEntries.length > 0 && (
+                <p>
+                  <strong className="text-ink">Language details:</strong>{' '}
+                  {languageEntries.map(l => `${l.code} (${l.proficiency}, ${l.mode})`).join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Private Information Separation Box */}
+      <div className="rounded-2xl border border-ink/10 bg-lavender/35 p-5 flex items-start gap-3 text-xs text-ink">
+        <Lock className="h-4 w-4 text-[#263D31] shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="space-y-1">
+          <p className="font-semibold">Kept strictly private (never shown to learners)</p>
+          <p className="text-secondary leading-relaxed">
+            Account email: <strong className="text-ink">{email || '—'}</strong> · Verification
+            credentials · Internal review history · Revenue &amp; payout records.
+          </p>
         </div>
       </div>
     </div>
@@ -1840,8 +1994,8 @@ function StepSubmit({
       <StepHeading
         refProp={refProp}
         stepNumber="05"
-        title="Submit your profile"
-        subtitle="Confirm your details to submit your mentor profile for Helpamart’s publishing process."
+        title="Ready to make a difference?"
+        subtitle="Confirm your details to submit your mentor profile for Helpamart’s publishing review."
       />
 
       <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-6">
@@ -1914,7 +2068,7 @@ function StepSubmit({
                 </>
               ) : (
                 <>
-                  Submit mentor profile <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  Submit for review <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </>
               )}
             </button>

@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   ArrowRight,
-  Globe,
   Search,
   SlidersHorizontal,
   Users,
@@ -11,11 +10,17 @@ import {
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { MentorCardSkeleton } from '@/components/ui/LoadingSkeleton'
+import {
+  MentorDensityToggle,
+  MentorGalleryCard,
+  getMentorGridClass,
+  readStoredMentorDensity,
+  writeStoredMentorDensity,
+  type MentorGridDensity,
+} from '@/components/mentor/MentorGalleryCard'
 import { CATEGORIES, DISCOVERY_AREAS } from '@/data/taxonomy'
 import { DEMO_MENTORS } from '@/data/demoMentors'
 import { ALL_MENTORSHIP_LANGUAGES, LANGUAGE_CATALOGUE } from '@/i18n/catalogue'
-import { ease } from '@/lib/motion'
-import { formatMentorStartingPrice } from '@/lib/calendar'
 import type { Mentor } from '@/types'
 
 const JOURNEY_STEPS = [
@@ -40,16 +45,7 @@ function parseArr(val: unknown): any[] {
   return []
 }
 
-function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
-  if (typeof priceCents !== 'number' || Number.isNaN(priceCents)) return null
-  if (priceCents === 0) return null
-  const amount = Math.round(priceCents / 100)
-  if (currency === 'INR') return `₹${amount}`
-  if (currency === 'USD') return `$${amount}`
-  if (currency === 'EUR') return `€${amount}`
-  if (currency === 'GBP') return `£${amount}`
-  return `${currency} ${amount}`
-}
+const SPOTLIGHT_EASE = [0.22, 1, 0.36, 1] as const
 
 export default function FindMentor() {
   const [params, setParams] = useSearchParams()
@@ -60,6 +56,12 @@ export default function FindMentor() {
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [previewDemo, setPreviewDemo] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [density, setDensity] = useState<MentorGridDensity>(readStoredMentorDensity)
+
+  function handleDensityChange(next: MentorGridDensity) {
+    setDensity(next)
+    writeStoredMentorDensity(next)
+  }
 
   const q = params.get('q') || ''
   const category = params.get('category') || ''
@@ -481,15 +483,18 @@ export default function FindMentor() {
             )}
           </div>
 
-          {!loading && liveMentors.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setPreviewDemo(v => !v)}
-              className="text-xs font-semibold text-secondary hover:text-ink underline self-start sm:self-auto cursor-pointer"
-            >
-              {previewDemo ? 'Show live published mentors' : 'Preview demonstration profiles'}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+            <MentorDensityToggle density={density} onChange={handleDensityChange} />
+            {!loading && liveMentors.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPreviewDemo(v => !v)}
+                className="text-xs font-semibold text-secondary hover:text-ink underline cursor-pointer"
+              >
+                {previewDemo ? 'Show live published mentors' : 'Preview demonstration profiles'}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Clear Demonstration / Database Status Notice */}
@@ -513,9 +518,9 @@ export default function FindMentor() {
 
         {/* Grid */}
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <MentorCardSkeleton key={i} />
+          <div className={getMentorGridClass(density === 'compact' ? 10 : 8, density)}>
+            {Array.from({ length: density === 'compact' ? 10 : 8 }).map((_, i) => (
+              <MentorCardSkeleton key={i} density={density} />
             ))}
           </div>
         ) : filteredMentors.length === 0 ? (
@@ -540,20 +545,28 @@ export default function FindMentor() {
           </div>
         ) : (
           <motion.div
-            key={`${q}-${category}-${lang}-${usingDemoProfiles}`}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease }}
-            className={
-              filteredMentors.length === 1
-                ? 'mx-auto grid max-w-md grid-cols-1 gap-6'
-                : filteredMentors.length === 2
-                  ? 'mx-auto grid max-w-3xl grid-cols-1 sm:grid-cols-2 gap-6'
-                  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
-            }
+            key={`${q}-${category}-${lang}-${usingDemoProfiles}-${density}`}
+            layout
+            initial={{ opacity: 0.2 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.32, ease: SPOTLIGHT_EASE }}
+            className={getMentorGridClass(filteredMentors.length, density)}
           >
-            {filteredMentors.map(mentor => (
-              <DiscoveryMentorCard key={mentor.id} mentor={mentor} />
+            {filteredMentors.map((mentor, idx) => (
+              <motion.div
+                key={mentor.id}
+                layout
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.32,
+                  delay: Math.min(idx * 0.045, 0.28),
+                  ease: SPOTLIGHT_EASE,
+                }}
+                className="h-full"
+              >
+                <MentorGalleryCard mentor={mentor} density={density} />
+              </motion.div>
             ))}
           </motion.div>
         )}
@@ -675,132 +688,5 @@ export default function FindMentor() {
         </div>
       </dialog>
     </main>
-  )
-}
-
-function DiscoveryMentorCard({ mentor }: { mentor: Mentor & { isDemo?: boolean } }) {
-  const isDemo = Boolean(mentor.isDemo)
-  const isVerified = !isDemo && mentor.isVerified === true
-  const configuredPrice =
-    formatMentorStartingPrice(
-      mentor.startingPriceCents,
-      mentor.services?.length || 1,
-      mentor.services?.[0]?.currency || 'INR',
-    ) ??
-    formatConfiguredPrice(
-      mentor.startingPriceCents,
-      mentor.services?.[0]?.currency || 'INR',
-    )
-  const hasAvailability = Boolean(
-    mentor.availabilityPreview ||
-      (Array.isArray(mentor.availability) && mentor.availability.some(r => r.enabled)),
-  )
-  const hasRealRating =
-    !isDemo && typeof mentor.rating === 'number' && typeof mentor.reviewCount === 'number'
-
-  return (
-    <article className="h-full">
-      <Link
-        to={`/mentor/${mentor.slug}`}
-        aria-label={`View profile for ${mentor.name}, ${mentor.role}`}
-        className="card-mentor group flex h-full flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(21,21,21,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
-      >
-        <div>
-          <div className="relative aspect-[4/4.2] bg-ivory overflow-hidden">
-            {mentor.photoUrl ? (
-              <img
-                src={mentor.photoUrl}
-                alt={`${mentor.name}, ${mentor.role}`}
-                loading="lazy"
-                decoding="async"
-                className="mentor-photo h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
-                onError={e => {
-                  e.currentTarget.style.display = 'none'
-                }}
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-lavender/40 font-display text-5xl font-bold text-ink">
-                {mentor.name.slice(0, 1)}
-              </div>
-            )}
-
-            {isDemo ? (
-              <span className="absolute top-3.5 left-3.5 rounded-full bg-white/92 backdrop-blur-sm border border-ink/15 px-3 py-1 text-[11px] font-semibold text-ink">
-                Demo Preview
-              </span>
-            ) : isVerified ? (
-              <span className="absolute top-3.5 left-3.5 rounded-full bg-lime border border-ink/15 px-3 py-1 text-[11px] font-bold text-ink">
-                Verified
-              </span>
-            ) : null}
-
-            {hasAvailability && (
-              <span className="absolute bottom-3.5 left-3.5 rounded-full bg-ink/85 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-white">
-                {mentor.availabilityPreview || 'Availability open'}
-              </span>
-            )}
-          </div>
-
-          <div className="p-6">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-lg font-display font-bold text-ink truncate group-hover:underline decoration-ink/40 underline-offset-4">
-                {mentor.name}
-              </h2>
-              {hasRealRating && (
-                <span className="text-xs font-semibold text-ink shrink-0">
-                  ★ {mentor.rating?.toFixed(1)} ({mentor.reviewCount})
-                </span>
-              )}
-            </div>
-
-            <p className="text-sm text-secondary truncate mt-0.5">
-              {mentor.role}
-              {mentor.company && mentor.company !== 'Sample Preview' ? ` · ${mentor.company}` : ''}
-            </p>
-
-            {mentor.intro && (
-              <p className="mt-3 text-sm leading-relaxed text-secondary line-clamp-2">
-                {mentor.intro}
-              </p>
-            )}
-
-            {mentor.skills?.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {mentor.skills.slice(0, 3).map(tag => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-ivory px-2.5 py-1 text-[11px] font-medium text-ink border border-warm-grey"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-              {mentor.languages?.length > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  {mentor.languages.slice(0, 3).join(', ')}
-                  {mentor.languages.length > 3 ? ` +${mentor.languages.length - 3}` : ''}
-                </span>
-              )}
-              {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
-                <span>{mentor.yearsExperience}+ yrs</span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="px-6 pb-5 pt-4 border-t border-warm-grey flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink">
-            {configuredPrice || (isDemo ? 'Sample profile' : 'Session options')}
-          </span>
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">
-            View Profile <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </span>
-        </div>
-      </Link>
-    </article>
   )
 }
