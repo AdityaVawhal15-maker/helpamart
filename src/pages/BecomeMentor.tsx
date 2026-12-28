@@ -28,9 +28,9 @@ import {
 } from '@/components/ui/MentorshipLanguageSelector'
 import type { MentorLanguageEntry } from '@/i18n/catalogue'
 import RevenueAgreementCard from '@/components/mentor/RevenueAgreementCard'
-import { MentorJourneyHero } from '@/components/mentor/MentorJourneyHero'
+import { MentorCinematicIntro } from '@/components/mentor/MentorCinematicIntro'
 import { MentorLivePreview } from '@/components/mentor/MentorLivePreview'
-import '@/components/mentor/mentorStudio.css'
+import '@/components/mentor/mentorExperience.css'
 
 const MOTION_EASE = [0.22, 1, 0.36, 1] as const
 
@@ -56,11 +56,11 @@ const FORMATS = [
 ]
 
 const STEPS = [
-  { n: 1, title: 'Your identity', subtitle: 'Name, email, photo & headline' },
-  { n: 2, title: 'Your expertise', subtitle: 'Topics, skills, background & languages' },
-  { n: 3, title: 'Your sessions', subtitle: 'Offerings, pricing & weekly schedule' },
-  { n: 4, title: 'Public profile', subtitle: 'Preview & refine before submitting' },
-  { n: 5, title: 'Final review', subtitle: 'Submit for publishing review' },
+  { n: 1, title: 'Identity', subtitle: 'Name, email, photo & headline' },
+  { n: 2, title: 'Expertise', subtitle: 'Topics, skills, background & languages' },
+  { n: 3, title: 'Sessions', subtitle: 'Offerings, pricing & schedule' },
+  { n: 4, title: 'Preview', subtitle: 'Review your public profile' },
+  { n: 5, title: 'Review', subtitle: 'Confirm & submit' },
 ]
 
 const DEFAULT_AVAIL: AvailRule[] = [
@@ -607,8 +607,8 @@ function Onboarding() {
   const progressPct = Math.round(((step + 1) / STEPS.length) * 100)
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#F8F7F2] text-[#171917]">
-      <MentorJourneyHero
+    <main id="main-content" className="min-h-screen bg-[#FAFAF8] text-[#11131A]">
+      <MentorCinematicIntro
         hasDraft={hasDraft}
         onStart={scrollToWorkspace}
         onHowItWorks={() => {
@@ -620,71 +620,51 @@ function Onboarding() {
       <section
         id="mentor-workspace"
         ref={workspaceRef}
-        className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 lg:py-14 scroll-mt-20"
+        className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 py-10 lg:py-14 scroll-mt-20"
       >
-        <div className="mb-8 rounded-2xl border border-[#E5E5DE] bg-white p-4 sm:p-5 shadow-[0_4px_18px_rgba(23,25,23,0.03)]">
-          <div className="flex items-center justify-between gap-3 mb-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#183C32] text-[#CEF389] text-[11px] font-bold shrink-0">
-                {step + 1}
-              </span>
-              <p className="text-xs sm:text-sm font-display font-bold text-[#171917] truncate">
-                {STEPS[step].title}
-              </p>
-              <span className="hidden md:inline text-xs text-[#5D625D] truncate">
-                · {STEPS[step].subtitle}
-              </span>
-            </div>
-            <span className="text-[11px] font-semibold text-[#5D625D] tabular-nums shrink-0">
-              {progressPct}% complete
+        {/* Slim horizontal chapter progress rail */}
+        <div className="mb-8 rounded-2xl border border-[#E7E8EC] bg-white px-4 py-3.5 sm:px-5 shadow-[0_2px_12px_rgba(17,19,26,0.03)]">
+          <div className="flex items-center justify-between gap-4 mb-2.5">
+            <nav aria-label="Onboarding steps" className="overflow-x-auto no-scrollbar">
+              <ol className="flex items-center gap-1.5 sm:gap-2 min-w-max">
+                {STEPS.map((s, i) => {
+                  const isCurrent = i === step
+                  const isDone = i < step
+                  return (
+                    <li key={s.n} className="flex items-center gap-1.5 sm:gap-2">
+                      <button
+                        type="button"
+                        onClick={() => i < step && goToStep(i)}
+                        disabled={i > step}
+                        aria-current={isCurrent ? 'step' : undefined}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[32px] text-[12px] font-semibold transition-colors ${
+                          isCurrent
+                            ? 'bg-[#11131A] text-white'
+                            : isDone
+                              ? 'bg-[#E8E8FF] text-[#4035BC] cursor-pointer hover:bg-[#dcdbff]'
+                              : 'text-[#596273] cursor-default'
+                        }`}
+                      >
+                        <span className="font-display text-[11px] font-bold tabular-nums">
+                          {isDone ? '✓' : `0${s.n}`}
+                        </span>
+                        <span>{s.title}</span>
+                      </button>
+                    </li>
+                  )
+              })}
+            </ol>
+            </nav>
+            <span className="hidden sm:inline text-[11.5px] font-semibold text-[#596273] tabular-nums shrink-0">
+              {progressPct}%
             </span>
           </div>
-
-          <div className="bm3-progress-track mb-3.5" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Mentor onboarding progress">
+          <div className="mx-progress-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Mentor onboarding progress">
             <div
-              className="bm3-progress-fill"
+              className="mx-progress-fill"
               style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }}
             />
           </div>
-
-          <nav aria-label="Onboarding steps" className="overflow-x-auto no-scrollbar">
-            <ol className="flex items-center gap-2 min-w-max">
-              {STEPS.map((s, i) => {
-                const isCurrent = i === step
-                const isDone = i < step
-                return (
-                  <li key={s.n} className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => i < step && goToStep(i)}
-                      disabled={i > step}
-                      aria-current={isCurrent ? 'step' : undefined}
-                      className={`bm3-chip inline-flex items-center gap-1.5 rounded-full px-3 min-h-[34px] text-[11.5px] font-semibold ${
-                        isCurrent
-                          ? 'bg-[#171917] text-white'
-                          : isDone
-                            ? 'bg-[#CEF389]/85 text-[#171917] cursor-pointer hover:bg-[#CEF389]'
-                            : 'bg-[#F8F7F2] text-[#5D625D] cursor-default'
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
-                          isCurrent
-                            ? 'bg-white text-[#171917]'
-                            : isDone
-                              ? 'bg-[#183C32] text-[#CEF389]'
-                              : 'bg-white text-[#5D625D] border border-[#E5E5DE]'
-                        }`}
-                      >
-                        {isDone ? '✓' : s.n}
-                      </span>
-                      <span>{s.title}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ol>
-          </nav>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
@@ -696,6 +676,7 @@ function Onboarding() {
                 name={fullName}
                 role={roleTitle}
                 company={company}
+                location={location}
                 intro={intro}
                 photoUrl={photoUrl}
                 categories={categories}
@@ -737,11 +718,11 @@ function Onboarding() {
                     <StepHeading
                       refProp={stepHeadingRef}
                       stepNumber="01"
-                      title="Let's put a face to your story."
-                      subtitle="Help learners discover the person behind your experience."
+                      title="Introduce yourself."
+                      subtitle="Give future mentees a reason to start a conversation."
                     />
 
-                    <div className="bm3-field-card p-6 sm:p-8 space-y-6">
+                    <div className="mx-field-card p-6 sm:p-8 space-y-6">
                       <div>
                         <p className="field-label">Profile photograph</p>
                         <PhotoCropUpload
@@ -900,7 +881,7 @@ function Onboarding() {
                 )}
 
                 {step === 1 && (
-                  <div className="bm3-field-card mt-6 p-6 sm:p-8 space-y-4">
+                  <div className="mx-field-card mt-6 p-6 sm:p-8 space-y-4">
                     <p className="field-label mb-0">Professional links <span className="font-normal text-secondary">(optional)</span></p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <label className="field-label">LinkedIn profile<input type="url" placeholder="https://linkedin.com/in/..." className="field-input mt-1.5" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
@@ -1030,6 +1011,7 @@ function Onboarding() {
               name={fullName}
               role={roleTitle}
               company={company}
+              location={location}
               intro={intro}
               photoUrl={photoUrl}
               categories={categories}
@@ -1134,8 +1116,8 @@ function StepExpertise({
       <StepHeading
         refProp={refProp}
         stepNumber="02"
-        title="What do people come to you for?"
-        subtitle="Choose topics, skills, languages, and a concise intro that reflects how you help."
+        title="What would you love to teach?"
+        subtitle="Select your areas of focus, skills, languages, and a concise intro."
       />
 
       {/* Areas of expertise */}
@@ -1451,8 +1433,8 @@ function StepServicesAndAvailability({
       <StepHeading
         refProp={refProp}
         stepNumber="03"
-        title="Make mentoring work for you."
-        subtitle="Define your session offerings, pricing, duration, timezone, and weekly schedule."
+        title="Create your first session."
+        subtitle="Configure offerings, pricing, duration, timezone, and weekly availability."
       />
 
       {/* Quick Session Templates */}
@@ -1761,8 +1743,8 @@ function StepProfileReview({
       <StepHeading
         refProp={refProp}
         stepNumber="04"
-        title="Here's how the world will meet you."
-        subtitle="Review your public profile card alongside what remains strictly private."
+        title="Meet your new profile."
+        subtitle="Review how learners will discover you alongside what stays private."
       />
 
       <div className="rounded-[2rem] border border-warm-grey bg-white overflow-hidden shadow-[0_16px_48px_rgba(21,21,21,0.06)]">
@@ -1990,8 +1972,8 @@ function StepSubmit({
       <StepHeading
         refProp={refProp}
         stepNumber="05"
-        title="Ready to make an impact?"
-        subtitle="Confirm your details and agreements to submit your mentor profile for review."
+        title="Ready to share your experience?"
+        subtitle="Confirm your details and agreements to submit for publishing review."
       />
 
       <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-6">

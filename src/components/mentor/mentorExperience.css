@@ -1,0 +1,389 @@
+/* ═══════════════════════════════════════════════════════════════
+   Helpamart Signature Experience v4 — Scoped Visual & Motion CSS
+   "Human expertise. Beautifully connected."
+   Isolated strictly to Find a Mentor, Mentor Profile & Become a Mentor.
+   Zero global overrides. Zero colored surrounds around portraits.
+   ═══════════════════════════════════════════════════════════════ */
+
+:root {
+  --mx-porcelain: #fafaf8;
+  --mx-white: #ffffff;
+  --mx-ink: #11131a;
+  --mx-navy: #111827;
+  --mx-slate: #596273;
+  --mx-graphite: #343842;
+  --mx-border: #e7e8ec;
+  --mx-indigo: #5146e5;
+  --mx-iris: #4035bc;
+  --mx-periwinkle: #e8e8ff;
+  --mx-lime: #cdf58c;
+  --mx-emerald: #123c32;
+  --mx-coral: #f48670;
+  --mx-midnight: #0d1019;
+  --mx-midnight-2: #151729;
+  --mx-midnight-3: #1b1b32;
+  --mx-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mx-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ─── Full-Bleed Portrait Gallery Grid ─── */
+.mx-grid {
+  display: grid;
+  width: 100%;
+  margin-inline: auto;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .mx-grid--comfortable {
+    gap: 1.625rem;
+  }
+}
+
+.mx-grid--comfortable.mx-count-1 {
+  max-width: 360px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mx-grid--comfortable.mx-count-2 {
+  max-width: 736px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 680px) {
+  .mx-grid--comfortable.mx-count-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.mx-grid--comfortable.mx-count-3 {
+  max-width: 1112px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 680px) {
+  .mx-grid--comfortable.mx-count-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1080px) {
+  .mx-grid--comfortable.mx-count-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.mx-grid--comfortable.mx-count-many {
+  max-width: 1140px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 680px) {
+  .mx-grid--comfortable.mx-count-many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1080px) {
+  .mx-grid--comfortable.mx-count-many {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1600px) {
+  .mx-grid--comfortable.mx-count-many {
+    max-width: 1480px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Compact density — cleaner scan, still full-bleed & uncropped */
+.mx-grid--compact {
+  gap: 1.25rem;
+}
+.mx-grid--compact.mx-count-1 {
+  max-width: 310px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mx-grid--compact.mx-count-2 {
+  max-width: 640px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 620px) {
+  .mx-grid--compact.mx-count-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.mx-grid--compact.mx-count-3 {
+  max-width: 970px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 620px) {
+  .mx-grid--compact.mx-count-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 980px) {
+  .mx-grid--compact.mx-count-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.mx-grid--compact.mx-count-many {
+  max-width: 1320px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+@media (min-width: 600px) {
+  .mx-grid--compact.mx-count-many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 940px) {
+  .mx-grid--compact.mx-count-many {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1320px) {
+  .mx-grid--compact.mx-count-many {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ─── Full-Bleed Portrait Card ("Portrait Focus") ─── */
+.mx-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 1.5rem;
+  border: 1px solid var(--mx-border);
+  background: var(--mx-white);
+  color: var(--mx-ink);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(17, 19, 26, 0.03), 0 8px 24px rgba(17, 19, 26, 0.04);
+  transition:
+    transform 260ms var(--mx-ease),
+    box-shadow 280ms var(--mx-ease),
+    border-color 240ms var(--mx-ease),
+    opacity 200ms var(--mx-ease);
+}
+
+.mx-card-interactive {
+  cursor: pointer;
+}
+
+.mx-card-bottom-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: var(--mx-accent, var(--mx-indigo));
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 280ms var(--mx-ease);
+  z-index: 5;
+}
+
+.mx-corner-arrow {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 19, 26, 0.86);
+  color: #ffffff;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transform: scale(0.84) translateY(4px);
+  transition:
+    opacity 240ms var(--mx-ease),
+    transform 260ms var(--mx-ease);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.mx-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  background: var(--mx-ink);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.79rem;
+  font-weight: 600;
+  padding: 0.5rem 0.95rem;
+  white-space: nowrap;
+  transition:
+    background-color 220ms var(--mx-ease),
+    transform 140ms var(--mx-ease);
+}
+
+.mx-action-arrow {
+  transition: transform 220ms var(--mx-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mx-card-interactive:hover {
+    transform: translateY(-4px);
+    border-color: #d6d8e1;
+    box-shadow:
+      0 4px 12px rgba(17, 19, 26, 0.04),
+      0 20px 44px rgba(17, 19, 26, 0.09);
+  }
+  .mx-card-interactive:hover .mx-card-bottom-line {
+    transform: scaleX(1);
+  }
+  .mx-card-interactive:hover .mx-corner-arrow {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  .mx-card-interactive:hover .mx-action-btn {
+    background: var(--mx-accent, var(--mx-indigo));
+  }
+  .mx-card-interactive:hover .mx-action-arrow {
+    transform: translate(3px, -3px);
+  }
+  .mx-card-interactive:hover .mx-photo-depth {
+    filter: contrast(1.03) saturate(1.03);
+  }
+}
+
+.mx-card-interactive:focus-within {
+  border-color: var(--mx-indigo);
+  box-shadow: 0 0 0 2px rgba(81, 70, 229, 0.2), 0 18px 40px rgba(17, 19, 26, 0.08);
+}
+
+.mx-card-interactive:active {
+  transform: translateY(-2px) scale(0.99);
+  transition-duration: 110ms;
+}
+
+.mx-grid-navigating .mx-card:not(.mx-card-selected) {
+  opacity: 0.5;
+  transform: scale(0.985);
+}
+
+/* ─── Full-Bleed Portrait (zero padding, zero matte, zero brackets) ─── */
+.mx-photo-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #f3f2ef;
+}
+
+.mx-photo-wrap--hero {
+  border-radius: 1.5rem;
+  box-shadow: 0 18px 48px rgba(17, 19, 26, 0.08);
+}
+
+.mx-photo-depth {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+  transition: filter 280ms var(--mx-ease);
+}
+
+/* ─── Filter strip right-scroll affordance ─── */
+.mx-filter-fade {
+  mask-image: linear-gradient(to right, black 0%, black 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 0%, black 90%, transparent 100%);
+}
+
+/* ─── Native View Transitions API ─── */
+@supports (view-transition-name: none) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 360ms;
+    animation-timing-function: var(--mx-ease);
+  }
+  ::view-transition-group(*) {
+    animation-duration: 480ms;
+    animation-timing-function: var(--mx-ease-expo);
+  }
+}
+
+/* ─── Service Offering Card ("Choose your session") ─── */
+.mx-service-card {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  border-radius: 1.375rem;
+  border: 1.5px solid var(--mx-border);
+  background: var(--mx-white);
+  padding: 1.25rem 1.35rem;
+  transition:
+    transform 240ms var(--mx-ease),
+    border-color 240ms var(--mx-ease),
+    background-color 240ms var(--mx-ease),
+    box-shadow 260ms var(--mx-ease);
+}
+
+.mx-service-card:hover {
+  border-color: #c5c8d4;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(17, 19, 26, 0.05);
+}
+
+.mx-service-card--active {
+  border-color: var(--mx-accent, var(--mx-indigo));
+  background: var(--mx-accent-tint, #f5f4ff);
+  box-shadow: 0 12px 30px rgba(81, 70, 229, 0.08);
+}
+
+/* ─── Become a Mentor — Midnight Cinematic Hero ─── */
+.mx-cinematic {
+  background: linear-gradient(180deg, #0d1019 0%, #121526 52%, #19182e 100%);
+  color: #fafaf8;
+}
+
+.mx-portrait-mask-left {
+  mask-image: radial-gradient(ellipse 84% 88% at 32% 48%, black 52%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 84% 88% at 32% 48%, black 52%, transparent 96%);
+}
+
+.mx-portrait-mask-right {
+  mask-image: radial-gradient(ellipse 84% 88% at 68% 48%, black 52%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 84% 88% at 68% 48%, black 52%, transparent 96%);
+}
+
+/* ─── Slim Application Progress Track ─── */
+.mx-progress-track {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--mx-border);
+  overflow: hidden;
+}
+
+.mx-progress-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #11131a 0%, #5146e5 65%, #9bd654 100%);
+  transform-origin: left center;
+  transition: transform 380ms var(--mx-ease);
+}
+
+.mx-field-card {
+  border-radius: 1.375rem;
+  border: 1px solid var(--mx-border);
+  background: var(--mx-white);
+  box-shadow: 0 2px 10px rgba(17, 19, 26, 0.025);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-card,
+  .mx-card-bottom-line,
+  .mx-corner-arrow,
+  .mx-action-btn,
+  .mx-action-arrow,
+  .mx-photo-depth,
+  .mx-service-card,
+  .mx-progress-fill {
+    transition: none !important;
+    animation: none !important;
+  }
+  .mx-card-interactive:hover,
+  .mx-service-card:hover {
+    transform: none !important;
+  }
+}

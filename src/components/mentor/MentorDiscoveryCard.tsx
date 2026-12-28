@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowUpRight,
@@ -7,19 +7,18 @@ import {
   Globe,
   Grid3x3,
   LayoutGrid,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { formatMentorStartingPrice } from '@/lib/calendar'
-import { MentorPortraitFrame } from './MentorPortraitFrame'
-import { getMentorTheme, mentorThemeVars } from './mentorTheme'
+import { FullBleedPortrait } from './FullBleedPortrait'
+import { getMentorAccent, mentorAccentVars } from './mentorTheme'
 import { navigateWithPortraitTransition, saveGalleryReturnState } from './mentorTransition'
 import type { Mentor } from '@/types'
-import './mentorStudio.css'
+import './mentorExperience.css'
 
 export type MentorGridDensity = 'comfortable' | 'compact'
 
-const DENSITY_STORAGE_KEY = 'helpamart_mentor_grid_density_v3'
+const DENSITY_STORAGE_KEY = 'helpamart_mentor_grid_density_v4'
 
 export function readStoredMentorDensity(): MentorGridDensity {
   if (typeof window === 'undefined') return 'comfortable'
@@ -41,16 +40,16 @@ export function writeStoredMentorDensity(density: MentorGridDensity) {
 }
 
 export function getDiscoveryGridClass(count: number, density: MentorGridDensity = 'comfortable'): string {
-  const mode = density === 'compact' ? 'ms-grid--compact' : 'ms-grid--comfortable'
+  const mode = density === 'compact' ? 'mx-grid--compact' : 'mx-grid--comfortable'
   const countClass =
     count <= 1
-      ? 'ms-count-1'
+      ? 'mx-count-1'
       : count === 2
-        ? 'ms-count-2'
+        ? 'mx-count-2'
         : count === 3
-          ? 'ms-count-3'
-          : 'ms-count-many'
-  return `ms-grid ${mode} ${countClass}`
+          ? 'mx-count-3'
+          : 'mx-count-many'
+  return `mx-grid ${mode} ${countClass}`
 }
 
 function formatConfiguredPrice(priceCents: number | null | undefined, currency = 'INR'): string | null {
@@ -100,12 +99,16 @@ export interface MentorDiscoveryCardProps {
   availabilitySummary?: string | null
   placeholderName?: string
   placeholderRole?: string
-  placeholderIntro?: string
   eager?: boolean
   onBeforeNavigate?: (slug: string) => void
   selectedForTransition?: boolean
 }
 
+/**
+ * Full-Bleed Portrait Discovery Card ("Portrait Focus").
+ * Zero colored matte, zero duplicated biography, quiet editorial hierarchy,
+ * subtle verification check, two primary topics + interactive +N popover.
+ */
 export function MentorDiscoveryCard({
   mentor,
   density = 'comfortable',
@@ -113,27 +116,23 @@ export function MentorDiscoveryCard({
   availabilitySummary,
   placeholderName = 'Your name',
   placeholderRole = 'Your professional headline',
-  placeholderIntro = 'Your short introduction will appear here as you write it.',
   eager = false,
   onBeforeNavigate,
   selectedForTransition = false,
 }: MentorDiscoveryCardProps) {
   const navigate = useNavigate()
   const [skillsExpanded, setSkillsExpanded] = useState(false)
-  const cardRef = useRef<HTMLElement>(null)
 
   const isCompact = density === 'compact'
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !previewMode && !isDemo && mentor.isVerified === true
-  const theme = getMentorTheme(mentor.slug || mentor.id || mentor.name)
+  const accent = getMentorAccent(mentor.slug || mentor.id || mentor.name)
 
   const displayName = mentor.name?.trim() || (previewMode ? placeholderName : 'Mentor')
   const isPlaceholderName = previewMode && !mentor.name?.trim()
   const displayRole = mentor.role?.trim() || (previewMode ? placeholderRole : '')
   const companyLabel =
     mentor.company && mentor.company !== 'Sample Preview' ? mentor.company.trim() : ''
-  const displayIntro = mentor.intro?.trim() || (previewMode ? placeholderIntro : '')
-  const isPlaceholderIntro = previewMode && !mentor.intro?.trim()
 
   const services = Array.isArray(mentor.services) ? mentor.services : []
   const configuredPrice =
@@ -149,7 +148,7 @@ export function MentorDiscoveryCard({
   const availabilityLabel =
     availabilitySummary ??
     mentor.availabilityPreview ??
-    (openDaysCount > 0 ? (previewMode ? `${openDaysCount} days open` : 'Open slots available') : null)
+    (openDaysCount > 0 ? (previewMode ? `${openDaysCount} days open` : 'Open slots') : null)
 
   const allTopics = dedupeExpertise(mentor.skills, mentor.categories)
   const primaryTopics = allTopics.slice(0, 2)
@@ -171,13 +170,6 @@ export function MentorDiscoveryCard({
     return () => window.removeEventListener('keydown', onKey)
   }, [skillsExpanded])
 
-  function handlePointerMove(e: PointerEvent<HTMLElement>) {
-    if (e.pointerType !== 'mouse' || !cardRef.current) return
-    const rect = cardRef.current.getBoundingClientRect()
-    cardRef.current.style.setProperty('--ms-mx', `${Math.round(e.clientX - rect.left)}px`)
-    cardRef.current.style.setProperty('--ms-my', `${Math.round(e.clientY - rect.top)}px`)
-  }
-
   function handleLinkClick(e: MouseEvent<HTMLAnchorElement>) {
     if (
       previewMode ||
@@ -198,106 +190,86 @@ export function MentorDiscoveryCard({
     })
   }
 
-  const cardContent = (
-    <>
-      <span className="ms-accent-line" aria-hidden="true" />
-
-      <MentorPortraitFrame
+  return (
+    <article
+      style={mentorAccentVars(accent)}
+      className={`mx-card ${previewMode ? '' : 'mx-card-interactive'} ${
+        selectedForTransition ? 'mx-card-selected' : ''
+      }`}
+      aria-label={previewMode ? 'Mentor profile preview card' : undefined}
+    >
+      {/* 1. Edge-to-edge Full-Bleed Portrait (zero colored background, zero padding) */}
+      <FullBleedPortrait
         src={mentor.photoUrl}
-        alt={previewMode ? 'Your mentor portrait preview' : `${displayName}${displayRole ? `, ${displayRole}` : ''}`}
+        alt={previewMode ? 'Your portrait preview' : `${displayName}${displayRole ? `, ${displayRole}` : ''}`}
         name={mentor.name || ''}
-        theme={theme}
-        size={isCompact ? 'compact' : 'card'}
+        variant={isCompact ? 'compact' : 'card'}
         transitionSlug={previewMode ? undefined : mentor.slug}
         eager={eager || previewMode}
+        showHoverArrow={!previewMode}
         emptyMode={previewMode ? 'user-icon' : 'initial'}
       />
 
-      <div className={`relative flex flex-1 flex-col ${isCompact ? 'p-4' : 'p-5'}`}>
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <h3
-              className={`font-display font-bold tracking-[-0.02em] leading-[1.2] ${
-                isCompact ? 'text-[17px]' : 'text-[20px]'
-              } ${isPlaceholderName ? 'text-[#5D625D] italic font-medium' : 'text-[#171917]'}`}
-            >
-              {mentor.slug && !previewMode ? (
-                <a
-                  href={`/mentor/${mentor.slug}`}
-                  onClick={handleLinkClick}
-                  className="hover:underline decoration-[1.5px] underline-offset-4 focus:outline-none after:absolute after:inset-0 after:z-[1]"
-                >
-                  {displayName}
-                </a>
-              ) : (
-                displayName
-              )}
-            </h3>
-          </div>
+      {/* 2–9. Quiet Editorial Content Area */}
+      <div className={`relative flex flex-1 flex-col ${isCompact ? 'p-4' : 'p-4 sm:p-5'}`}>
+        <div className="flex items-start justify-between gap-2">
+          <h3
+            className={`font-display font-bold tracking-[-0.02em] leading-[1.2] ${
+              isCompact ? 'text-[18px]' : 'text-[20px]'
+            } ${isPlaceholderName ? 'text-[#596273] italic font-medium' : 'text-[#11131A]'}`}
+          >
+            {mentor.slug && !previewMode ? (
+              <a
+                href={`/mentor/${mentor.slug}`}
+                onClick={handleLinkClick}
+                className="focus:outline-none after:absolute after:inset-0 after:z-[1]"
+              >
+                {displayName}
+              </a>
+            ) : (
+              displayName
+            )}
+            {isVerified && (
+              <BadgeCheck
+                className="inline-block ml-1.5 -mt-0.5 h-[18px] w-[18px] shrink-0 text-[#5146E5]"
+                aria-label="Verified mentor"
+                strokeWidth={2}
+              />
+            )}
+          </h3>
 
           {previewMode ? (
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold shrink-0 mt-0.5 border"
-              style={{
-                backgroundColor: theme.surfaceSoft,
-                borderColor: theme.border,
-                color: theme.deep,
-              }}
-            >
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span className="rounded-full bg-[#F3F2EF] border border-[#E7E8EC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#596273] shrink-0">
               Draft
             </span>
           ) : isDemo ? (
-            <span className="rounded-full bg-[#F8F7F2] border border-[#E5E5DE] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#5D625D] shrink-0 mt-0.5">
+            <span className="rounded-full bg-[#F3F2EF] border border-[#E7E8EC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#596273] shrink-0">
               Demo
             </span>
-          ) : isVerified ? (
-            <span
-              title="Verified mentor"
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold shrink-0 mt-0.5 border"
-              style={{
-                backgroundColor: '#CEF389',
-                borderColor: 'rgba(23, 25, 23, 0.14)',
-                color: '#171917',
-              }}
-            >
-              <BadgeCheck className="h-3 w-3" aria-hidden="true" />
-              Verified
+          ) : hasRealRating ? (
+            <span className="text-[12px] font-semibold text-[#11131A] shrink-0 pt-0.5">
+              ★ {mentor.rating!.toFixed(1)}
             </span>
           ) : null}
         </div>
 
         <p
-          className={`mt-1 leading-[1.4] line-clamp-2 ${
-            isCompact ? 'text-[12.5px]' : 'text-[13.5px]'
-          } ${previewMode && !mentor.role?.trim() ? 'text-[#5D625D] italic' : 'text-[#3C413C] font-medium'}`}
+          className={`mt-1 leading-[1.42] line-clamp-2 ${
+            isCompact ? 'text-[13px]' : 'text-[14px]'
+          } ${previewMode && !mentor.role?.trim() ? 'text-[#596273] italic' : 'text-[#596273]'}`}
         >
           {displayRole}
           {companyLabel ? ` · ${companyLabel}` : ''}
         </p>
 
-        {displayIntro && !isCompact && (
-          <p
-            className={`mt-2.5 text-[13px] leading-[1.55] line-clamp-2 ${
-              isPlaceholderIntro ? 'text-[#5D625D]/80 italic' : 'text-[#5D625D]'
-            }`}
-          >
-            {displayIntro}
-          </p>
-        )}
-
+        {/* Two curated expertise areas + accessible +N popover */}
         <div className={`relative z-[3] flex flex-wrap items-center gap-1.5 ${isCompact ? 'mt-2.5' : 'mt-3'}`}>
           {primaryTopics.length > 0 ? (
             <>
               {primaryTopics.map(topic => (
                 <span
                   key={topic}
-                  className="rounded-full border px-2.5 py-1 text-[11px] font-medium max-w-[165px] truncate"
-                  style={{
-                    backgroundColor: theme.surfaceSoft,
-                    borderColor: theme.border,
-                    color: '#171917',
-                  }}
+                  className="rounded-full bg-[#F3F2EF] px-2.5 py-1 text-[11.5px] font-medium text-[#343842] max-w-[158px] truncate"
                 >
                   {topic}
                 </span>
@@ -312,15 +284,15 @@ export function MentorDiscoveryCard({
                   }}
                   aria-expanded={skillsExpanded}
                   aria-label={`Show ${extraTopics.length} more expertise topics for ${displayName}`}
-                  className="rounded-full border border-[#E5E5DE] bg-white hover:border-[#171917]/40 px-2.5 py-1 text-[11px] font-semibold text-[#171917] transition-colors cursor-pointer"
+                  className="rounded-full border border-[#E7E8EC] bg-white hover:border-[#5146E5] hover:text-[#5146E5] px-2.5 py-1 text-[11.5px] font-semibold text-[#11131A] transition-colors cursor-pointer"
                 >
                   +{extraTopics.length}
                 </button>
               )}
             </>
           ) : previewMode ? (
-            <span className="rounded-full border border-dashed border-[#171917]/20 bg-[#F8F7F2] px-2.5 py-1 text-[11px] text-[#5D625D] italic">
-              Your expertise appears here
+            <span className="rounded-full border border-dashed border-[#E7E8EC] px-2.5 py-1 text-[11.5px] text-[#596273] italic">
+              Add your expertise
             </span>
           ) : null}
 
@@ -332,26 +304,26 @@ export function MentorDiscoveryCard({
                 e.stopPropagation()
                 e.preventDefault()
               }}
-              className="absolute bottom-full left-0 mb-2 w-[min(100%,290px)] rounded-2xl border border-[#E5E5DE] bg-white p-3.5 shadow-[0_18px_40px_rgba(23,25,23,0.14)] z-20"
+              className="absolute bottom-full left-0 mb-2 w-[min(100%,285px)] rounded-2xl border border-[#E7E8EC] bg-white p-3.5 shadow-[0_18px_40px_rgba(17,19,26,0.14)] z-20"
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#5D625D]">
+                <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#596273]">
                   All topics ({allTopics.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setSkillsExpanded(false)}
                   aria-label="Close expertise list"
-                  className="h-6 w-6 rounded-full hover:bg-[#F8F7F2] flex items-center justify-center cursor-pointer"
+                  className="h-6 w-6 rounded-full hover:bg-[#F3F2EF] flex items-center justify-center cursor-pointer"
                 >
-                  <X className="h-3.5 w-3.5 text-[#171917]" />
+                  <X className="h-3.5 w-3.5 text-[#11131A]" />
                 </button>
               </div>
               <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
                 {allTopics.map(topic => (
                   <span
                     key={topic}
-                    className="rounded-full bg-[#F8F7F2] border border-[#E5E5DE] px-2.5 py-0.5 text-[11px] text-[#171917]"
+                    className="rounded-full bg-[#F3F2EF] px-2.5 py-0.5 text-[11.5px] text-[#343842]"
                   >
                     {topic}
                   </span>
@@ -361,63 +333,46 @@ export function MentorDiscoveryCard({
           )}
         </div>
 
-        <div className="mt-3 space-y-1 text-[11.5px] text-[#5D625D]">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        {/* Languages, Experience & Real Availability */}
+        <div className={`space-y-1 text-[12.5px] text-[#596273] ${isCompact ? 'mt-2.5' : 'mt-3'}`}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             {languages.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 truncate max-w-[205px]">
-                <Globe className="h-3.5 w-3.5 shrink-0 text-[#5D625D]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 truncate max-w-[195px]">
+                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  {languages.slice(0, isCompact ? 1 : 2).join(', ')}
-                  {languages.length > (isCompact ? 1 : 2)
-                    ? ` +${languages.length - (isCompact ? 1 : 2)}`
-                    : ''}
+                  {languages.slice(0, 2).join(', ')}
+                  {languages.length > 2 ? ` +${languages.length - 2}` : ''}
                 </span>
               </span>
             )}
             {typeof mentor.yearsExperience === 'number' && mentor.yearsExperience > 0 && (
-              <span className="shrink-0">· {mentor.yearsExperience}+ yrs exp</span>
-            )}
-            {hasRealRating && (
-              <span className="shrink-0 font-semibold text-[#171917]">
-                · ★ {mentor.rating!.toFixed(1)} ({mentor.reviewCount})
-              </span>
+              <span className="shrink-0">· {mentor.yearsExperience}+ yrs</span>
             )}
           </div>
 
           {availabilityLabel && (
-            <p className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#183C32]">
-              <Clock className="h-3.5 w-3.5 shrink-0" style={{ color: theme.deep }} aria-hidden="true" />
-              <span className="truncate max-w-[250px]">{availabilityLabel}</span>
+            <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#123C32]">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-[240px]">{availabilityLabel}</span>
             </p>
           )}
         </div>
 
-        <div className="mt-auto pt-3 border-t border-[#E5E5DE] flex items-center justify-between gap-2">
-          <span className="text-[13.5px] font-display font-bold text-[#171917] truncate">
+        {/* Consistent bottom footer bar */}
+        <div className="mt-auto pt-3 flex items-center justify-between gap-3">
+          <span className="font-display font-bold text-[15px] text-[#11131A] truncate">
             {configuredPrice ||
-              (previewMode ? 'Set session price' : isDemo ? 'Sample profile' : 'Session options')}
+              (previewMode ? 'Set price' : isDemo ? 'Sample' : 'Sessions')}
           </span>
 
-          <span className="ms-action-pill shrink-0">
+          <span className="mx-action-btn shrink-0">
             <span>{previewMode ? 'Preview' : 'View profile'}</span>
-            <ArrowUpRight className="h-3.5 w-3.5 ms-action-arrow" aria-hidden="true" />
+            <ArrowUpRight className="h-3.5 w-3.5 mx-action-arrow" aria-hidden="true" />
           </span>
         </div>
       </div>
-    </>
-  )
 
-  return (
-    <article
-      ref={cardRef}
-      onPointerMove={previewMode ? undefined : handlePointerMove}
-      style={mentorThemeVars(theme)}
-      className={`ms-card ${previewMode ? '' : 'ms-card-interactive'} ${
-        selectedForTransition ? 'ms-card-selected' : ''
-      }`}
-      aria-label={previewMode ? 'Mentor profile preview card' : undefined}
-    >
-      {cardContent}
+      <span className="mx-card-bottom-line" aria-hidden="true" />
     </article>
   )
 }
@@ -433,16 +388,16 @@ export function MentorDensityToggle({
     <div
       role="group"
       aria-label="Card display density"
-      className="inline-flex items-center rounded-full border border-[#E5E5DE] bg-[#F8F7F2] p-0.5 shrink-0"
+      className="inline-flex items-center rounded-full border border-[#E7E8EC] bg-[#F3F2EF] p-0.5 shrink-0"
     >
       <button
         type="button"
         onClick={() => onChange('comfortable')}
         aria-pressed={density === 'comfortable'}
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[11.5px] font-semibold transition-all cursor-pointer ${
+        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
           density === 'comfortable'
-            ? 'bg-white text-[#171917] shadow-sm'
-            : 'text-[#5D625D] hover:text-[#171917]'
+            ? 'bg-white text-[#11131A] shadow-sm'
+            : 'text-[#596273] hover:text-[#11131A]'
         }`}
       >
         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
@@ -452,10 +407,10 @@ export function MentorDensityToggle({
         type="button"
         onClick={() => onChange('compact')}
         aria-pressed={density === 'compact'}
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[11.5px] font-semibold transition-all cursor-pointer ${
+        className={`inline-flex items-center gap-1.5 rounded-full px-3 min-h-[30px] text-[12px] font-semibold transition-all cursor-pointer ${
           density === 'compact'
-            ? 'bg-white text-[#171917] shadow-sm'
-            : 'text-[#5D625D] hover:text-[#171917]'
+            ? 'bg-white text-[#11131A] shadow-sm'
+            : 'text-[#596273] hover:text-[#11131A]'
         }`}
       >
         <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />

@@ -1,16 +1,16 @@
 import { availableSlots, dayKey } from '@/lib/slots'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
-import { Briefcase, GraduationCap, Star } from 'lucide-react'
+import { motion, useReducedMotion, useScroll, useSpring } from 'framer-motion'
+import { ArrowDown, Briefcase, ChevronDown, ChevronUp, GraduationCap, Star } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { recordProfileView } from '@/lib/mentor'
 import { DEMO_MENTORS } from '@/data/demoMentors'
 import { ProfileSkeleton } from '@/components/ui/LoadingSkeleton'
 import { preferredDisplayTimezone } from '@/lib/calendar'
-import { getMentorTheme, mentorThemeVars } from '@/components/mentor/mentorTheme'
-import { MentorProfileHeader } from '@/components/mentor/MentorProfileHeader'
+import { getMentorAccent, mentorAccentVars } from '@/components/mentor/mentorTheme'
+import { MentorIdentity } from '@/components/mentor/MentorIdentity'
 import { MentorExpertiseSection } from '@/components/mentor/MentorExpertiseSection'
 import { MentorServiceCard } from '@/components/mentor/MentorServiceCard'
 import { MentorBookingPanel } from '@/components/mentor/MentorBookingPanel'
@@ -46,7 +46,7 @@ function formatPriceLabel(priceCents: number | null | undefined, currency = 'INR
   return `${currency} ${amount}`
 }
 
-const STUDIO_EASE = [0.22, 1, 0.36, 1] as const
+const EASE = [0.22, 1, 0.36, 1] as const
 
 export default function MentorProfile() {
   const { slug } = useParams<{ slug: string }>()
@@ -64,9 +64,13 @@ export default function MentorProfile() {
   const [calMonth, setCalMonth] = useState(() => new Date())
   const [slotLoading, setSlotLoading] = useState(false)
   const [demoBookingConfirm, setDemoBookingConfirm] = useState(false)
+  const [aboutExpanded, setAboutExpanded] = useState(false)
 
   const servicesRef = useRef<HTMLElement>(null)
   const bookingRef = useRef<HTMLDivElement>(null)
+
+  const { scrollYProgress } = useScroll()
+  const progressScale = useSpring(scrollYProgress, { stiffness: 220, damping: 32, restDelta: 0.001 })
 
   useEffect(() => {
     if (!slug) return
@@ -77,6 +81,7 @@ export default function MentorProfile() {
     setDemoBookingConfirm(false)
     setSelectedDate(null)
     setSelectedSlot(null)
+    setAboutExpanded(false)
 
     const demoMatch = DEMO_MENTORS.find(d => d.slug === slug)
     if (demoMatch) {
@@ -230,8 +235,8 @@ export default function MentorProfile() {
 
   if (loading) {
     return (
-      <main id="main-content" className="min-h-screen bg-[#F8F7F2] pt-28 pb-16">
-        <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+      <main id="main-content" className="min-h-screen bg-[#FAFAF8] pt-14 pb-16">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10">
           <ProfileSkeleton />
         </div>
       </main>
@@ -240,7 +245,7 @@ export default function MentorProfile() {
 
   if (!mentor) return null
 
-  const theme = getMentorTheme(mentor.slug || mentor.id || mentor.name)
+  const accent = getMentorAccent(mentor.slug || mentor.id || mentor.name)
   const isDemo = Boolean(mentor.isDemo)
   const priceFor = (service: MentorService) =>
     isDemo
@@ -294,215 +299,265 @@ export default function MentorProfile() {
     ...mentor.education.map(label => ({ kind: 'edu' as const, label })),
   ]
 
+  const isLongAbout = mentor.about.length > 440
+
   return (
     <main
       id="main-content"
-      style={mentorThemeVars(theme)}
-      className="min-h-screen bg-[#F8F7F2] text-[#171917]"
+      style={mentorAccentVars(accent)}
+      className="relative min-h-screen bg-[#FAFAF8] text-[#11131A]"
     >
-      <MentorProfileHeader
-        mentor={mentor}
-        theme={theme}
-        isVerified={isVerified}
-        isDemo={isDemo}
-        hasRealReviews={hasRealReviews}
-        startingPriceLabel={startingPriceLabel}
-        hasServices={mentor.services.length > 0}
-        onExploreSessions={() =>
-          servicesRef.current?.scrollIntoView({
-            behavior: reduceMotion ? 'auto' : 'smooth',
-            block: 'start',
-          })
-        }
-      />
+      {/* Restrained thin scroll-progress hairline */}
+      {!reduceMotion && (
+        <motion.div
+          aria-hidden="true"
+          style={{ scaleX: progressScale, backgroundColor: accent.primary }}
+          className="fixed top-[72px] left-0 right-0 h-[2px] origin-left z-30 pointer-events-none"
+        />
+      )}
 
-      <section
-        ref={servicesRef}
-        className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 pt-10 lg:pt-12 pb-28 lg:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 scroll-mt-20"
-      >
-        <div className="lg:col-span-7 space-y-12 min-w-0">
-          {mentor.services.length > 0 && (
-            <motion.section
-              aria-labelledby="services-heading"
+      {/* THE PERSONAL EDITION — Two-Column Unified Canvas */}
+      <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10 pt-8 pb-28 lg:pt-10 lg:pb-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+        {/* Left (~34%): Sticky Personal Identity Column */}
+          <div className="lg:col-span-4 lg:sticky lg:top-[96px] min-w-0">
+            <MentorIdentity
+              mentor={mentor}
+              accent={accent}
+              isVerified={isVerified}
+              isDemo={isDemo}
+              hasRealReviews={hasRealReviews}
+            />
+          </div>
+
+          {/* RIGHT (~66%): Flowing Portfolio, Sessions & Integrated Schedule */}
+          <div className="lg:col-span-8 space-y-12 min-w-0">
+            {/* Immediate Conversion Header */}
+            <motion.header
               initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.12, ease: STUDIO_EASE }}
+              transition={{ duration: 0.45, delay: 0.05, ease: EASE }}
               className="space-y-4"
             >
-              <div className="pb-4 border-b border-[#E5E5DE]">
-                <p
-                  className="text-[11px] font-bold uppercase tracking-[0.16em] mb-1.5"
-                  style={{ color: theme.deep }}
-                >
-                  Sessions &amp; offerings
+              <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.08] text-[clamp(1.8rem,1.25rem+1.6vw,2.6rem)] text-[#11131A]">
+                Let&apos;s work on your next step.
+              </h2>
+
+              {mentor.intro && (
+                <p className="text-[16px] sm:text-[17px] leading-[1.65] text-[#596273] max-w-[60ch]">
+                  {mentor.intro}
                 </p>
-                <h2
-                  id="services-heading"
-                  className="font-display font-bold text-[26px] sm:text-[28px] tracking-[-0.025em] text-[#171917]"
-                >
-                  How can I help you?
-                </h2>
-                <p className="mt-1 text-[14.5px] text-[#5D625D]">
-                  Choose a conversation that fits your goals.
-                </p>
+              )}
+
+              <div className="pt-1 flex flex-wrap items-center gap-4">
+                {mentor.services.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      servicesRef.current?.scrollIntoView({
+                        behavior: reduceMotion ? 'auto' : 'smooth',
+                        block: 'start',
+                      })
+                    }
+                    style={{ backgroundColor: accent.primary }}
+                    className="inline-flex items-center gap-2 rounded-full px-5 min-h-[44px] text-[13.5px] font-display font-semibold text-white hover:opacity-92 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <span>Choose a session</span>
+                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+
+                {startingPriceLabel && (
+                  <span className="text-[14px] text-[#596273]">
+                    Starting at{' '}
+                    <strong className="font-display font-bold text-[#11131A]">
+                      {startingPriceLabel}
+                    </strong>
+                  </span>
+                )}
               </div>
+            </motion.header>
 
-              <div className="space-y-3.5">
-                {mentor.services.map((srv, idx) => (
-                  <MentorServiceCard
-                    key={srv.id || srv.title}
-                    index={idx}
-                    service={srv}
-                    priceLabel={priceFor(srv)}
-                    active={selectedService === srv}
-                    theme={theme}
-                    onSelect={() => {
-                      setSelectedService(srv)
-                      setSelectedSlot(null)
-                      setDemoBookingConfirm(false)
-                      if (window.innerWidth < 1024) {
-                        bookingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }
-                    }}
-                  />
-                ))}
-              </div>
-            </motion.section>
-          )}
+            {/* Interactive Session Collection + Progressive Schedule Panel */}
+            {mentor.services.length > 0 && (
+              <section ref={servicesRef} aria-labelledby="services-heading" className="space-y-5 scroll-mt-24">
+                <div className="flex items-end justify-between gap-3 pb-3 border-b border-[#E7E8EC]">
+                  <div>
+                    <h2
+                      id="services-heading"
+                      className="font-display font-bold text-[24px] tracking-[-0.025em] text-[#11131A]"
+                    >
+                      Choose your session
+                    </h2>
+                  </div>
+                  <span className="text-[12.5px] text-[#596273]">
+                    {mentor.services.length} {mentor.services.length === 1 ? 'offering' : 'offerings'}
+                  </span>
+                </div>
 
-          <MentorExpertiseSection
-            categories={mentor.categories}
-            skills={mentor.skills}
-            theme={theme}
-          />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {mentor.services.map((srv, idx) => (
+                    <MentorServiceCard
+                      key={srv.id || srv.title}
+                      index={idx}
+                      service={srv}
+                      priceLabel={priceFor(srv)}
+                      active={selectedService === srv}
+                      accent={accent}
+                      onSelect={() => {
+                        setSelectedService(srv)
+                        setSelectedSlot(null)
+                        setDemoBookingConfirm(false)
+                        bookingRef.current?.scrollIntoView({
+                          behavior: reduceMotion ? 'auto' : 'smooth',
+                          block: 'nearest',
+                        })
+                      }}
+                    />
+                  ))}
+                </div>
 
-          {mentor.about && (
-            <section aria-labelledby="about-heading" className="space-y-4">
-              <div className="pb-4 border-b border-[#E5E5DE]">
-                <p
-                  className="text-[11px] font-bold uppercase tracking-[0.16em] mb-1.5"
-                  style={{ color: theme.deep }}
-                >
-                  Story &amp; background
-                </p>
+                <MentorBookingPanel
+                  panelRef={bookingRef}
+                  mentorName={mentor.name}
+                  accent={accent}
+                  isDemo={isDemo}
+                  isOwnProfile={isOwnProfile}
+                  selectedService={selectedService}
+                  priceLabel={selectedService ? priceFor(selectedService) : null}
+                  displayTimezone={displayTimezone}
+                  slotLoading={slotLoading}
+                  slots={slotData ? slotData.slots : null}
+                  today={today}
+                  calMonth={calMonth}
+                  onPrevMonth={() => setCalMonth(d => new Date(d.getFullYear(), d.getMonth() - 1))}
+                  onNextMonth={() => setCalMonth(d => new Date(d.getFullYear(), d.getMonth() + 1))}
+                  selectedDate={selectedDate}
+                  onSelectDate={dateStr => {
+                    setSelectedDate(dateStr)
+                    setSelectedSlot(null)
+                  }}
+                  selectedSlot={selectedSlot}
+                  onSelectSlot={setSelectedSlot}
+                  formatTime={formatTime}
+                  demoBookingConfirm={demoBookingConfirm}
+                  onResetDemoConfirm={() => setDemoBookingConfirm(false)}
+                  onBook={handleBook}
+                />
+              </section>
+            )}
+
+            {/* What we can work on */}
+            <MentorExpertiseSection
+              categories={mentor.categories}
+              skills={mentor.skills}
+              accent={accent}
+            />
+
+            {/* About me (comfortable reading measure + expandable if long) */}
+            {mentor.about && (
+              <section aria-labelledby="about-heading" className="space-y-3.5">
                 <h2
                   id="about-heading"
-                  className="font-display font-bold text-[24px] sm:text-[26px] tracking-[-0.025em] text-[#171917]"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
                 >
-                  About {mentor.name.split(/\s+/)[0]}
+                  About me
                 </h2>
-              </div>
-              <p className="text-[15.5px] leading-[1.72] text-[#3C413C] whitespace-pre-line max-w-[65ch]">
-                {mentor.about}
-              </p>
-            </section>
-          )}
-
-          {timelineItems.length > 0 && (
-            <section aria-labelledby="experience-heading" className="space-y-5">
-              <div className="pb-4 border-b border-[#E5E5DE]">
                 <p
-                  className="text-[11px] font-bold uppercase tracking-[0.16em] mb-1.5"
-                  style={{ color: theme.deep }}
+                  className={`text-[15.5px] leading-[1.72] text-[#343842] whitespace-pre-line max-w-[65ch] ${
+                    isLongAbout && !aboutExpanded ? 'line-clamp-5' : ''
+                  }`}
                 >
-                  Path so far
+                  {mentor.about}
                 </p>
+                {isLongAbout && (
+                  <button
+                    type="button"
+                    onClick={() => setAboutExpanded(v => !v)}
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold hover:underline cursor-pointer"
+                    style={{ color: accent.primary }}
+                  >
+                    {aboutExpanded ? (
+                      <>
+                        Show less <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </>
+                    ) : (
+                      <>
+                        Read more <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                )}
+              </section>
+            )}
+
+            {/* Genuine Experience & Education Timeline */}
+            {timelineItems.length > 0 && (
+              <section aria-labelledby="experience-heading" className="space-y-4">
                 <h2
                   id="experience-heading"
-                  className="font-display font-bold text-[24px] sm:text-[26px] tracking-[-0.025em] text-[#171917]"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
                 >
                   Experience &amp; Education
                 </h2>
-              </div>
-
-              <ol className="relative space-y-5 pl-7 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-[#E5E5DE]">
-                {timelineItems.map((item, idx) => {
-                  const Icon = item.kind === 'work' ? Briefcase : GraduationCap
-                  return (
-                    <li key={`${item.kind}-${idx}`} className="relative">
-                      <span
-                        className="absolute -left-7 top-1 flex h-6 w-6 items-center justify-center rounded-full border bg-white"
-                        style={{ borderColor: theme.border, color: theme.deep }}
-                        aria-hidden="true"
-                      >
-                        <Icon className="h-3 w-3" />
-                      </span>
-                      <div className="rounded-2xl border border-[#E5E5DE] bg-white px-4 py-3.5">
-                        <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#5D625D] mb-0.5">
+                <ol className="relative space-y-4 pl-7 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-[#E7E8EC]">
+                  {timelineItems.map((item, idx) => {
+                    const Icon = item.kind === 'work' ? Briefcase : GraduationCap
+                    return (
+                      <li key={`${item.kind}-${idx}`} className="relative">
+                        <span
+                          className="absolute -left-7 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-[#E7E8EC] bg-white"
+                          style={{ color: accent.primary }}
+                          aria-hidden="true"
+                        >
+                          <Icon className="h-3 w-3" />
+                        </span>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#596273]">
                           {item.kind === 'work' ? 'Experience' : 'Education'}
                         </p>
-                        <p className="text-[14.5px] font-medium text-[#171917] leading-snug">
+                        <p className="mt-0.5 text-[15px] font-medium text-[#11131A] leading-snug">
                           {item.label}
                         </p>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            </section>
-          )}
+                      </li>
+                    )
+                  })}
+                </ol>
+              </section>
+            )}
 
-          {hasRealReviews && (
-            <section aria-labelledby="reviews-heading" className="space-y-3">
-              <h2
-                id="reviews-heading"
-                className="font-display font-bold text-[24px] tracking-[-0.02em] pb-3 border-b border-[#E5E5DE] text-[#171917]"
-              >
-                Reviews
-              </h2>
-              <p className="inline-flex items-center gap-2 text-[14.5px] text-[#5D625D]">
-                <Star className="h-4 w-4 fill-[#171917] text-[#171917]" aria-hidden="true" />
-                <span>
-                  Rated <strong className="text-[#171917]">{mentor.rating?.toFixed(1)}</strong>{' '}
-                  across {mentor.reviewCount} verified sessions.
-                </span>
-              </p>
-            </section>
-          )}
+            {hasRealReviews && (
+              <section aria-labelledby="reviews-heading" className="space-y-3">
+                <h2
+                  id="reviews-heading"
+                  className="font-display font-bold text-[24px] tracking-[-0.025em] pb-3 border-b border-[#E7E8EC] text-[#11131A]"
+                >
+                  Reviews
+                </h2>
+                <p className="inline-flex items-center gap-2 text-[14.5px] text-[#596273]">
+                  <Star className="h-4 w-4 fill-[#11131A] text-[#11131A]" aria-hidden="true" />
+                  <span>
+                    Rated <strong className="text-[#11131A]">{mentor.rating?.toFixed(1)}</strong>{' '}
+                    across {mentor.reviewCount} verified sessions.
+                  </span>
+                </p>
+              </section>
+            )}
+          </div>
         </div>
+      </div>
 
-        <div className="lg:col-span-5">
-          <MentorBookingPanel
-            panelRef={bookingRef}
-            mentorName={mentor.name}
-            theme={theme}
-            isDemo={isDemo}
-            isOwnProfile={isOwnProfile}
-            selectedService={selectedService}
-            priceLabel={selectedService ? priceFor(selectedService) : null}
-            displayTimezone={displayTimezone}
-            slotLoading={slotLoading}
-            slots={slotData ? slotData.slots : null}
-            today={today}
-            calMonth={calMonth}
-            onPrevMonth={() => setCalMonth(d => new Date(d.getFullYear(), d.getMonth() - 1))}
-            onNextMonth={() => setCalMonth(d => new Date(d.getFullYear(), d.getMonth() + 1))}
-            selectedDate={selectedDate}
-            onSelectDate={dateStr => {
-              setSelectedDate(dateStr)
-              setSelectedSlot(null)
-            }}
-            selectedSlot={selectedSlot}
-            onSelectSlot={setSelectedSlot}
-            formatTime={formatTime}
-            demoBookingConfirm={demoBookingConfirm}
-            onResetDemoConfirm={() => setDemoBookingConfirm(false)}
-            onBook={handleBook}
-          />
-        </div>
-      </section>
-
+      {/* Mobile Safe-Area Bottom Booking Bar */}
       {selectedService && (
         <div
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E5DE] bg-white/95 backdrop-blur-md px-4 pt-3 lg:hidden shadow-[0_-8px_24px_rgba(23,25,23,0.08)]"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E7E8EC] bg-white/95 backdrop-blur-md px-4 pt-3 lg:hidden shadow-[0_-8px_24px_rgba(17,19,26,0.08)]"
         >
           <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[12.5px] font-display font-bold text-[#171917] truncate">
+              <p className="text-[12.5px] font-display font-bold text-[#11131A] truncate">
                 {selectedService.title}
               </p>
-              <p className="text-[11.5px] text-[#5D625D]">
+              <p className="text-[11.5px] text-[#596273]">
                 {selectedService.durationMinutes} min
                 {priceFor(selectedService) ? ` · ${priceFor(selectedService)}` : ''}
               </p>
@@ -517,10 +572,10 @@ export default function MentorProfile() {
                   bookingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }
               }}
-              style={{ backgroundColor: theme.deep }}
+              style={{ backgroundColor: accent.primary }}
               className="inline-flex items-center justify-center rounded-full min-h-[42px] px-4 text-[12.5px] font-display font-semibold text-white shrink-0 disabled:opacity-45 cursor-pointer"
             >
-              {isOwnProfile ? 'Own profile' : selectedSlot ? 'Continue to Book' : 'Choose a time'}
+              {isOwnProfile ? 'Own profile' : selectedSlot ? 'Continue' : 'Choose time'}
             </button>
           </div>
         </div>
