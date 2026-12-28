@@ -19,7 +19,7 @@ import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
 import { MentorCardSkeleton } from '@/components/ui/LoadingSkeleton'
-import { MentorGalleryCard, getMentorGridClass } from '@/components/mentor/MentorGalleryCard'
+import { MentorDiscoveryCard, getDiscoveryGridClass } from '@/components/mentor/MentorDiscoveryCard'
 import type { Mentor } from '@/types'
 
 const HOW_STEPS = [
@@ -464,8 +464,8 @@ export default function Home() {
 
           {/* Mentor Cards Grid */}
           {mentorsLoading ? (
-            <div className={getMentorGridClass(4, 'comfortable')}>
-              {Array.from({ length: 4 }).map((_, i) => (
+            <div className={getDiscoveryGridClass(3, 'comfortable')}>
+              {Array.from({ length: 3 }).map((_, i) => (
                 <MentorCardSkeleton key={i} density="comfortable" />
               ))}
             </div>
@@ -495,17 +495,17 @@ export default function Home() {
                 initial={reduce ? false : { opacity: 0.25 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className={getMentorGridClass(filteredPreviewMentors.length, 'comfortable')}
+                className={getDiscoveryGridClass(filteredPreviewMentors.length, 'comfortable')}
               >
                 {filteredPreviewMentors.map((mentor, idx) => (
                   <motion.div
                     key={mentor.id}
-                    initial={reduce ? false : { opacity: 0, y: 10 }}
+                    initial={reduce ? false : { opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.32, delay: idx * 0.05, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.34, delay: idx * 0.055, ease: [0.22, 1, 0.36, 1] }}
                     className="h-full"
                   >
-                    <MentorGalleryCard mentor={mentor} density="comfortable" />
+                    <MentorDiscoveryCard mentor={mentor} density="comfortable" />
                   </motion.div>
                 ))}
               </motion.div>

@@ -3,20 +3,25 @@ import clsx from 'clsx'
 export function MentorCardSkeleton({ density = 'comfortable' }: { density?: 'comfortable' | 'compact' }) {
   const isCompact = density === 'compact'
   return (
-    <div className="bg-white border border-warm-grey rounded-[1.375rem] overflow-hidden flex flex-col">
-      <div className={`skeleton w-full !rounded-none ${isCompact ? 'h-[150px]' : 'h-[196px]'}`} />
-      <div className={isCompact ? 'p-4 space-y-2.5' : 'p-4 sm:p-5 space-y-2.5'}>
-        <div className="skeleton h-4 w-3/5" />
-        <div className="skeleton h-3.5 w-4/5" />
-        <div className={`skeleton h-3 w-full ${isCompact ? 'hidden' : ''}`} />
-        <div className="skeleton h-3 w-2/3" />
-        <div className="flex gap-1.5 pt-1">
-          <div className="skeleton h-5 w-16 rounded-full" />
-          <div className="skeleton h-5 w-20 rounded-full" />
+    <div className="bg-white border border-[#E5E5DE] rounded-[1.5rem] overflow-hidden flex flex-col">
+      <div className={`p-3.5 bg-[#F8F7F2] ${isCompact ? 'h-[210px]' : 'h-[262px]'}`}>
+        <div className="skeleton h-full w-full rounded-[1rem]" />
+      </div>
+      <div className={isCompact ? 'p-4 space-y-2.5' : 'p-5 space-y-3'}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="skeleton h-5 w-3/5" />
+          <div className="skeleton h-5 w-14 rounded-full" />
         </div>
-        <div className="flex items-center justify-between pt-3 mt-1 border-t border-warm-grey">
-          <div className="skeleton h-3.5 w-16" />
-          <div className="skeleton h-7 w-16 rounded-full" />
+        <div className="skeleton h-3.5 w-4/5" />
+        {!isCompact && <div className="skeleton h-3.5 w-full" />}
+        <div className="flex gap-1.5 pt-1">
+          <div className="skeleton h-6 w-24 rounded-full" />
+          <div className="skeleton h-6 w-20 rounded-full" />
+        </div>
+        <div className="skeleton h-3 w-1/2" />
+        <div className="flex items-center justify-between pt-3 mt-1 border-t border-[#E5E5DE]">
+          <div className="skeleton h-4 w-20" />
+          <div className="skeleton h-8 w-24 rounded-full" />
         </div>
       </div>
     </div>
