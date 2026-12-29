@@ -1,0 +1,557 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Helpamart Editorial Mentor Visual System
+   Strictly scoped via .hm-ed-scope / .hm-ed-burgundy / .hm-ms-scope so zero
+   global styles leak to Hero, Mentor Effect, How Helpamart Works, Navbar,
+   Footer, /mentor/:slug, /dashboard, or /admin.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@font-face {
+  font-family: "Manrope Variable";
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.hm-ed-scope,
+.hm-ms-scope {
+  --hm-burgundy: #501C2B;
+  --hm-burgundy-gallery: #401722;
+  --hm-maroon: #722F42;
+  --hm-wine: #30121C;
+  --hm-ivory: #FAF7F2;
+  --hm-porcelain: #F3EDE6;
+  --hm-white: #FFFFFF;
+  --hm-champagne: #E9D5BE;
+  --hm-dusty-rose: #E8CDD0;
+  --hm-mist: #E7E7E5;
+  --hm-stone: #D9D5D1;
+  --hm-charcoal: #201E20;
+  --hm-graphite: #615D60;
+  --hm-border: #E6DFDA;
+  --hm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --hm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --hm-font-display: "Manrope Variable", "Manrope", "Inter Variable", "Inter", system-ui, sans-serif;
+  --hm-font-sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+
+  font-family: var(--hm-font-sans);
+  color: var(--hm-charcoal);
+}
+
+.hm-ed-display {
+  font-family: var(--hm-font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.hm-ed-hero-title {
+  font-family: var(--hm-font-display);
+  font-size: clamp(2.375rem, 1.35rem + 3vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+
+.hm-ed-section-title {
+  font-family: var(--hm-font-display);
+  font-size: clamp(1.875rem, 1.25rem + 1.9vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.hm-ed-poster-name {
+  font-family: var(--hm-font-display);
+  font-size: clamp(1.5rem, 1.35rem + 0.45vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.022em;
+}
+
+.hm-ed-discovery-name {
+  font-family: var(--hm-font-display);
+  font-size: clamp(1.375rem, 1.24rem + 0.35vw, 1.625rem);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+
+.hm-ed-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  padding: 0.72rem 1.4rem;
+  border-radius: 14px;
+  background: var(--hm-burgundy);
+  color: var(--hm-ivory);
+  font-family: var(--hm-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+  transition: background-color 190ms var(--hm-ease), transform 190ms var(--hm-ease), box-shadow 220ms var(--hm-ease);
+  cursor: pointer;
+}
+
+.hm-ed-btn-primary:hover:not(:disabled) {
+  background: var(--hm-wine);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(48, 18, 28, 0.22);
+}
+
+.hm-ed-btn-primary:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.hm-ed-btn-ivory {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  padding: 0.72rem 1.4rem;
+  border-radius: 14px;
+  background: var(--hm-ivory);
+  color: var(--hm-charcoal);
+  border: 1px solid rgba(233, 213, 190, 0.6);
+  font-family: var(--hm-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background-color 190ms var(--hm-ease), transform 190ms var(--hm-ease);
+  cursor: pointer;
+}
+
+.hm-ed-btn-ivory:hover:not(:disabled) {
+  background: var(--hm-white);
+  transform: translateY(-1px);
+}
+
+.hm-ed-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  padding: 0.72rem 1.35rem;
+  border-radius: 14px;
+  background: var(--hm-white);
+  color: var(--hm-charcoal);
+  border: 1px solid var(--hm-border);
+  font-family: var(--hm-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: border-color 180ms var(--hm-ease), background-color 180ms var(--hm-ease), transform 180ms var(--hm-ease);
+  cursor: pointer;
+}
+
+.hm-ed-btn-secondary:hover:not(:disabled) {
+  border-color: var(--hm-burgundy);
+  background: var(--hm-ivory);
+}
+
+/* Focus rings scoped cleanly for dark and light surfaces */
+.hm-ed-scope :where(a, button, input, select, textarea, summary):focus-visible,
+.hm-ms-scope :where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--hm-burgundy);
+  outline-offset: 2px;
+}
+
+.hm-ed-burgundy :where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--hm-ivory);
+  outline-offset: 2px;
+}
+
+/* ─── Meet Our Mentors — Full-Width Burgundy Portrait Poster Gallery ─── */
+.hm-gallery-section {
+  background: var(--hm-burgundy-gallery);
+  background-image: radial-gradient(ellipse 90% 70% at 50% 0%, rgba(114, 47, 66, 0.24) 0%, transparent 72%);
+  color: var(--hm-ivory);
+  overflow-x: clip;
+}
+
+.hm-gallery-track {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  padding-block: 10px 14px;
+}
+
+.hm-gallery-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hm-gallery-track {
+    scroll-behavior: smooth;
+  }
+}
+
+.hm-gallery-track--centered {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.hm-poster-slide {
+  flex: 0 0 min(83vw, 340px);
+  scroll-snap-align: start;
+}
+
+@media (min-width: 768px) {
+  .hm-gallery-track {
+    gap: 24px;
+  }
+  .hm-poster-slide {
+    flex: 0 0 350px;
+  }
+}
+
+.hm-poster-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 446px;
+  border-radius: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(32, 30, 32, 0.08);
+  box-shadow: 0 14px 36px rgba(18, 6, 10, 0.24);
+  transition:
+    transform 260ms var(--hm-ease),
+    box-shadow 260ms var(--hm-ease),
+    filter 220ms var(--hm-ease);
+}
+
+@media (min-width: 768px) {
+  .hm-poster-card {
+    height: 465px;
+  }
+}
+
+.hm-poster-action {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 44px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  background: var(--hm-ivory);
+  color: var(--hm-charcoal);
+  box-shadow: 0 6px 18px rgba(28, 12, 17, 0.18);
+  font-family: var(--hm-font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: padding 240ms var(--hm-ease), gap 240ms var(--hm-ease), background-color 200ms var(--hm-ease);
+}
+
+.hm-poster-action-label {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-width 240ms var(--hm-ease), opacity 200ms var(--hm-ease);
+}
+
+.hm-poster-action-arrow {
+  transition: transform 220ms var(--hm-ease);
+}
+
+@media (hover: none), (max-width: 767px) {
+  .hm-poster-action {
+    gap: 6px;
+    padding: 0 15px 0 14px;
+  }
+  .hm-poster-action-label {
+    max-width: 110px;
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hm-poster-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 24px 52px rgba(18, 6, 10, 0.34);
+    filter: brightness(1.015);
+  }
+  .hm-poster-card:hover .hm-portrait-media {
+    transform: scale(1.035);
+  }
+  .hm-poster-card:hover .hm-poster-action {
+    gap: 7px;
+    padding: 0 16px 0 14px;
+  }
+  .hm-poster-card:hover .hm-poster-action-label {
+    max-width: 110px;
+    opacity: 1;
+  }
+  .hm-poster-card:hover .hm-poster-action-arrow {
+    transform: translate(3px, -3px);
+  }
+}
+
+/* ─── Portrait Rendering: Cutout + Arched Studio Pedestal + Initials ─── */
+.hm-portrait-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.hm-portrait-media {
+  transition: transform 320ms var(--hm-ease);
+  transform-origin: center bottom;
+}
+
+.hm-portrait-cutout {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 10px 22px rgba(32, 30, 32, 0.14));
+}
+
+.hm-portrait-pedestal {
+  position: relative;
+  width: min(88%, 278px);
+  height: 95%;
+  border-radius: 9999px 9999px 0 0;
+  overflow: hidden;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-left: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 12px 24px rgba(32, 30, 32, 0.05),
+    0 10px 28px rgba(32, 30, 32, 0.1);
+}
+
+.hm-portrait-pedestal--discovery {
+  width: min(88%, 212px);
+  height: 92%;
+}
+
+.hm-portrait-pedestal img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ─── Find a Mentor Horizontal Cards & Filter Dialog ─── */
+.hm-discovery-card {
+  border-radius: 22px;
+  border: 1px solid var(--hm-border);
+  background: var(--hm-white);
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(32, 30, 32, 0.035);
+  transition:
+    transform 240ms var(--hm-ease),
+    border-color 220ms var(--hm-ease),
+    box-shadow 240ms var(--hm-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hm-discovery-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--hm-stone);
+    box-shadow: 0 18px 40px rgba(32, 30, 32, 0.085);
+  }
+  .hm-discovery-card:hover .hm-portrait-media {
+    transform: scale(1.025);
+  }
+  .hm-discovery-card:hover .hm-discovery-arrow {
+    transform: translate(3px, -3px);
+  }
+  .hm-discovery-card:hover .hm-discovery-cta {
+    background: var(--hm-wine);
+  }
+}
+
+.hm-discovery-arrow {
+  transition: transform 200ms var(--hm-ease);
+}
+
+.hm-discovery-cta {
+  transition: background-color 180ms var(--hm-ease);
+}
+
+dialog.hm-filter-drawer {
+  inset: 0 0 0 auto;
+  margin: 0 0 0 auto;
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(92vw, 27rem);
+  border: 0;
+  border-left: 1px solid var(--hm-border);
+  background: var(--hm-white);
+  padding: 0;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 767px) {
+  dialog.hm-filter-drawer {
+    inset: auto 0 0 0;
+    margin: auto 0 0 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: auto;
+    max-height: 86dvh;
+    border-left: 0;
+    border-top: 1px solid var(--hm-border);
+    border-radius: 22px 22px 0 0;
+  }
+}
+
+dialog.hm-filter-drawer::backdrop,
+dialog.hm-modal-dialog::backdrop {
+  background: rgba(32, 30, 32, 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.hm-modal-dialog:modal,
+dialog.hm-filter-drawer:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.hm-modal-dialog {
+  margin: auto;
+  border: 1px solid var(--hm-border);
+  border-radius: 24px;
+  background: var(--hm-white);
+  padding: 0;
+  width: min(92vw, 34rem);
+  max-height: 90dvh;
+  box-shadow: 0 28px 64px rgba(32, 30, 32, 0.22);
+}
+
+/* ─── Become a Mentor — 3D Mentorship Book (Casebook Principles) ─── */
+.hm-book-stage {
+  perspective: 1800px;
+  perspective-origin: 50% 42%;
+}
+
+.hm-book-volume {
+  transform-style: preserve-3d;
+  transition: transform 280ms var(--hm-ease);
+}
+
+.hm-book-page {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.hm-book-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.hm-book-face-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+/* ─── Form Controls & Accessible States ─── */
+.hm-ed-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.72rem 0.95rem;
+  border-radius: 14px;
+  border: 1px solid var(--hm-stone);
+  background: var(--hm-white);
+  color: var(--hm-charcoal);
+  font-family: var(--hm-font-sans);
+  font-size: max(1rem, 0.95rem);
+  line-height: 1.45;
+  transition: border-color 160ms var(--hm-ease), box-shadow 160ms var(--hm-ease);
+}
+
+.hm-ed-input:hover {
+  border-color: var(--hm-graphite);
+}
+
+.hm-ed-input:focus {
+  border-color: var(--hm-burgundy);
+  box-shadow: 0 0 0 3px rgba(80, 28, 43, 0.12);
+  outline: none;
+}
+
+.hm-ed-input[aria-invalid="true"] {
+  border-color: #9e2a2b;
+}
+
+/* Subtle horizontal utility scrollbar hide */
+.hm-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hm-no-scrollbar {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-ed-scope *,
+  .hm-ms-scope * {
+    scroll-behavior: auto !important;
+  }
+  .hm-poster-card,
+  .hm-discovery-card,
+  .hm-portrait-media,
+  .hm-poster-action,
+  .hm-poster-action-label,
+  .hm-poster-action-arrow,
+  .hm-discovery-arrow,
+  .hm-ed-btn-primary,
+  .hm-ed-btn-ivory,
+  .hm-ed-btn-secondary,
+  .hm-book-volume {
+    transition-duration: 0.01ms !important;
+  }
+  .hm-poster-card:hover,
+  .hm-discovery-card:hover,
+  .hm-ed-btn-primary:hover {
+    transform: none !important;
+  }
+  .hm-poster-card:hover .hm-portrait-media,
+  .hm-discovery-card:hover .hm-portrait-media {
+    transform: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .hm-poster-card,
+  .hm-discovery-card,
+  .hm-ed-btn-primary,
+  .hm-ed-btn-secondary,
+  .hm-ed-btn-ivory {
+    border: 1px solid CanvasText !important;
+  }
+}

@@ -14,10 +14,12 @@ import { FullBleedPortrait } from './FullBleedPortrait'
 import { getMentorAccent, mentorAccentVars } from './mentorTheme'
 import { navigateWithPortraitTransition, saveGalleryReturnState } from './mentorTransition'
 import type { Mentor } from '@/types'
+import { MentorPoster } from '@/components/mentor-redesign/MentorPoster'
+import { MentorHorizontalCard } from '@/components/mentor-redesign/MentorHorizontalCard'
 import './mentorExperience.css'
 
 export type MentorGridDensity = 'comfortable' | 'compact'
-export type MentorCardVariant = 'home' | 'directory' | 'compact-row'
+export type MentorCardVariant = 'home' | 'directory' | 'compact-row' | 'poster' | 'editorial-horizontal'
 
 const DENSITY_STORAGE_KEY = 'helpamart_mentor_grid_density_v5'
 
@@ -158,6 +160,28 @@ export function MentorDiscoveryCard({
 
   const resolvedVariant: MentorCardVariant =
     variant ?? (density === 'compact' ? 'compact-row' : 'directory')
+
+  if (resolvedVariant === 'poster') {
+    return (
+      <MentorPoster
+        mentor={mentor}
+        eager={eager}
+        previewMode={previewMode}
+      />
+    )
+  }
+
+  if (resolvedVariant === 'editorial-horizontal') {
+    return (
+      <MentorHorizontalCard
+        mentor={mentor}
+        layout={density === 'compact' ? 'list' : 'grid'}
+        eager={eager}
+        previewMode={previewMode}
+        onBeforeNavigate={onBeforeNavigate}
+      />
+    )
+  }
 
   const isDemo = Boolean(mentor.isDemo)
   const isVerified = !previewMode && !isDemo && mentor.isVerified === true

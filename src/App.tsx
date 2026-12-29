@@ -33,6 +33,8 @@ const MentorBookings = lazyWithRetry(() => import('@/pages/mentor-dashboard/Ment
 const MentorAvailability = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorAvailability'))
 const MentorServices = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorServices'))
 const MentorProfileEdit = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorProfileEdit'))
+const MentorEarnings = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorEarnings'))
+const MentorAnalytics = lazyWithRetry(() => import('@/pages/mentor-dashboard/MentorAnalytics'))
 const MentorReview = lazyWithRetry(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazyWithRetry(() => import('@/pages/admin/AdminMeet'))
 const AdminCareers = lazyWithRetry(() => import('@/pages/admin/AdminCareers'))
@@ -145,6 +147,8 @@ export default function App() {
           <Route path="/mentor-dashboard/availability" element={<Protected><MentorAvailability /></Protected>} />
           <Route path="/mentor-dashboard/services" element={<Protected><MentorServices /></Protected>} />
           <Route path="/mentor-dashboard/profile" element={<Protected><MentorProfileEdit /></Protected>} />
+          <Route path="/mentor-dashboard/earnings" element={<Protected><MentorEarnings /></Protected>} />
+          <Route path="/mentor-dashboard/analytics" element={<Protected><MentorAnalytics /></Protected>} />
           <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
           <Route path="/admin/careers" element={<Protected admin><AdminCareers /></Protected>} />
           <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />

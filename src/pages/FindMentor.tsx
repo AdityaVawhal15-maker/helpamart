@@ -1,30 +1,44 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
+  AlertCircle,
   ArrowRight,
-  ChevronRight,
+  Compass,
+  LayoutGrid,
+  List,
+  RefreshCw,
   Search,
   SlidersHorizontal,
-  Users,
   X,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { MentorCardSkeleton } from '@/components/ui/LoadingSkeleton'
+import { MentorDiscoveryCard, type MentorGridDensity } from '@/components/mentor/MentorDiscoveryCard'
+import { clearGalleryReturnState, readGalleryReturnState, saveGalleryReturnState } from '@/components/mentor/mentorTransition'
+import { FeaturedMentorStack } from '@/components/mentor-redesign/FeaturedMentorStack'
+import { GoalSelector, mentorMatchesArea } from '@/components/mentor-redesign/GoalSelector'
 import {
-  MentorDensityToggle,
-  MentorDiscoveryCard,
-  getDiscoveryGridClass,
-  readStoredMentorDensity,
-  writeStoredMentorDensity,
-  type MentorGridDensity,
-} from '@/components/mentor/MentorDiscoveryCard'
-import { clearGalleryReturnState, readGalleryReturnState } from '@/components/mentor/mentorTransition'
-import { CATEGORIES, DISCOVERY_AREAS } from '@/data/taxonomy'
-import { DEMO_MENTORS } from '@/data/demoMentors'
+  formatConciseIdentity,
+  formatShortTopic,
+} from '@/components/mentor-redesign/mentorPresentation'
+import { DISCOVERY_AREAS } from '@/data/taxonomy'
 import { ALL_MENTORSHIP_LANGUAGES, LANGUAGE_CATALOGUE } from '@/i18n/catalogue'
 import type { Mentor } from '@/types'
-import '@/components/mentor/mentorExperience.css'
+import '@/components/mentor-redesign/editorialMentor.css'
+
+const EASE = [0.22, 1, 0.36, 1] as const
+const LAYOUT_STORAGE_KEY = 'helpamart_find_mentor_layout_v7'
+
+type SortOption = 'relevance' | 'price-asc' | 'price-desc' | 'experience-desc' | 'availability'
+
+const GOAL_SUGGESTION_TEMPLATES = [
+  { label: 'Get career guidance', query: 'Career', matchTerms: ['career', 'leadership'] },
+  { label: 'Prepare for an interview', query: 'Interview', matchTerms: ['interview'] },
+  { label: 'Learn AI and engineering', query: 'AI', matchTerms: ['ai', 'technology', 'engineering', 'software'] },
+  { label: 'Start a business', query: 'Startup', matchTerms: ['startup', 'business', 'entrepreneurship'] },
+  { label: 'Review my portfolio', query: 'Design', matchTerms: ['design', 'portfolio'] },
+  { label: 'Plan my studies', query: 'Education', matchTerms: ['education', 'jee', 'neet', 'study'] },
+]
 
 function parseArr(val: unknown): any[] {
   if (Array.isArray(val)) return val
@@ -39,33 +53,48 @@ function parseArr(val: unknown): any[] {
   return []
 }
 
-const EASE = [0.22, 1, 0.36, 1] as const
+function readStoredLayout(): MentorGridDensity {
+  if (typeof window === 'undefined') return 'comfortable'
+  try {
+    return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === 'compact'
+      ? 'compact'
+      : 'comfortable'
+  } catch {
+    return 'comfortable'
+  }
+}
 
-const SUGGESTION_CHIPS = [
-  { label: 'Career guidance', q: 'Career' },
-  { label: 'Interview prep', q: 'Interview' },
-  { label: 'AI & Machine Learning', q: 'AI' },
-  { label: 'Starting a business', q: 'Startup' },
-  { label: 'Higher education', q: 'Education' },
-]
+function nextEnabledWeekdayOffset(mentor: Mentor): number {
+  const rules = Array.isArray(mentor.availability) ? mentor.availability.filter(r => r.enabled) : []
+  if (rules.length === 0) return 99
+  const today = new Date().getDay()
+  let best = 99
+  for (const r of rules) {
+    const diff = (r.weekday - today + 7) % 7
+    const adjusted = diff === 0 ? 7 : diff
+    if (adjusted < best) best = adjusted
+  }
+  return best
+}
+
+function isPointerOutsideDialog(e: React.PointerEvent<HTMLDialogElement>) {
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
 
 export default function FindMentor() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const reduceMotion = useReducedMotion()
 
   const [offset, setOffset] = useState(0)
+  const [retrySeed, setRetrySeed] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [liveMentors, setLiveMentors] = useState<Mentor[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
-  const [previewDemo, setPreviewDemo] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [density, setDensity] = useState<MentorGridDensity>(readStoredMentorDensity)
-
-  function handleDensityChange(next: MentorGridDensity) {
-    setDensity(next)
-    writeStoredMentorDensity(next)
-  }
+  const [layoutMode, setLayoutMode] = useState<MentorGridDensity>(readStoredLayout)
 
   const q = params.get('q') || ''
   const category = params.get('category') || ''
@@ -73,14 +102,40 @@ export default function FindMentor() {
   const exp = params.get('exp') || ''
   const price = params.get('price') || ''
   const avail = params.get('avail') || ''
+  const sessionFormat = params.get('format') || ''
+  const verifiedOnly = params.get('verified') === '1'
+  const sort = (params.get('sort') as SortOption) || 'relevance'
 
   const [searchInput, setSearchInput] = useState(q)
-  const [navigatingSlug, setNavigatingSlug] = useState<string | null>(null)
-  const [canScrollRight, setCanScrollRight] = useState(false)
-  const searchRef = useRef<HTMLInputElement>(null)
-  const filterStripRef = useRef<HTMLDivElement>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
   const filterDialogRef = useRef<HTMLDialogElement>(null)
   const pressedOutsideRef = useRef(false)
+
+  // Draft drawer filters so Apply Filters feels deliberate
+  const [draftLang, setDraftLang] = useState(lang)
+  const [draftExp, setDraftExp] = useState(exp)
+  const [draftPrice, setDraftPrice] = useState(price)
+  const [draftAvail, setDraftAvail] = useState(avail)
+  const [draftFormat, setDraftFormat] = useState(sessionFormat)
+  const [draftVerified, setDraftVerified] = useState(verifiedOnly)
+  const [draftCategory, setDraftCategory] = useState(category)
+
+  useEffect(() => {
+    setSearchInput(q)
+  }, [q])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    setDraftLang(lang)
+    setDraftExp(exp)
+    setDraftPrice(price)
+    setDraftAvail(avail)
+    setDraftFormat(sessionFormat)
+    setDraftVerified(verifiedOnly)
+    setDraftCategory(category)
+  }, [drawerOpen, lang, exp, price, avail, sessionFormat, verifiedOnly, category])
 
   useEffect(() => {
     if (loading) return
@@ -93,25 +148,6 @@ export default function FindMentor() {
   }, [loading])
 
   useEffect(() => {
-    const el = filterStripRef.current
-    if (!el) return
-    const update = () => {
-      setCanScrollRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 10)
-    }
-    update()
-    el.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      el.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [])
-
-  useEffect(() => {
-    setSearchInput(q)
-  }, [q])
-
-  useEffect(() => {
     const dialog = filterDialogRef.current
     if (!dialog) return
     if (drawerOpen) {
@@ -120,6 +156,16 @@ export default function FindMentor() {
       dialog.close()
     }
   }, [drawerOpen])
+
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (!searchWrapRef.current?.contains(e.target as Node)) {
+        setSearchOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -138,14 +184,11 @@ export default function FindMentor() {
           .range(offset, offset + 59)
 
         if (cancelled) return
-
         if (error) {
-          console.error('[FindMentor] Supabase query error:', error)
-          setFetchError(error.message)
+          setFetchError(error.message || 'Unable to load mentors right now.')
           setLiveMentors([])
           return
         }
-
         if (!Array.isArray(data)) {
           setLiveMentors([])
           return
@@ -160,6 +203,7 @@ export default function FindMentor() {
             .in('mentor_id', mentorIds)
             .eq('active', true)
             .order('sort_order')
+
           if (Array.isArray(svcRows)) {
             for (const svc of svcRows) {
               const list = activeServicesByMentor.get(svc.mentor_id) || []
@@ -182,9 +226,10 @@ export default function FindMentor() {
           const normalized = activeServicesByMentor.get(row.id)
           const rawServices = parseArr(row.services).filter((s: any) => s?.active !== false)
           const services = normalized && normalized.length > 0 ? normalized : rawServices
-          const prices = services
-            .map((s: any) => (typeof s?.priceCents === 'number' && s.priceCents > 0 ? s.priceCents : null))
+          const positivePrices = services
+            .map((s: any) => (typeof s?.priceCents === 'number' && s.priceCents >= 0 ? s.priceCents : null))
             .filter((p: any): p is number => p !== null)
+
           return {
             id: row.id,
             slug: row.slug,
@@ -214,7 +259,7 @@ export default function FindMentor() {
             skills: parseArr(row.skills),
             services,
             availability: parseArr(row.availability),
-            startingPriceCents: prices.length > 0 ? Math.min(...prices) : null,
+            startingPriceCents: positivePrices.length > 0 ? Math.min(...positivePrices) : null,
             availabilityPreview: row.availability_preview ?? null,
           }
         })
@@ -224,10 +269,10 @@ export default function FindMentor() {
           offset ? [...old, ...mapped.filter(item => !old.some(x => x.id === item.id))] : mapped,
         )
       } catch (err: any) {
-        if (cancelled) return
-        console.error('[FindMentor] Unexpected error:', err)
-        setFetchError(err?.message || 'Unable to connect to mentor directory.')
-        setLiveMentors([])
+        if (!cancelled) {
+          setFetchError(err?.message || 'Unable to connect to mentor directory.')
+          setLiveMentors([])
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -237,38 +282,75 @@ export default function FindMentor() {
     return () => {
       cancelled = true
     }
-  }, [offset])
+  }, [offset, retrySeed])
 
-  const usingDemoProfiles = !loading && (liveMentors.length === 0 || previewDemo)
-  const sourceMentors = usingDemoProfiles ? DEMO_MENTORS : liveMentors
+  // Derive genuine capabilities supported by published mentors (never invent unsupported filters)
+  const capabilities = useMemo(() => {
+    const formats = new Set<string>()
+    const spoken = new Set<string>()
+    const topics = new Map<string, number>()
+    let hasFree = false
+    let hasVerified = false
+    let hasAvailability = false
 
-  const filteredMentors = useMemo(() => {
-    let results = [...sourceMentors]
-
-    if (category) {
-      const matchedArea = DISCOVERY_AREAS.find(
-        a =>
-          a.id === category ||
-          a.title.toLowerCase() === category.toLowerCase() ||
-          a.matchCategories.some(mc => mc.toLowerCase() === category.toLowerCase()),
-      )
-      const accepted = new Set(
-        (matchedArea
-          ? [matchedArea.title, ...matchedArea.matchCategories, category]
-          : [category]
-        ).map(c => c.toLowerCase()),
-      )
-
-      results = results.filter(m =>
-        [...(m.categories || []), ...(m.skills || [])].some(tag =>
-          accepted.has(tag.toLowerCase()),
-        ),
-      )
+    for (const m of liveMentors) {
+      if (m.isVerified) hasVerified = true
+      if (Array.isArray(m.availability) && m.availability.some(r => r.enabled)) hasAvailability = true
+      for (const s of m.services || []) {
+        if (s?.active === false) continue
+        if (s?.format) formats.add(s.format)
+        if (s?.priceCents === 0) hasFree = true
+      }
+      for (const l of m.languages || []) {
+        if (l) spoken.add(l)
+      }
+      for (const raw of [...(m.categories || []), ...(m.skills || [])]) {
+        const clean = formatShortTopic(raw)
+        topics.set(clean, (topics.get(clean) || 0) + 1)
+      }
     }
 
-    if (q) {
-      const lower = q.toLowerCase()
-      results = results.filter(
+    return {
+      formats: Array.from(formats),
+      spoken: Array.from(spoken),
+      hasFree,
+      hasVerified,
+      hasAvailability,
+      topTopics: Array.from(topics.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([t]) => t),
+    }
+  }, [liveMentors])
+
+  const contextualSuggestions = useMemo(() => {
+    if (liveMentors.length === 0) return []
+    const lowerTags = new Set(
+      liveMentors.flatMap(m =>
+        [...(m.categories || []), ...(m.skills || [])].map(s => s.toLowerCase()),
+      ),
+    )
+    const matched = GOAL_SUGGESTION_TEMPLATES.filter(tpl =>
+      tpl.matchTerms.some(term => [...lowerTags].some(tag => tag.includes(term))),
+    )
+    if (matched.length > 0) return matched.slice(0, 4)
+    return capabilities.topTopics.slice(0, 4).map(topic => ({
+      label: topic,
+      query: topic,
+      matchTerms: [topic.toLowerCase()],
+    }))
+  }, [liveMentors, capabilities.topTopics])
+
+  const filteredMentors = useMemo(() => {
+    let list = [...liveMentors]
+
+    if (category) {
+      list = list.filter(m => mentorMatchesArea(m, category))
+    }
+
+    if (q.trim()) {
+      const lower = q.trim().toLowerCase()
+      list = list.filter(
         m =>
           m.name.toLowerCase().includes(lower) ||
           m.role.toLowerCase().includes(lower) ||
@@ -293,25 +375,32 @@ export default function FindMentor() {
           targetEntry?.native.toLowerCase(),
         ].filter(Boolean) as string[],
       )
-
-      results = results.filter(m => {
-        if (!Array.isArray(m.languages)) return false
-        return m.languages.some(ml => typeof ml === 'string' && targetCodes.has(ml.toLowerCase()))
-      })
+      list = list.filter(m =>
+        (m.languages || []).some(ml => targetCodes.has(String(ml).toLowerCase())),
+      )
     }
 
     if (exp) {
       const minYrs = Number(exp)
       if (Number.isFinite(minYrs) && minYrs > 0) {
-        results = results.filter(
-          m => typeof m.yearsExperience === 'number' && m.yearsExperience >= minYrs,
-        )
+        list = list.filter(m => typeof m.yearsExperience === 'number' && m.yearsExperience >= minYrs)
       }
     }
 
+    if (sessionFormat) {
+      list = list.filter(m =>
+        (m.services || []).some(s => s?.active !== false && s?.format === sessionFormat),
+      )
+    }
+
+    if (verifiedOnly) {
+      list = list.filter(m => m.isVerified === true)
+    }
+
     if (price) {
-      results = results.filter(m => {
+      list = list.filter(m => {
         const cents = m.startingPriceCents
+        if (price === 'free') return cents === 0
         if (typeof cents !== 'number' || cents <= 0) return false
         const inr = cents / 100
         if (price === 'under-300') return inr < 300
@@ -322,7 +411,7 @@ export default function FindMentor() {
     }
 
     if (avail) {
-      results = results.filter(m => {
+      list = list.filter(m => {
         const enabled = Array.isArray(m.availability) ? m.availability.filter(r => r.enabled) : []
         if (avail === 'configured') return enabled.length > 0
         if (avail === 'weekdays') return enabled.some(r => r.weekday >= 1 && r.weekday <= 5)
@@ -331,8 +420,66 @@ export default function FindMentor() {
       })
     }
 
-    return results
-  }, [sourceMentors, category, q, lang, exp, price, avail])
+    if (sort === 'price-asc') {
+      list.sort((a, b) => (a.startingPriceCents ?? Number.MAX_SAFE_INTEGER) - (b.startingPriceCents ?? Number.MAX_SAFE_INTEGER))
+    } else if (sort === 'price-desc') {
+      list.sort((a, b) => (b.startingPriceCents ?? -1) - (a.startingPriceCents ?? -1))
+    } else if (sort === 'experience-desc') {
+      list.sort((a, b) => (b.yearsExperience ?? -1) - (a.yearsExperience ?? -1))
+    } else if (sort === 'availability') {
+      list.sort((a, b) => nextEnabledWeekdayOffset(a) - nextEnabledWeekdayOffset(b))
+    }
+
+    return list
+  }, [liveMentors, category, q, lang, exp, sessionFormat, verifiedOnly, price, avail, sort])
+
+  const comboboxItems = useMemo(() => {
+    const term = searchInput.trim().toLowerCase()
+    const items: Array<
+      | { kind: 'goal'; id: string; label: string; meta: string; query: string }
+      | { kind: 'mentor'; id: string; label: string; meta: string; slug: string }
+    > = []
+
+    const topicMatches = (
+      term
+        ? capabilities.topTopics.filter(t => t.toLowerCase().includes(term))
+        : contextualSuggestions.map(s => s.query)
+    ).slice(0, 3)
+
+    for (const topic of topicMatches) {
+      items.push({
+        kind: 'goal',
+        id: `goal-${topic}`,
+        label: topic,
+        meta: 'Topic / Expertise',
+        query: topic,
+      })
+    }
+
+    const mentorMatches = (
+      term
+        ? liveMentors.filter(
+            m =>
+              m.name.toLowerCase().includes(term) ||
+              m.role.toLowerCase().includes(term) ||
+              m.categories.some(c => c.toLowerCase().includes(term)) ||
+              m.skills.some(s => s.toLowerCase().includes(term)),
+          )
+        : liveMentors
+    ).slice(0, 4)
+
+    for (const m of mentorMatches) {
+      items.push({
+        kind: 'mentor',
+        id: `mentor-${m.id}`,
+        label: m.name,
+        meta: formatConciseIdentity(m.role, m.company),
+        slug: m.slug,
+      })
+    }
+
+    return items
+  }, [searchInput, capabilities.topTopics, contextualSuggestions, liveMentors])
 
   function updateParam(key: string, val: string) {
     const next = new URLSearchParams(params)
@@ -341,27 +488,57 @@ export default function FindMentor() {
     setParams(next)
   }
 
-  function handleSearchSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    updateParam('q', searchInput.trim())
-  }
-
-  function handleCategorySelect(catValue: string) {
-    if (!catValue || catValue === category) {
-      updateParam('category', '')
-    } else {
-      updateParam('category', catValue)
-    }
-  }
-
   function clearAllFilters() {
     setSearchInput('')
+    setSearchOpen(false)
     setParams({})
   }
 
-  function isPointerOutsideDialog(e: React.PointerEvent<HTMLDialogElement>) {
-    const r = e.currentTarget.getBoundingClientRect()
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  function applyDrawerFilters() {
+    const next = new URLSearchParams(params)
+    const entries: Array<[string, string]> = [
+      ['category', draftCategory],
+      ['lang', draftLang],
+      ['exp', draftExp],
+      ['price', draftPrice],
+      ['avail', draftAvail],
+      ['format', draftFormat],
+      ['verified', draftVerified ? '1' : ''],
+    ]
+    for (const [k, v] of entries) {
+      if (!v) next.delete(k)
+      else next.set(k, v)
+    }
+    setParams(next)
+    setDrawerOpen(false)
+  }
+
+  function handleLayoutChange(next: MentorGridDensity) {
+    setLayoutMode(next)
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, next)
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (highlightedIdx >= 0 && comboboxItems[highlightedIdx]) {
+      const item = comboboxItems[highlightedIdx]
+      setSearchOpen(false)
+      setHighlightedIdx(-1)
+      if (item.kind === 'mentor') {
+        saveGalleryReturnState(window.location.search)
+        navigate(`/mentor/${item.slug}`)
+      } else {
+        setSearchInput(item.query)
+        updateParam('q', item.query)
+      }
+      return
+    }
+    setSearchOpen(false)
+    updateParam('q', searchInput.trim())
   }
 
   const activeFilterCount =
@@ -369,11 +546,16 @@ export default function FindMentor() {
     (lang ? 1 : 0) +
     (exp ? 1 : 0) +
     (price ? 1 : 0) +
-    (avail ? 1 : 0)
+    (avail ? 1 : 0) +
+    (sessionFormat ? 1 : 0) +
+    (verifiedOnly ? 1 : 0)
 
   const activeChips: Array<{ key: string; label: string }> = []
   if (q) activeChips.push({ key: 'q', label: `"${q}"` })
-  if (category) activeChips.push({ key: 'category', label: category })
+  if (category) {
+    const foundArea = DISCOVERY_AREAS.find(a => a.id === category)
+    activeChips.push({ key: 'category', label: foundArea ? foundArea.shortLabel : category })
+  }
   if (lang) {
     const entry = LANGUAGE_CATALOGUE.find(
       l => l.code === lang || l.english.toLowerCase() === lang.toLowerCase(),
@@ -381,8 +563,11 @@ export default function FindMentor() {
     activeChips.push({ key: 'lang', label: entry?.english || lang })
   }
   if (exp) activeChips.push({ key: 'exp', label: `${exp}+ years` })
+  if (sessionFormat) activeChips.push({ key: 'format', label: sessionFormat })
+  if (verifiedOnly) activeChips.push({ key: 'verified', label: 'Verified only' })
   if (price) {
     const map: Record<string, string> = {
+      free: 'Free session',
       'under-300': 'Under ₹300',
       '300-1000': '₹300 – ₹1,000',
       '1000-plus': '₹1,000+',
@@ -398,207 +583,328 @@ export default function FindMentor() {
     activeChips.push({ key: 'avail', label: map[avail] || avail })
   }
 
-  return (
-    <main id="main-content" className="min-h-screen bg-[#FAF9F6] text-[#161B22]">
-      {/* Compact Editorial Discovery Header — mentors appear above the fold on 1440×900 */}
-      <section className="hc-paper-surface pt-7 pb-5 lg:pt-8 lg:pb-6 border-b border-[#E5E7E8]">
-        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-10">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <motion.div
-              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, ease: EASE }}
-              className="max-w-xl"
-            >
-              <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#176B67] mb-1.5">
-                Find a Mentor
-              </p>
-              <h1 className="font-display font-bold tracking-[-0.032em] leading-[1.06] text-[clamp(1.9rem,1.4rem+1.7vw,2.85rem)] text-[#161B22]">
-                What would you like{' '}
-                <span className="font-serif-accent italic font-normal text-[#123D3B]">
-                  help with?
-                </span>
-              </h1>
-              <p className="mt-2 text-[14.5px] sm:text-[15.5px] leading-[1.5] text-[#59636E]">
-                Find someone who&apos;s already navigated the challenge you&apos;re facing.
-              </p>
-            </motion.div>
+  const heroStackMentors =
+    category || q.trim()
+      ? filteredMentors.slice(0, 3)
+      : liveMentors
 
-            {/* Refined Search Field + Real-Taxonomy Suggestions */}
-            <div className="w-full lg:max-w-[500px] space-y-2.5">
-              <search>
-                <form
-                  onSubmit={handleSearchSubmit}
-                  className="rounded-2xl border border-[#E5E7E8] bg-white p-1.5 shadow-[0_2px_10px_rgba(22,27,34,0.035)] flex items-center gap-1.5 focus-within:border-[#123D3B] focus-within:ring-2 focus-within:ring-[#123D3B]/10 transition-all"
-                >
-                  <div className="relative flex-1 flex items-center min-w-0">
-                    <Search className="h-4 w-4 text-[#59636E] ml-3 shrink-0" aria-hidden="true" />
-                    <label htmlFor="find-mentor-search" className="visually-hidden">
-                      Search by name, expertise or goal
+  const availableLanguageOptions = useMemo(() => {
+    if (capabilities.spoken.length === 0) return ALL_MENTORSHIP_LANGUAGES
+    const spokenSet = new Set(capabilities.spoken.map(s => s.toLowerCase()))
+    const matched = ALL_MENTORSHIP_LANGUAGES.filter(
+      l => spokenSet.has(l.english.toLowerCase()) || spokenSet.has(l.code.toLowerCase()),
+    )
+    return matched.length > 0 ? matched : ALL_MENTORSHIP_LANGUAGES
+  }, [capabilities.spoken])
+
+  return (
+    <main id="main-content" className="hm-ed-scope min-h-screen bg-[#FAF7F2] text-[#201E20]">
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          SECTION A — ASYMMETRIC DISCOVERY HERO (Compact + High Priority)
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="border-b border-[#E6DFDA] pt-24 pb-10 sm:pt-28 sm:pb-12 lg:pt-30 lg:pb-14">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-7 lg:px-12 xl:px-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left ~58%: Headline + Combobox Search + Contextual Suggestions */}
+            <div className="lg:col-span-7">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#722F42] mb-3.5">
+                FIND A MENTOR
+              </p>
+
+              <h1 className="hm-ed-hero-title text-[#201E20] max-w-[14ch] sm:max-w-[15ch]">
+                Who can help you take the{' '}
+                <span className="text-[#501C2B]">next step?</span>
+              </h1>
+
+              <p className="mt-4 text-[17px] sm:text-[18px] leading-[1.58] text-[#615D60] max-w-[46ch]">
+                Explore mentors by what you want to achieve, from your first interview to
+                your next big idea.
+              </p>
+
+              {/* Prominent Accessible Discovery Search */}
+              <div ref={searchWrapRef} className="relative mt-7 max-w-[650px]">
+                <search>
+                  <form
+                    onSubmit={handleSearchSubmit}
+                    className="flex items-center gap-2 rounded-2xl border border-[#D9D5D1] bg-[#FFFFFF] p-2 shadow-[0_8px_28px_rgba(32,30,32,0.06)] focus-within:border-[#501C2B] focus-within:shadow-[0_12px_32px_rgba(80,28,43,0.1)] transition-all min-h-[62px]"
+                  >
+                    <Search
+                      className="ml-3 h-5 w-5 text-[#615D60] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <label htmlFor="mentor-discovery-search" className="visually-hidden">
+                      Search mentors, skills or goals
                     </label>
                     <input
-                      id="find-mentor-search"
-                      ref={searchRef}
-                      type="search"
+                      id="mentor-discovery-search"
+                      type="text"
+                      inputMode="search"
+                      role="combobox"
+                      aria-expanded={searchOpen && comboboxItems.length > 0}
+                      aria-controls="mentor-search-suggestions"
+                      aria-activedescendant={
+                        highlightedIdx >= 0 && comboboxItems[highlightedIdx]
+                          ? comboboxItems[highlightedIdx].id
+                          : undefined
+                      }
+                      aria-autocomplete="list"
                       value={searchInput}
-                      onChange={e => setSearchInput(e.target.value)}
-                      placeholder="Search by name, expertise or goal"
-                      className="w-full bg-transparent px-2.5 py-2 text-[14.5px] text-[#161B22] placeholder:text-[#59636E]/75 outline-none min-h-[40px]"
+                      onFocus={() => setSearchOpen(true)}
+                      onChange={e => {
+                        setSearchInput(e.target.value)
+                        setSearchOpen(true)
+                        setHighlightedIdx(-1)
+                        if (e.target.value === '' && q) updateParam('q', '')
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          setSearchOpen(true)
+                          setHighlightedIdx(idx =>
+                            comboboxItems.length === 0 ? -1 : (idx + 1) % comboboxItems.length,
+                          )
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault()
+                          setHighlightedIdx(idx =>
+                            comboboxItems.length === 0
+                              ? -1
+                              : (idx - 1 + comboboxItems.length) % comboboxItems.length,
+                          )
+                        } else if (e.key === 'Escape') {
+                          if (searchOpen) e.preventDefault()
+                          setSearchOpen(false)
+                          setHighlightedIdx(-1)
+                        }
+                      }}
+                      placeholder="Search mentors, skills or goals"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="w-full min-w-0 bg-transparent text-[16px] text-[#201E20] placeholder:text-[#615D60] focus:outline-none py-2 px-1"
                     />
                     {searchInput && (
                       <button
                         type="button"
                         onClick={() => {
                           setSearchInput('')
+                          setHighlightedIdx(-1)
                           updateParam('q', '')
                         }}
                         aria-label="Clear search query"
-                        className="mr-1 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#59636E] hover:bg-[#F7F6F2] hover:text-[#161B22] cursor-pointer"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#615D60] hover:bg-[#F3EDE6] hover:text-[#201E20] transition-colors shrink-0 cursor-pointer"
                       >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        <X className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
-                  </div>
-                  <button
-                    type="submit"
-                    aria-label="Search mentors"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#123D3B] hover:bg-[#0C2B29] text-white font-display font-semibold px-3 sm:px-4 min-h-[40px] text-[13px] shrink-0 transition-colors cursor-pointer"
-                  >
-                    <span className="hidden sm:inline">Search</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </form>
-              </search>
-
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
-                <span className="text-[#59636E] shrink-0">Popular:</span>
-                {SUGGESTION_CHIPS.map(chip => {
-                  const active = q.toLowerCase() === chip.q.toLowerCase()
-                  return (
                     <button
-                      key={chip.label}
-                      type="button"
-                      onClick={() => {
-                        setSearchInput(active ? '' : chip.q)
-                        updateParam('q', active ? '' : chip.q)
-                      }}
-                      className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#E5F3EF] text-[#123D3B] font-semibold'
-                          : 'text-[#303741] hover:bg-[#F7F6F2] hover:text-[#123D3B]'
-                      }`}
+                      type="submit"
+                      className="hm-ed-btn-primary !min-h-[46px] !px-5 !rounded-xl shrink-0"
                     >
-                      {chip.label}
+                      Search
                     </button>
-                  )
-                })}
+                  </form>
+                </search>
+
+                {/* Refined Keyboard-Navigable Suggestion Panel */}
+                {searchOpen && comboboxItems.length > 0 && (
+                  <div
+                    id="mentor-search-suggestions"
+                    role="listbox"
+                    aria-label="Suggested mentors and topics"
+                    className="absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-[#E6DFDA] bg-[#FFFFFF] p-2 shadow-[0_20px_48px_rgba(32,30,32,0.14)]"
+                  >
+                    {comboboxItems.map((item, idx) => {
+                      const isActive = idx === highlightedIdx
+                      return (
+                        <button
+                          key={item.id}
+                          id={item.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onMouseEnter={() => setHighlightedIdx(idx)}
+                          onClick={() => {
+                            setSearchOpen(false)
+                            setHighlightedIdx(-1)
+                            if (item.kind === 'mentor') {
+                              saveGalleryReturnState(window.location.search)
+                              navigate(`/mentor/${item.slug}`)
+                            } else {
+                              setSearchInput(item.query)
+                              updateParam('q', item.query)
+                            }
+                          }}
+                          className={`flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer min-h-[44px] ${
+                            isActive ? 'bg-[#F3EDE6]' : 'hover:bg-[#FAF7F2]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="font-display text-[14.5px] font-semibold text-[#201E20] truncate">
+                              {item.label}
+                            </p>
+                            <p className="text-[12.5px] text-[#615D60] truncate">{item.meta}</p>
+                          </div>
+                          <ArrowRight className="h-4 w-4 text-[#722F42] shrink-0" aria-hidden="true" />
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
+
+              {/* Up to 4 Contextual Goal Suggestions backed by real published mentors */}
+              {contextualSuggestions.length > 0 && (
+                <div className="mt-4 flex flex-wrap items-center gap-2 max-w-[650px]">
+                  {contextualSuggestions.map(chip => {
+                    const active = q.toLowerCase() === chip.query.toLowerCase()
+                    return (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => {
+                          setSearchInput(active ? '' : chip.query)
+                          updateParam('q', active ? '' : chip.query)
+                        }}
+                        aria-pressed={active}
+                        className={`rounded-xl border px-3.5 min-h-[38px] text-[13.5px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                            : 'bg-[#FFFFFF] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right ~42%: Interactive Layered Portrait Collection (hidden on phones to prioritize results) */}
+            <div className="hidden md:block lg:col-span-5">
+              <FeaturedMentorStack
+                mentors={heroStackMentors}
+                isFiltering={Boolean(q.trim() || category)}
+                loading={loading}
+              />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Sticky Category Tabs & Filter Toolbar (positioned cleanly below 72px Navbar) */}
-      <div className="sticky top-[72px] z-30 border-b border-[#E5E7E8] bg-[#FFFFFF]/95 backdrop-blur-md">
-        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-10 py-2.5 flex items-center gap-3">
-          {/* Underline Category Navigation */}
-          <div className="relative flex-1 min-w-0">
-            <div
-              ref={filterStripRef}
-              role="tablist"
-              aria-label="Filter mentors by area"
-              className={`flex items-center gap-1 overflow-x-auto no-scrollbar pr-9 ${
-                canScrollRight ? 'hc-filter-fade' : ''
-              }`}
-            >
-              {[
-                { id: '', label: 'All areas', value: '' },
-                ...DISCOVERY_AREAS.map(a => ({
-                  id: a.id,
-                  label: a.shortLabel,
-                  value: a.matchCategories[0],
-                })),
-              ].map(tab => {
-                const isSelected = !tab.value
-                  ? !category
-                  : category.toLowerCase() === tab.value.toLowerCase() ||
-                    category === tab.id ||
-                    category.toLowerCase() === tab.label.toLowerCase()
-                return (
-                  <button
-                    key={tab.id || 'all'}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => handleCategorySelect(tab.value)}
-                    className={`relative px-3 py-2 text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'font-semibold text-[#123D3B]'
-                        : 'font-medium text-[#59636E] hover:text-[#161B22]'
-                    }`}
-                  >
-                    {tab.label}
-                    {isSelected && (
-                      <motion.span
-                        layoutId="hc-active-category-line"
-                        transition={{ duration: 0.24, ease: EASE }}
-                        className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-[#123D3B]"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          SECTION B — BROWSE BY GOAL
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <GoalSelector
+        mentors={liveMentors}
+        activeCategory={category}
+        onSelectCategory={val => updateParam('category', val)}
+        loading={loading}
+      />
 
-            {canScrollRight && (
-              <button
-                type="button"
-                aria-label="Scroll more categories"
-                onClick={() => filterStripRef.current?.scrollBy({ left: 220, behavior: 'smooth' })}
-                className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full border border-[#E5E7E8] bg-white shadow-xs items-center justify-center text-[#161B22] hover:border-[#123D3B] cursor-pointer"
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          SECTION C — STICKY DISCOVERY TOOLBAR
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <div className="sticky top-[68px] z-30 border-y border-[#E6DFDA] bg-[#FAF7F2]/95 backdrop-blur-xs">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-7 lg:px-12 xl:px-16 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <h2 className="font-display text-[17px] font-bold text-[#201E20]">
+              Explore mentors
+            </h2>
+            <span
+              role="status"
+              aria-live="polite"
+              className="rounded-lg bg-[#F3EDE6] border border-[#E6DFDA] px-2.5 py-0.5 text-[13px] font-semibold text-[#501C2B] tabular-nums"
+            >
+              {loading ? 'Loading…' : `${filteredMentors.length} ${filteredMentors.length === 1 ? 'result' : 'results'}`}
+            </span>
           </div>
 
-          <div className="h-5 w-px bg-[#E5E7E8] shrink-0" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-expanded={drawerOpen}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 min-h-[44px] text-[14px] font-display font-semibold transition-colors cursor-pointer ${
+                activeFilterCount > 0
+                  ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                  : 'bg-[#FFFFFF] text-[#201E20] border-[#D9D5D1] hover:border-[#501C2B]'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FAF7F2] px-1.5 text-[11px] font-bold text-[#501C2B]">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-[34px] text-[12.5px] font-semibold border transition-colors shrink-0 cursor-pointer ${
-              activeFilterCount > 0
-                ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                : 'bg-[#FAF9F6] text-[#161B22] border-[#E5E7E8] hover:border-[#123D3B]/45'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Filters</span>
-            {activeFilterCount > 0 && (
-              <span className="inline-flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-[#D1F58A] text-[10px] font-bold text-[#161B22]">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="mentor-sort-select" className="visually-hidden">
+                Sort mentors
+              </label>
+              <select
+                id="mentor-sort-select"
+                value={sort}
+                onChange={e => updateParam('sort', e.target.value === 'relevance' ? '' : e.target.value)}
+                className="rounded-xl border border-[#D9D5D1] bg-[#FFFFFF] px-3 min-h-[44px] text-[14px] font-medium text-[#201E20] focus:border-[#501C2B] focus:outline-none cursor-pointer"
+              >
+                <option value="relevance">Sort: Relevance</option>
+                <option value="price-asc">Price: Low to high</option>
+                <option value="price-desc">Price: High to low</option>
+                <option value="experience-desc">Experience: Most first</option>
+                {capabilities.hasAvailability && (
+                  <option value="availability">Earliest availability</option>
+                )}
+              </select>
+            </div>
 
-          <MentorDensityToggle density={density} onChange={handleDensityChange} />
+            <div
+              role="group"
+              aria-label="Results view layout"
+              className="hidden sm:inline-flex items-center rounded-xl border border-[#D9D5D1] bg-[#FFFFFF] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => handleLayoutChange('comfortable')}
+                aria-pressed={layoutMode === 'comfortable'}
+                aria-label="Grid cards layout"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 min-h-[34px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                  layoutMode === 'comfortable'
+                    ? 'bg-[#501C2B] text-[#FAF7F2]'
+                    : 'text-[#615D60] hover:text-[#201E20]'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                <span>Grid</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLayoutChange('compact')}
+                aria-pressed={layoutMode === 'compact'}
+                aria-label="List layout"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 min-h-[34px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                  layoutMode === 'compact'
+                    ? 'bg-[#501C2B] text-[#FAF7F2]'
+                    : 'text-[#615D60] hover:text-[#201E20]'
+                }`}
+              >
+                <List className="h-4 w-4" aria-hidden="true" />
+                <span>List</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Results & Cards */}
-      <section className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-10 py-6 lg:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13px] font-medium text-[#59636E]" aria-live="polite">
-              {loading
-                ? 'Loading mentors…'
-                : `${filteredMentors.length} ${
-                    filteredMentors.length === 1 ? 'mentor' : 'mentors'
-                  }${usingDemoProfiles ? ' (demo preview)' : ''}`}
-            </p>
-
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          SECTION D & E — 2-COLUMN HORIZONTAL DISCOVERY CARDS
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
+      <section className="mx-auto max-w-[1360px] px-4 sm:px-7 lg:px-12 xl:px-16 py-8 sm:py-10 pb-20">
+        {activeChips.length > 0 && (
+          <div className="mb-6 flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-medium text-[#615D60] mr-1">Active:</span>
             {activeChips.map(chip => (
               <button
                 key={chip.key}
@@ -607,130 +913,155 @@ export default function FindMentor() {
                   if (chip.key === 'q') setSearchInput('')
                   updateParam(chip.key, '')
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-[#E5E7E8] bg-white hover:border-[#123D3B] px-2 py-0.5 text-[12px] font-medium text-[#161B22] transition-colors cursor-pointer"
-                aria-label={`Remove filter ${chip.label}`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3EDE6] border border-[#D9D5D1] px-3 min-h-[36px] text-[13px] font-medium text-[#201E20] hover:border-[#501C2B] cursor-pointer"
               >
                 <span>{chip.label}</span>
-                <X className="h-3 w-3 text-[#59636E]" aria-hidden="true" />
+                <X className="h-3.5 w-3.5 text-[#501C2B]" aria-hidden="true" />
               </button>
             ))}
-
-            {activeChips.length > 0 && (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="text-[12px] font-semibold text-[#123D3B] underline underline-offset-4 ml-1 cursor-pointer"
-              >
-                Reset
-              </button>
-            )}
-          </div>
-
-          {!loading && liveMentors.length > 0 && (
             <button
               type="button"
-              onClick={() => setPreviewDemo(v => !v)}
-              className="text-[12px] font-medium text-[#59636E] hover:text-[#123D3B] underline underline-offset-4 cursor-pointer"
+              onClick={clearAllFilters}
+              className="text-[13px] font-semibold text-[#501C2B] underline underline-offset-4 px-2 min-h-[36px] cursor-pointer"
             >
-              {previewDemo ? 'Show live mentors' : 'Preview demo profiles'}
+              Clear all
             </button>
-          )}
-        </div>
-
-        {!loading && usingDemoProfiles && (
-          <div className="mb-5 rounded-xl border border-[#B8D8D1] bg-[#E5F3EF]/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-[13px] font-semibold text-[#161B22]">
-                Sample demonstration profiles
-              </p>
-              <p className="mt-0.5 text-[12px] text-[#303741] max-w-2xl">
-                {fetchError
-                  ? 'Live directory could not be reached right now, so sample profiles are shown below.'
-                  : 'Demo profiles are strictly separated from live published mentors.'}
-              </p>
-            </div>
-            <Link to="/become-a-mentor" className="hc-btn-teal !min-h-[36px] !py-1 !px-4 !text-xs shrink-0">
-              Become a Mentor
-            </Link>
           </div>
         )}
 
-        {loading ? (
-          <div className={getDiscoveryGridClass(density === 'compact' ? 4 : 4, density)}>
-            {Array.from({ length: density === 'compact' ? 5 : 4 }).map((_, i) => (
-              <MentorCardSkeleton key={i} density={density} />
+        {fetchError ? (
+          <div
+            role="alert"
+            className="mx-auto max-w-xl rounded-[22px] border border-[#E7C5C3] bg-[#FFFFFF] p-8 text-center shadow-xs"
+          >
+            <AlertCircle className="mx-auto h-8 w-8 text-[#501C2B] mb-3" aria-hidden="true" />
+            <h3 className="hm-ed-display text-xl font-bold text-[#201E20]">
+              Unable to load mentors right now.
+            </h3>
+            <p className="mt-2 text-[15px] text-[#615D60]">
+              Your active search and filters are still preserved. Please try refreshing the
+              directory.
+            </p>
+            <button
+              type="button"
+              onClick={() => setRetrySeed(s => s + 1)}
+              className="hm-ed-btn-primary mt-5"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Try again
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {[0, 1, 2, 3].map(i => (
+              <div
+                key={i}
+                className="h-[310px] rounded-[22px] border border-[#E6DFDA] bg-[#FFFFFF] flex overflow-hidden animate-pulse"
+                aria-hidden="true"
+              >
+                <div className="w-[38%] bg-[#F3EDE6]" />
+                <div className="flex-1 p-6 space-y-4">
+                  <div className="h-6 w-2/3 rounded-lg bg-[#F3EDE6]" />
+                  <div className="h-4 w-1/2 rounded-lg bg-[#F3EDE6]" />
+                  <div className="h-16 w-full rounded-lg bg-[#F3EDE6]" />
+                  <div className="h-10 w-36 rounded-xl bg-[#F3EDE6] mt-auto" />
+                </div>
+              </div>
             ))}
           </div>
         ) : filteredMentors.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E7E8] bg-white p-10 sm:p-14 text-center max-w-lg mx-auto my-8">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#E5F3EF] text-[#123D3B]">
-              <Users className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <h2 className="font-display font-bold text-[20px] text-[#161B22]">
-              No mentors match those filters yet.
-            </h2>
-            <p className="mt-2 text-[14px] text-[#59636E]">
-              Try removing a filter or searching a broader topic to explore available mentors.
+          <div className="mx-auto max-w-2xl rounded-[26px] border border-[#E6DFDA] bg-[#FFFFFF] p-8 sm:p-12 text-center shadow-xs">
+            <span className="mx-auto mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F3EDE6] text-[#501C2B]">
+              <Compass className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <h3 className="hm-ed-display text-2xl sm:text-[28px] font-bold text-[#201E20]">
+              Let&apos;s try a different approach.
+            </h3>
+            <p className="mt-2.5 text-[16px] text-[#615D60] max-w-md mx-auto">
+              We couldn&apos;t find a mentor matching all of your preferences.
             </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-              <button type="button" onClick={clearAllFilters} className="hc-btn-teal !min-h-[42px] !text-[13px]">
-                Reset filters
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <button type="button" onClick={clearAllFilters} className="hm-ed-btn-primary">
+                Clear filters
               </button>
-              <Link to="/become-a-mentor" className="btn-outline !min-h-[42px] !text-[13px]">
-                Become a Mentor
+              <Link to="/find-mentor" onClick={clearAllFilters} className="hm-ed-btn-secondary">
+                Explore all mentors
               </Link>
             </div>
+
+            {capabilities.topTopics.length > 0 && (
+              <div className="mt-8 pt-6 border-t border-[#E6DFDA]">
+                <p className="text-[13px] font-semibold text-[#615D60] mb-3">
+                  Available expertise areas
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {capabilities.topTopics.map(topic => (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => {
+                        setSearchInput(topic)
+                        setParams({ q: topic })
+                      }}
+                      className="rounded-xl border border-[#E6DFDA] bg-[#FAF7F2] px-3.5 min-h-[38px] text-[13px] font-medium text-[#201E20] hover:border-[#501C2B]"
+                    >
+                      {topic}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <motion.div
-            key={`${density}-${usingDemoProfiles}`}
             layout={!reduceMotion}
-            initial={reduceMotion ? false : { opacity: 0.35 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.28, ease: EASE }}
-            className={`${getDiscoveryGridClass(filteredMentors.length, density)} ${
-              navigatingSlug ? 'hc-grid-navigating' : ''
-            }`}
+            className={
+              layoutMode === 'compact'
+                ? 'mx-auto max-w-[980px] flex flex-col gap-5'
+                : 'grid grid-cols-1 lg:grid-cols-2 gap-6'
+            }
           >
-            {filteredMentors.map((mentor, idx) => (
-              <motion.div
-                key={mentor.id}
-                layout={!reduceMotion}
-                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.3,
-                  delay: Math.min(idx * 0.04, 0.22),
-                  ease: EASE,
-                }}
-                className={density === 'compact' ? 'w-full' : 'h-full'}
-              >
-                <MentorDiscoveryCard
-                  mentor={mentor}
-                  variant={density === 'compact' ? 'compact-row' : 'directory'}
-                  density={density}
-                  eager={idx < 4}
-                  selectedForTransition={navigatingSlug === mentor.slug}
-                  onBeforeNavigate={slug => setNavigatingSlug(slug)}
-                />
-              </motion.div>
-            ))}
+            <AnimatePresence initial={false}>
+              {filteredMentors.map((mentor, idx) => (
+                <motion.div
+                  key={mentor.id}
+                  layout={!reduceMotion}
+                  initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, scale: 0.98 }}
+                  transition={{
+                    duration: 0.28,
+                    delay: Math.min(idx * 0.035, 0.2),
+                    ease: EASE,
+                  }}
+                >
+                  <MentorDiscoveryCard
+                    mentor={mentor}
+                    variant="editorial-horizontal"
+                    density={layoutMode}
+                    eager={idx < 4}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
           </motion.div>
         )}
 
         {hasMore && !loading && !fetchError && (
           <div className="mt-10 text-center">
-            <button type="button" className="btn-outline" onClick={() => setOffset(n => n + 60)}>
+            <button type="button" onClick={() => setOffset(o => o + 60)} className="hm-ed-btn-secondary">
               Load more mentors
             </button>
           </div>
         )}
       </section>
 
-      {/* Native Accessible Filter Drawer (Bottom sheet on mobile, side drawer on desktop) */}
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+          NATIVE ACCESSIBLE FILTER DRAWER / MOBILE SHEET (<dialog>)
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <dialog
         ref={filterDialogRef}
-        aria-labelledby="filter-drawer-title"
+        aria-labelledby="hm-filter-drawer-title"
         onCancel={e => {
           e.preventDefault()
           setDrawerOpen(false)
@@ -744,141 +1075,42 @@ export default function FindMentor() {
           }
           pressedOutsideRef.current = false
         }}
-        className="hc-filter-dialog ml-auto mr-0 my-0 h-dvh max-h-dvh w-[min(92vw,26rem)] border-l border-[#E5E7E8] bg-white p-0 shadow-2xl"
+        className="hm-filter-drawer"
       >
         <div className="flex h-full max-h-[inherit] flex-col">
-          <div className="flex items-center justify-between border-b border-[#E5E7E8] px-5 py-4">
-            <h2 id="filter-drawer-title" className="font-display text-[17px] font-bold text-[#161B22]">
-              Filter mentors
-            </h2>
+          <div className="flex items-center justify-between border-b border-[#E6DFDA] px-6 py-4">
+            <h1 id="hm-filter-drawer-title" className="font-display text-[19px] font-bold text-[#201E20]">
+              Refine mentors
+            </h1>
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
               aria-label="Close filters"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E7E8] text-[#161B22] hover:bg-[#F7F6F2] cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#E6DFDA] text-[#201E20] hover:bg-[#F3EDE6] cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
-            {/* Language */}
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+            {/* Goal / Expertise */}
             <div>
-              <label htmlFor="drawer-language-select" className="field-label">
-                Language
-              </label>
-              <select
-                id="drawer-language-select"
-                value={lang}
-                onChange={e => updateParam('lang', e.target.value)}
-                className="field-input"
-              >
-                <option value="">Any language</option>
-                {ALL_MENTORSHIP_LANGUAGES.map(l => (
-                  <option key={l.code} value={l.code}>
-                    {l.english} ({l.native})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Experience */}
-            <div>
-              <p className="field-label mb-2">Experience</p>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: 'Any', val: '' },
-                  { label: '2+ years', val: '2' },
-                  { label: '5+ years', val: '5' },
-                  { label: '10+ years', val: '10' },
-                ].map(opt => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    aria-pressed={exp === opt.val}
-                    onClick={() => updateParam('exp', opt.val)}
-                    className={`rounded-lg border px-3 py-2 text-[12.5px] font-medium transition-colors cursor-pointer ${
-                      exp === opt.val
-                        ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                        : 'bg-[#FAF9F6] border-[#E5E7E8] text-[#303741] hover:border-[#123D3B]/45'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Starting Price */}
-            <div>
-              <p className="field-label mb-2">Starting session price</p>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: 'Any price', val: '' },
-                  { label: 'Under ₹300', val: 'under-300' },
-                  { label: '₹300 – ₹1,000', val: '300-1000' },
-                  { label: '₹1,000+', val: '1000-plus' },
-                ].map(opt => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    aria-pressed={price === opt.val}
-                    onClick={() => updateParam('price', opt.val)}
-                    className={`rounded-lg border px-3 py-2 text-[12.5px] font-medium transition-colors cursor-pointer ${
-                      price === opt.val
-                        ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                        : 'bg-[#FAF9F6] border-[#E5E7E8] text-[#303741] hover:border-[#123D3B]/45'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Availability */}
-            <div>
-              <p className="field-label mb-2">Schedule preference</p>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: 'Any schedule', val: '' },
-                  { label: 'Open slots', val: 'configured' },
-                  { label: 'Weekdays', val: 'weekdays' },
-                  { label: 'Weekends', val: 'weekends' },
-                ].map(opt => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    aria-pressed={avail === opt.val}
-                    onClick={() => updateParam('avail', opt.val)}
-                    className={`rounded-lg border px-3 py-2 text-[12.5px] font-medium transition-colors cursor-pointer ${
-                      avail === opt.val
-                        ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                        : 'bg-[#FAF9F6] border-[#E5E7E8] text-[#303741] hover:border-[#123D3B]/45'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Core Areas */}
-            <div>
-              <p className="field-label mb-2">Core mentorship areas</p>
+              <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2.5">
+                Expertise area
+              </p>
               <div className="space-y-1.5">
                 {DISCOVERY_AREAS.map(area => {
-                  const active = category.toLowerCase() === area.matchCategories[0].toLowerCase()
+                  const active = draftCategory === area.id || draftCategory.toLowerCase() === area.matchCategories[0].toLowerCase()
                   return (
                     <button
                       key={area.id}
                       type="button"
-                      onClick={() => handleCategorySelect(area.matchCategories[0])}
+                      onClick={() => setDraftCategory(active ? '' : area.id)}
                       aria-pressed={active}
-                      className={`w-full text-left rounded-xl border px-3.5 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                      className={`w-full text-left rounded-xl border px-3.5 min-h-[44px] text-[14px] font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                          : 'bg-[#FAF9F6] border-[#E5E7E8] text-[#303741] hover:border-[#123D3B]/40'
+                          ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                          : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
                       }`}
                     >
                       {area.title}
@@ -888,46 +1120,186 @@ export default function FindMentor() {
               </div>
             </div>
 
-            {/* Specific Topics */}
+            {/* Session Format (exposed when real formats exist) */}
+            {capabilities.formats.length > 0 && (
+              <div>
+                <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2.5">
+                  Session type
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: 'Any format', val: '' },
+                    ...capabilities.formats.map(f => ({
+                      label: f === 'online' ? 'Online 1:1' : f === 'in-person' ? 'In-person' : 'Online & In-person',
+                      val: f,
+                    })),
+                  ].map(opt => (
+                    <button
+                      key={opt.val || 'any-fmt'}
+                      type="button"
+                      aria-pressed={draftFormat === opt.val}
+                      onClick={() => setDraftFormat(opt.val)}
+                      className={`rounded-xl border px-3 min-h-[44px] text-[13.5px] font-medium transition-colors cursor-pointer ${
+                        draftFormat === opt.val
+                          ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                          : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Price Range */}
             <div>
-              <p className="field-label mb-2">Specific topics &amp; exams</p>
-              <div className="flex flex-wrap gap-1.5">
-                {CATEGORIES.map(cat => (
+              <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2.5">
+                Starting session price
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Any price', val: '' },
+                  ...(capabilities.hasFree ? [{ label: 'Free session', val: 'free' }] : []),
+                  { label: 'Under ₹300', val: 'under-300' },
+                  { label: '₹300 – ₹1,000', val: '300-1000' },
+                  { label: '₹1,000+', val: '1000-plus' },
+                ].map(opt => (
                   <button
-                    key={cat}
+                    key={opt.label}
                     type="button"
-                    onClick={() => handleCategorySelect(cat)}
-                    aria-pressed={category === cat}
-                    className={`rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
-                      category === cat
-                        ? 'bg-[#123D3B] text-white border-[#123D3B]'
-                        : 'bg-white border-[#E5E7E8] text-[#303741] hover:border-[#123D3B]/45'
+                    aria-pressed={draftPrice === opt.val}
+                    onClick={() => setDraftPrice(opt.val)}
+                    className={`rounded-xl border px-3 min-h-[44px] text-[13.5px] font-medium transition-colors cursor-pointer ${
+                      draftPrice === opt.val
+                        ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                        : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
                     }`}
                   >
-                    {cat}
+                    {opt.label}
                   </button>
                 ))}
               </div>
             </div>
+
+            {/* Experience */}
+            <div>
+              <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2.5">
+                Experience
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Any experience', val: '' },
+                  { label: '2+ years', val: '2' },
+                  { label: '5+ years', val: '5' },
+                  { label: '10+ years', val: '10' },
+                ].map(opt => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={draftExp === opt.val}
+                    onClick={() => setDraftExp(opt.val)}
+                    className={`rounded-xl border px-3 min-h-[44px] text-[13.5px] font-medium transition-colors cursor-pointer ${
+                      draftExp === opt.val
+                        ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                        : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                      }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Spoken Language */}
+            <div>
+              <label
+                htmlFor="hm-filter-language"
+                className="block text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2"
+              >
+                Session language
+              </label>
+              <select
+                id="hm-filter-language"
+                value={draftLang}
+                onChange={e => setDraftLang(e.target.value)}
+                className="hm-ed-input"
+              >
+                <option value="">Any language</option>
+                {availableLanguageOptions.map(l => (
+                  <option key={l.code} value={l.code}>
+                    {l.english} ({l.native})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Availability & Verification */}
+            {capabilities.hasAvailability && (
+              <div>
+                <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[#615D60] mb-2.5">
+                  Schedule
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: 'Any schedule', val: '' },
+                    { label: 'Open schedule', val: 'configured' },
+                    { label: 'Weekdays', val: 'weekdays' },
+                    { label: 'Weekends', val: 'weekends' },
+                  ].map(opt => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      aria-pressed={draftAvail === opt.val}
+                      onClick={() => setDraftAvail(opt.val)}
+                      className={`rounded-xl border px-3 min-h-[44px] text-[13.5px] font-medium transition-colors cursor-pointer ${
+                        draftAvail === opt.val
+                          ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                          : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {capabilities.hasVerified && (
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-[#E6DFDA] bg-[#FAF7F2] px-4 min-h-[52px] cursor-pointer">
+                <span className="text-[14.5px] font-medium text-[#201E20]">
+                  Verified mentors only
+                </span>
+                <input
+                  type="checkbox"
+                  checked={draftVerified}
+                  onChange={e => setDraftVerified(e.target.checked)}
+                  className="h-5 w-5 accent-[#501C2B]"
+                />
+              </label>
+            )}
           </div>
 
-          <div className="border-t border-[#E5E7E8] bg-[#FAF9F6] px-5 py-3.5 flex items-center gap-3">
+          <div className="border-t border-[#E6DFDA] bg-[#FAF7F2] px-6 py-4 flex items-center gap-3">
             <button
               type="button"
               onClick={() => {
+                setDraftCategory('')
+                setDraftLang('')
+                setDraftExp('')
+                setDraftPrice('')
+                setDraftAvail('')
+                setDraftFormat('')
+                setDraftVerified(false)
                 clearAllFilters()
                 setDrawerOpen(false)
               }}
-              className="btn-outline flex-1 !min-h-[42px] !text-[13px]"
+              className="hm-ed-btn-secondary flex-1"
             >
-              Reset
+              Clear all
             </button>
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              className="hc-btn-teal flex-1 !min-h-[42px] !text-[13px]"
-            >
-              Show {filteredMentors.length} results
+            <button type="button" onClick={applyDrawerFilters} className="hm-ed-btn-primary flex-1">
+              Apply filters
             </button>
           </div>
         </div>

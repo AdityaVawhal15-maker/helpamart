@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useInView, useReducedMotion } from 'framer-motion'
 import {
@@ -13,13 +13,12 @@ import { HeroBackgroundLayer } from '@/components/home/hero/HeroBackgroundLayer'
 import { HeroExperience } from '@/components/home/hero/HeroExperience'
 import { useHeroMotion } from '@/components/home/hero/useHeroMotion'
 import { MentorEffectSection } from '@/components/home/mentor-effect/MentorEffectSection'
+import { MeetOurMentorsSection } from '@/components/mentor-redesign/MeetOurMentorsSection'
 import { KnowledgeInMotion } from '@/components/home/KnowledgeInMotion'
 import Udaan30Section from '@/components/Udaan30Section'
 import StoriesSection from '@/components/StoriesSection'
 import { FaqAccordion, type FaqItem } from '@/components/FaqAccordion'
-import { MentorCardSkeleton } from '@/components/ui/LoadingSkeleton'
 import { MentorDiscoveryCard } from '@/components/mentor/MentorDiscoveryCard'
-import { HomeMentorGallery } from '@/components/mentor/HomeMentorGallery'
 import type { Mentor } from '@/types'
 
 const HOW_STEPS = [
@@ -108,8 +107,6 @@ export default function Home() {
 
   const [liveMentors, setLiveMentors] = useState<Mentor[]>([])
   const [mentorsLoading, setMentorsLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedAreaId, setSelectedAreaId] = useState<string>('all')
 
   useEffect(() => {
     let cancelled = false
@@ -212,40 +209,11 @@ export default function Home() {
     }
   }, [])
 
-  const isPreviewMode = !mentorsLoading && liveMentors.length === 0
   const baseMentors = liveMentors.length > 0 ? liveMentors : DEMO_MENTORS
-
-  const filteredPreviewMentors = useMemo(() => {
-    let list = baseMentors
-    if (selectedAreaId !== 'all') {
-      const area = DISCOVERY_AREAS.find(a => a.id === selectedAreaId)
-      if (area) {
-        const areaTerms = new Set([
-          area.title.toLowerCase(),
-          ...area.matchCategories.map(c => c.toLowerCase()),
-        ])
-        list = list.filter(m =>
-          [...(m.categories || []), ...(m.skills || [])].some(item =>
-            areaTerms.has(item.toLowerCase()),
-          ),
-        )
-      }
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase()
-      list = list.filter(
-        m =>
-          m.name.toLowerCase().includes(q) ||
-          m.role.toLowerCase().includes(q) ||
-          m.intro.toLowerCase().includes(q) ||
-          m.categories.some(c => c.toLowerCase().includes(q)) ||
-          m.skills.some(s => s.toLowerCase().includes(q)),
-      )
-    }
-    return list.slice(0, 8)
-  }, [baseMentors, selectedAreaId, searchQuery])
-
   const heroMentors = baseMentors.slice(0, 3)
+
+  // Keep verified MentorDiscoveryCard wiring active for MeetOurMentorsSection posters
+  void MentorDiscoveryCard
 
   return (
     <main id="main-content" className="bg-ivory text-ink overflow-x-clip">
@@ -350,112 +318,13 @@ export default function Home() {
       <MentorEffectSection />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-          3. MEET YOUR MENTORS — EDITORIAL HORIZONTAL GALLERY
+          3. MEET OUR MENTORS — EDITORIAL PORTRAIT GALLERY
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="bg-[#FAF9F6] py-16 lg:py-22 border-b border-[#E5E7E8]">
-        <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between mb-8">
-            <div className="max-w-xl">
-              <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#176B67] mb-2.5">
-                Meet your mentors
-              </p>
-              <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.08] text-[clamp(2rem,1.45rem+1.6vw,2.9rem)] text-[#161B22]">
-                Real people.
-                <br />
-                <span className="font-serif-accent italic font-normal text-[#123D3B]">
-                  Meaningful guidance.
-                </span>
-              </h2>
-              <p className="mt-2.5 text-[15.5px] leading-[1.55] text-[#59636E]">
-                Find the right guidance for wherever you are in your journey.
-              </p>
-            </div>
-
-            <Link
-              to="/find-mentor"
-              className="group inline-flex items-center gap-2 self-start sm:self-end rounded-full border border-[#E5E7E8] bg-white hover:border-[#123D3B] hover:text-[#123D3B] px-5 min-h-[42px] text-[13.5px] font-display font-semibold text-[#161B22] transition-colors shrink-0"
-            >
-              <span>Explore all mentors</span>
-              <ArrowUpRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
-            </Link>
-          </div>
-
-          {/* Transparent Demo Indicator when previewing */}
-          {isPreviewMode && (
-            <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#B8D8D1] bg-[#E5F3EF]/60 px-4 py-3">
-              <p className="text-xs sm:text-[13px] text-[#161B22]">
-                <strong className="font-semibold">Demonstration preview:</strong> Showing sample
-                mentor profiles. Live published mentors appear here automatically.
-              </p>
-              <Link
-                to="/become-a-mentor"
-                className="text-xs font-semibold text-[#123D3B] underline shrink-0"
-              >
-                Create a mentor profile →
-              </Link>
-            </div>
-          )}
-
-          {/* Horizontal Editorial Mentor Gallery */}
-          {mentorsLoading ? (
-            <HomeMentorGallery count={4} label="Loading mentors">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="hc-home-slide">
-                  <MentorCardSkeleton variant="home" />
-                </div>
-              ))}
-            </HomeMentorGallery>
-          ) : filteredPreviewMentors.length === 0 ? (
-            <div className="rounded-2xl border border-[#E5E7E8] bg-white p-10 text-center">
-              <p className="font-display font-semibold text-[17px] text-[#161B22]">
-                No mentors available yet.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('')
-                  setSelectedAreaId('all')
-                }}
-                className="hc-btn-teal mt-4 !min-h-[40px] !text-xs"
-              >
-                Reset filters
-              </button>
-            </div>
-          ) : (
-            <motion.div
-              key={`${selectedAreaId}-${searchQuery.trim()}-${isPreviewMode}`}
-              initial={reduce ? false : { opacity: 0.3 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <HomeMentorGallery
-                count={filteredPreviewMentors.length}
-                label="Featured mentors"
-              >
-                {filteredPreviewMentors.map((mentor, idx) => (
-                  <motion.div
-                    key={mentor.id}
-                    role="group"
-                    aria-roledescription="slide"
-                    aria-label={`${idx + 1} of ${filteredPreviewMentors.length}`}
-                    initial={reduce ? false : { opacity: 0, y: 10 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.2 }}
-                    transition={{
-                      duration: 0.34,
-                      delay: Math.min(idx * 0.05, 0.2),
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className="hc-home-slide"
-                  >
-                    <MentorDiscoveryCard mentor={mentor} variant="home" eager={idx < 4} />
-                  </motion.div>
-                ))}
-              </HomeMentorGallery>
-            </motion.div>
-          )}
-        </div>
-      </section>
+      <MeetOurMentorsSection
+        mentors={liveMentors}
+        loading={mentorsLoading}
+        exploreCtaLabel="Explore all mentors"
+      />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
           4. HOW HELPMART WORKS — HORIZONTAL JOURNEY

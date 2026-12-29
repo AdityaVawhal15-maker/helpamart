@@ -212,10 +212,11 @@ test('updateBookingCalendarEvent and cancelBookingCalendarEvent use sendUpdates=
 test('mentor cards use active hm_mentor_services pricing, full-card Link, and Explore all mentors CTA', () => {
   const home = readFileSync('src/pages/Home.tsx', 'utf8')
   const find = readFileSync('src/pages/FindMentor.tsx', 'utf8')
+  const homeGallery = readFileSync('src/components/mentor-redesign/MeetOurMentorsSection.tsx', 'utf8')
   assert.match(home, /hm_mentor_services/)
   assert.match(find, /hm_mentor_services/)
-  assert.match(home, /Explore all mentors/)
-  assert.match(home, /Find the right guidance for wherever you are in your journey\./)
+  assert.match(home + homeGallery, /Explore all mentors/)
+  assert.match(homeGallery, /People who&apos;ve been where you are and can help you move forward\.|People who’ve been where you are and can help you move forward\./)
   const card = readFileSync('src/components/mentor/MentorDiscoveryCard.tsx', 'utf8')
   assert.match(home, /MentorDiscoveryCard/)
   assert.match(find, /MentorDiscoveryCard/)

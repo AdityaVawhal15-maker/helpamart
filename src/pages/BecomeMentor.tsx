@@ -1,24 +1,29 @@
-import CredentialUpload from '@/components/ui/CredentialUpload'
 import { validService } from '@/lib/mentorDraft'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
+  Calendar,
   Check,
   Clock,
   Copy,
   Edit3,
   Globe,
+  HelpCircle,
   Loader2,
   Lock,
-  MapPin,
+  Mail,
   Plus,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { supabase } from '@/lib/supabase'
 import { useToast } from '@/components/ui/Toast'
 import { PhotoCropUpload } from '@/components/ui/PhotoCropUpload'
 import {
@@ -27,13 +32,29 @@ import {
   parseMentorLanguageEntries,
 } from '@/components/ui/MentorshipLanguageSelector'
 import type { MentorLanguageEntry } from '@/i18n/catalogue'
-import RevenueAgreementCard from '@/components/mentor/RevenueAgreementCard'
-import { BecomeMentorHero } from '@/components/mentor/BecomeMentorHero'
-import { BecomeMentorScrollStory } from '@/components/mentor/BecomeMentorScrollStory'
-import { MentorLivePreview } from '@/components/mentor/MentorLivePreview'
-import '@/components/mentor/mentorExperience.css'
+import {
+  QUICK_PRICE_SUGGESTIONS_INR,
+  REVENUE_AGREEMENT_TEXT,
+  REVENUE_AGREEMENT_VERSION,
+  calculateRevenueSplit,
+  formatInr,
+} from '@/lib/revenue'
+import { BecomeMentorHeroEditorial } from '@/components/mentor-redesign/BecomeMentorHeroEditorial'
+import { MentorshipBookStory } from '@/components/mentor-redesign/MentorshipBook'
+import {
+  ServiceFormatSelector,
+  type ServiceFormatTemplate,
+} from '@/components/mentor-redesign/ServiceFormatSelector'
+import { MentorEarningsShowcase } from '@/components/mentor-redesign/MentorEarningsShowcase'
+import { MentorSpotlightSection } from '@/components/mentor-redesign/MentorSpotlightSection'
+import { ExpressOnboardingPreview } from '@/components/mentor-redesign/ExpressOnboardingPreview'
+import { isSafeHttpsUrl } from '@/components/mentor-redesign/mentorPresentation'
+import { DISCOVERY_AREAS, CATEGORIES } from '@/data/taxonomy'
+import type { Mentor } from '@/types'
+import '@/components/mentor-redesign/editorialMentor.css'
 
 const MOTION_EASE = [0.22, 1, 0.36, 1] as const
+const DRAFT_STORAGE_KEY = 'helpamart_mentor_onboarding_draft_v2'
 
 type AvailRule = { weekday: number; startTime: string; endTime: string; enabled: boolean }
 type Service = {
@@ -47,7 +68,10 @@ type Service = {
   format: string
 }
 
-const DRAFT_STORAGE_KEY = 'helpamart_mentor_onboarding_draft_v2'
+const TIMEZONE_OPTIONS = (() => {
+  const base = Intl.supportedValuesOf('timeZone').map(tz => (tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz))
+  return Array.from(new Set(['Asia/Kolkata', 'UTC', ...base]))
+})()
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const FORMATS = [
@@ -56,161 +80,219 @@ const FORMATS = [
   { value: 'both', label: 'Online & In-person' },
 ]
 
-const STEPS = [
-  { n: 1, title: 'About you', subtitle: 'Name, email, photo & headline' },
-  { n: 2, title: 'Your expertise', subtitle: 'Topics, skills, background & languages' },
-  { n: 3, title: 'Your sessions', subtitle: 'Offerings, pricing & schedule' },
-  { n: 4, title: 'Preview', subtitle: 'Review your public profile' },
-  { n: 5, title: 'Review and submit', subtitle: 'Confirm & submit' },
-]
+const EXPRESS_STEPS = [
+  { n: 1, title: 'About you', subtitle: 'Name, headline & primary expertise' },
+  { n: 2, title: 'Your first session', subtitle: 'Offering, fee, languages & hours' },
+  { n: 3, title: 'Review & submit', subtitle: 'Verify details & revenue agreement' },
+] as const
 
-const DEFAULT_AVAIL: AvailRule[] = [
-  { weekday: 1, startTime: '09:00', endTime: '17:00', enabled: true },
-  { weekday: 2, startTime: '09:00', endTime: '17:00', enabled: true },
-  { weekday: 3, startTime: '09:00', endTime: '17:00', enabled: true },
-  { weekday: 4, startTime: '09:00', endTime: '17:00', enabled: true },
-  { weekday: 5, startTime: '09:00', endTime: '17:00', enabled: true },
+const WEEKDAY_EVENINGS_PRESET: AvailRule[] = [
+  { weekday: 1, startTime: '18:00', endTime: '21:00', enabled: true },
+  { weekday: 2, startTime: '18:00', endTime: '21:00', enabled: true },
+  { weekday: 3, startTime: '18:00', endTime: '21:00', enabled: true },
+  { weekday: 4, startTime: '18:00', endTime: '21:00', enabled: true },
+  { weekday: 5, startTime: '18:00', endTime: '21:00', enabled: true },
   { weekday: 6, startTime: '10:00', endTime: '14:00', enabled: false },
   { weekday: 0, startTime: '10:00', endTime: '14:00', enabled: false },
 ]
 
-const DEFAULT_SERVICES: Service[] = []
-
-const EXPERTISE_AREAS = [
-  'Career and professional growth',
-  'Technology and engineering',
-  'AI and data science',
-  'Business and entrepreneurship',
-  'Education and entrance examinations',
-  'Communication and personal development',
-  'Creative skills and design',
-  'Finance and other specialist subjects',
-  'Career',
-  'Technology',
-  'AI & Machine Learning',
-  'Design',
-  'Business',
-  'Startups',
-  'Education',
-  'Study Abroad',
-  'Finance',
-  'Leadership',
-  'Personal Growth',
-  'Interview Preparation',
-  'JEE',
-  'NEET',
+const WEEKENDS_PRESET: AvailRule[] = [
+  { weekday: 1, startTime: '18:00', endTime: '21:00', enabled: false },
+  { weekday: 2, startTime: '18:00', endTime: '21:00', enabled: false },
+  { weekday: 3, startTime: '18:00', endTime: '21:00', enabled: false },
+  { weekday: 4, startTime: '18:00', endTime: '21:00', enabled: false },
+  { weekday: 5, startTime: '18:00', endTime: '21:00', enabled: false },
+  { weekday: 6, startTime: '10:00', endTime: '14:00', enabled: true },
+  { weekday: 0, startTime: '10:00', endTime: '14:00', enabled: true },
 ]
 
-const BASE_SKILLS = [
-  'Software Engineering', 'AI & ML', 'Data Science', 'Product Management',
-  'Career Transitions', 'Design & Portfolio', 'Startups', 'Finance',
-  'Study Abroad', 'Interview Preparation', 'Leadership', 'Research',
-  'Communication & Writing', 'Public Speaking', 'System Design',
+const CUSTOM_EMPTY_SCHEDULE: AvailRule[] = [
+  { weekday: 1, startTime: '09:00', endTime: '17:00', enabled: false },
+  { weekday: 2, startTime: '09:00', endTime: '17:00', enabled: false },
+  { weekday: 3, startTime: '09:00', endTime: '17:00', enabled: false },
+  { weekday: 4, startTime: '09:00', endTime: '17:00', enabled: false },
+  { weekday: 5, startTime: '09:00', endTime: '17:00', enabled: false },
+  { weekday: 6, startTime: '10:00', endTime: '14:00', enabled: false },
+  { weekday: 0, startTime: '10:00', endTime: '14:00', enabled: false },
 ]
 
-const SERVICE_TEMPLATES = [
+const SESSION_TEMPLATES = [
   {
+    id: 'guidance',
     title: '1:1 Mentorship Conversation',
     durationMinutes: 45,
-    defaultPrice: 0,
+    priceCents: 29900,
     description: 'Focused 1:1 guidance on your challenges, direction, and practical next steps.',
   },
   {
+    id: 'resume',
     title: 'Portfolio or Resume Review',
     durationMinutes: 30,
-    defaultPrice: 0,
+    priceCents: 19900,
     description: 'Actionable critique to make your work and narrative clear and compelling.',
   },
   {
+    id: 'interview',
     title: 'Mock Interview & Feedback',
     durationMinutes: 60,
-    defaultPrice: 0,
+    priceCents: 49900,
     description: 'Realistic interview simulation with structured, candid feedback.',
   },
   {
-    title: 'Strategy & Idea Sounding Board',
+    id: 'strategy',
+    title: 'Career & Strategy Session',
     durationMinutes: 45,
-    defaultPrice: 0,
-    description: 'Pressure-test early startup hypotheses, study roadmaps, or career pivots.',
+    priceCents: 39900,
+    description: 'Pressure-test career pivots, study choices, or early startup hypotheses.',
   },
-]
+] as const
+
+const SEARCHABLE_TOPICS = Array.from(
+  new Set([...DISCOVERY_AREAS.map(a => a.title), ...CATEGORIES]),
+)
+
+function parseArr(val: unknown): any[] {
+  if (Array.isArray(val)) return val
+  if (typeof val === 'string') {
+    try {
+      const p = JSON.parse(val)
+      return Array.isArray(p) ? p : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+function scheduleEqual(a: AvailRule[], b: AvailRule[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((item, i) => item.enabled === b[i].enabled && item.startTime === b[i].startTime && item.endTime === b[i].endTime)
+}
 
 export function formatPrice(priceCents: number, currency: string = 'INR') {
   if (priceCents === 0) return 'Free'
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
-  if (currency === 'USD') return `$${amount}`
-  if (currency === 'EUR') return `€${amount}`
-  if (currency === 'GBP') return `£${amount}`
   return `${currency} ${amount}`
 }
 
 export default function BecomeMentor() {
   const { user, loading } = useAuth()
-  if (loading) return <main className="py-32 text-center">Loading…</main>
-  return <Onboarding key={user?.id ?? 'guest'} />
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-[#FAF7F2] flex items-center justify-center py-32">
+        <Loader2 className="h-6 w-6 animate-spin text-[#501C2B]" />
+      </main>
+    )
+  }
+  return <BecomeMentorExperience key={user?.id ?? 'guest'} />
 }
 
-function Onboarding() {
+function BecomeMentorExperience() {
   const { user, mentor, loading: authLoading, refresh, saveMentorProfile } = useAuth()
-  const draftKey = DRAFT_STORAGE_KEY + ':' + (user?.id ?? 'guest')
-  const [ready, setReady] = useState(false)
+  const draftKey = `${DRAFT_STORAGE_KEY}:${user?.id ?? 'guest'}`
   const navigate = useNavigate()
   const { toast } = useToast()
   const reduceMotion = useReducedMotion()
 
+  const [ready, setReady] = useState(false)
   const [step, setStep] = useState(0)
-  const [direction, setDirection] = useState(1)
   const [hasDraft, setHasDraft] = useState(false)
+  const [draftSavedLabel, setDraftSavedLabel] = useState('')
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [submitMode, setSubmitMode] = useState<'live' | 'prototype' | null>(null)
-  const [uploading,setUploading]=useState(false)
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
+  const [consentAgreed, setConsentAgreed] = useState(false)
+  const [assistedOpen, setAssistedOpen] = useState(false)
+  const [publicMentors, setPublicMentors] = useState<Mentor[]>([])
 
   const workspaceRef = useRef<HTMLElement>(null)
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
+  const assistedDialogRef = useRef<HTMLDialogElement>(null)
   const hydratedRevisionRef = useRef<string | null>(null)
   const prevStepRef = useRef(step)
 
-  function goToStep(next: number) {
-    setDirection(next >= step ? 1 : -1)
-    setStep(next)
-  }
-
-  function scrollToWorkspace() {
-    workspaceRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
-    window.setTimeout(() => stepHeadingRef.current?.focus({ preventScroll: true }), 260)
-  }
-
-  // Step 1 — Basic Information
+  // Stage 1 — About You
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
-  const [linkedinUrl,setLinkedinUrl]=useState(mentor?.linkedinUrl || '')
-  const [websiteUrl,setWebsiteUrl]=useState(mentor?.websiteUrl || '')
-  const [photoUrl, setPhotoUrl] = useState('')
   const [roleTitle, setRoleTitle] = useState('')
   const [company, setCompany] = useState('')
   const [location, setLocation] = useState('')
-
-  // Step 2 — Expertise & Background
+  const [photoUrl, setPhotoUrl] = useState('')
+  const [linkedinUrl, setLinkedinUrl] = useState('')
+  const [websiteUrl, setWebsiteUrl] = useState('')
   const [categories, setCategories] = useState<string[]>([])
-  const [skills, setSkills] = useState<string[]>([])
+  const [topicSearch, setTopicSearch] = useState('')
+  const [customTopic, setCustomTopic] = useState('')
+
+  // Stage 2 — First Session & Schedule
+  const [services, setServices] = useState<Service[]>([])
+  const [timezone, setTimezone] = useState('Asia/Kolkata')
+  const [availability, setAvailability] = useState<AvailRule[]>(CUSTOM_EMPTY_SCHEDULE)
+  const [scheduleMode, setScheduleMode] = useState<'unset' | 'weekdays' | 'weekends' | 'custom'>('unset')
+  const [intro, setIntro] = useState('')
+  const [about, setAbout] = useState('')
   const [yearsExp, setYearsExp] = useState<number>(2)
+  const [skills, setSkills] = useState<string[]>([])
   const [education, setEducation] = useState<string[]>([])
   const [companies, setCompanies] = useState<string[]>([])
   const [languages, setLanguages] = useState<string[]>(['English'])
   const [languageEntries, setLanguageEntries] = useState<MentorLanguageEntry[]>(() =>
     parseMentorLanguageEntries(undefined, ['English']),
   )
-  const [intro, setIntro] = useState('')
-  const [about, setAbout] = useState('')
 
-  // Step 3 — Services & Availability
-  const [services, setServices] = useState<Service[]>(DEFAULT_SERVICES)
-  const [timezone, setTimezone] = useState('Asia/Kolkata')
-  const [availability, setAvailability] = useState<AvailRule[]>(DEFAULT_AVAIL)
+  useEffect(() => {
+    let active = true
+    supabase
+      .from('hm_mentors')
+      .select('id,slug,name,role,company,intro,about,photo_url,categories,skills,languages,years_experience,is_verified,verification_state,status')
+      .eq('status', 'published')
+      .is('archived_at', null)
+      .order('published_at', { ascending: false })
+      .limit(8)
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data)) return
+        setPublicMentors(
+          data.map((r: any) => ({
+            id: r.id,
+            slug: r.slug,
+            name: r.name || '',
+            role: r.role || '',
+            company: r.company || '',
+            location: '',
+            intro: r.intro || '',
+            about: r.about || '',
+            photoUrl: r.photo_url || null,
+            languages: parseArr(r.languages),
+            yearsExperience: r.years_experience ?? null,
+            linkedinUrl: null,
+            websiteUrl: null,
+            education: [],
+            companies: [],
+            achievements: [],
+            verificationState: r.verification_state,
+            isVerified: r.is_verified === true,
+            status: 'published',
+            timezone: 'Asia/Kolkata',
+            bufferMinutes: 15,
+            advanceDays: 30,
+            minNoticeHours: 24,
+            maxBookingsPerDay: 4,
+            categories: parseArr(r.categories),
+            skills: parseArr(r.skills),
+            services: [],
+            availability: [],
+            startingPriceCents: null,
+            availabilityPreview: null,
+          })),
+        )
+      }, () => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Load saved local draft on mount
   useEffect(() => {
@@ -220,8 +302,8 @@ function Onboarding() {
       const draft = JSON.parse(raw)
       if (draft.fullName) setFullName(draft.fullName)
       if (!user && draft.email) setEmail(draft.email)
-      if (typeof draft.linkedinUrl==='string') setLinkedinUrl(draft.linkedinUrl)
-      if (typeof draft.websiteUrl==='string') setWebsiteUrl(draft.websiteUrl)
+      if (typeof draft.linkedinUrl === 'string') setLinkedinUrl(draft.linkedinUrl)
+      if (typeof draft.websiteUrl === 'string') setWebsiteUrl(draft.websiteUrl)
       if (draft.photoUrl) setPhotoUrl(draft.photoUrl)
       if (draft.roleTitle) setRoleTitle(draft.roleTitle)
       if (draft.company) setCompany(draft.company)
@@ -237,18 +319,23 @@ function Onboarding() {
       if (draft.about) setAbout(draft.about)
       if (Array.isArray(draft.services) && draft.services.length > 0) setServices(draft.services)
       if (draft.timezone) setTimezone(draft.timezone)
-      if (Array.isArray(draft.availability) && draft.availability.length > 0) {
+      if (Array.isArray(draft.availability) && draft.availability.some((r: AvailRule) => r.enabled)) {
         setAvailability(draft.availability)
+        if (scheduleEqual(draft.availability, WEEKDAY_EVENINGS_PRESET)) setScheduleMode('weekdays')
+        else if (scheduleEqual(draft.availability, WEEKENDS_PRESET)) setScheduleMode('weekends')
+        else setScheduleMode('custom')
       }
       if (draft.fullName || draft.roleTitle || draft.intro || (Array.isArray(draft.services) && draft.services.length > 0)) {
         setHasDraft(true)
       }
     } catch {
       // ignore invalid draft
-    } finally { setReady(true) }
-  }, [])
+    } finally {
+      setReady(true)
+    }
+  }, [draftKey, user])
 
-  // Hydrate from authenticated user / existing mentor record once local draft check completes
+  // Hydrate from authenticated user & server mentor record
   useEffect(() => {
     if (!ready) return
     if (user) {
@@ -258,11 +345,12 @@ function Onboarding() {
     const revisionKey = mentor ? `${mentor.id}:${mentor.updatedAt || ''}` : null
     if (mentor && revisionKey && hydratedRevisionRef.current !== revisionKey) {
       hydratedRevisionRef.current = revisionKey
-      // Keep a failed write on reload without allowing another account's draft to win.
       try {
-        const local=JSON.parse(localStorage.getItem(draftKey) || '{}')
-        if (mentor.updatedAt && local.revision===mentor.updatedAt) return
-      } catch { /* hydrate from the server instead */ }
+        const local = JSON.parse(localStorage.getItem(draftKey) || '{}')
+        if (mentor.updatedAt && local.revision === mentor.updatedAt) return
+      } catch {
+        // hydrate cleanly from server record
+      }
       if (mentor.photoUrl) setPhotoUrl(mentor.photoUrl)
       if (mentor.name) setFullName(mentor.name)
       if (mentor.role) setRoleTitle(mentor.role)
@@ -270,6 +358,8 @@ function Onboarding() {
       if (mentor.location) setLocation(mentor.location)
       if (mentor.intro) setIntro(mentor.intro)
       if (mentor.about) setAbout(mentor.about)
+      if (mentor.linkedinUrl) setLinkedinUrl(mentor.linkedinUrl)
+      if (mentor.websiteUrl) setWebsiteUrl(mentor.websiteUrl)
       if (mentor.languages?.length) {
         setLanguages(mentor.languages)
         setLanguageEntries(parseMentorLanguageEntries(mentor.languageDetails, mentor.languages))
@@ -280,8 +370,11 @@ function Onboarding() {
       if (mentor.education?.length) setEducation(mentor.education)
       if (mentor.companies?.length) setCompanies(mentor.companies)
       if (mentor.timezone) setTimezone(mentor.timezone)
-      if (Array.isArray(mentor.availability) && mentor.availability.length > 0) {
+      if (Array.isArray(mentor.availability) && mentor.availability.some(r => r.enabled)) {
         setAvailability(mentor.availability)
+        if (scheduleEqual(mentor.availability, WEEKDAY_EVENINGS_PRESET)) setScheduleMode('weekdays')
+        else if (scheduleEqual(mentor.availability, WEEKENDS_PRESET)) setScheduleMode('weekends')
+        else setScheduleMode('custom')
       }
       if (mentor.services?.length) {
         setServices(
@@ -291,26 +384,28 @@ function Onboarding() {
             description: s.description || '',
             durationMinutes: s.durationMinutes,
             priceCents: s.priceCents,
-            currency: s.currency,
-            format: s.format,
+            currency: s.currency || 'INR',
+            format: s.format || 'online',
           })),
         )
       }
       setHasDraft(true)
     }
-  }, [ready, mentor, user])
+  }, [ready, mentor, user, draftKey, fullName])
 
-  // Persist local draft automatically as user edits
+  // Automatic local draft saving
   useEffect(() => {
     if (!ready || submitMode) return
     try {
       localStorage.setItem(
         draftKey,
         JSON.stringify({
-          revision:mentor?.updatedAt,
+          revision: mentor?.updatedAt,
           fullName,
           email,
-          photoUrl, linkedinUrl, websiteUrl,
+          photoUrl,
+          linkedinUrl,
+          websiteUrl,
           roleTitle,
           company,
           location,
@@ -328,37 +423,59 @@ function Onboarding() {
           availability,
         }),
       )
+      if (fullName || roleTitle || intro || services.length > 0) {
+        setDraftSavedLabel('Draft saved automatically')
+      }
     } catch {
-      // ignore storage quota errors
+      // ignore quota errors
     }
   }, [
-    ready, submitMode, draftKey, mentor?.updatedAt, fullName, linkedinUrl, websiteUrl,
-    email,
-    photoUrl,
-    roleTitle,
-    company,
-    location,
-    categories,
-    skills,
-    yearsExp,
-    education,
-    companies,
-    languages,
-    languageEntries,
-    intro,
-    about,
-    services,
-    timezone,
-    availability,
+    ready, submitMode, draftKey, mentor?.updatedAt,
+    fullName, email, photoUrl, linkedinUrl, websiteUrl, roleTitle,
+    company, location, categories, skills, yearsExp, education,
+    companies, languages, languageEntries, intro, about, services,
+    timezone, availability,
   ])
 
-  // Scroll smoothly to workspace & move keyboard focus cleanly only when step actually changes
   useEffect(() => {
     if (prevStepRef.current === step) return
     prevStepRef.current = step
     workspaceRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
     requestAnimationFrame(() => stepHeadingRef.current?.focus({ preventScroll: true }))
   }, [step, reduceMotion])
+
+  useEffect(() => {
+    const dialog = assistedDialogRef.current
+    if (!dialog) return
+    if (assistedOpen) {
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
+      dialog.close()
+    }
+  }, [assistedOpen])
+
+  const isLockedInReview =
+    !submitMode &&
+    Boolean(
+      mentor?.verificationState &&
+        ['submitted', 'under_review', 'rejected', 'suspended'].includes(mentor.verificationState),
+    )
+
+  const filteredTopics = useMemo(() => {
+    const term = topicSearch.trim().toLowerCase()
+    const base = term
+      ? SEARCHABLE_TOPICS.filter(t => t.toLowerCase().includes(term))
+      : SEARCHABLE_TOPICS.slice(0, 14)
+    return base
+  }, [topicSearch])
+
+  function scrollToWorkspace() {
+    workspaceRef.current?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    })
+    window.setTimeout(() => stepHeadingRef.current?.focus({ preventScroll: true }), 260)
+  }
 
   function clearError(key: string) {
     setFieldErrors(prev => {
@@ -369,40 +486,71 @@ function Onboarding() {
     })
   }
 
-  function validateStep(stepIndex: number): boolean {
+  function handleSelectTemplateFromChapter(tpl: ServiceFormatTemplate) {
+    // Carry chosen template into onboarding without silently overwriting an existing custom service
+    setServices(prev => {
+      if (prev.some(s => s.title.toLowerCase() === tpl.serviceTitle.toLowerCase())) {
+        return prev
+      }
+      const nextItem: Service = {
+        title: tpl.serviceTitle,
+        description: tpl.summary,
+        durationMinutes: tpl.durationMinutes,
+        priceCents: tpl.samplePriceCents,
+        currency: 'INR',
+        format: tpl.format,
+      }
+      return prev.length === 0 ? [nextItem] : [...prev, nextItem]
+    })
+    if (step === 2) setStep(1)
+    toast(`Selected "${tpl.serviceTitle}" for your setup.`, 'success')
+    scrollToWorkspace()
+  }
+
+  function selectSchedulePreset(mode: 'weekdays' | 'weekends' | 'custom') {
+    setScheduleMode(mode)
+    clearError('availability')
+    if (mode === 'weekdays') {
+      setAvailability(WEEKDAY_EVENINGS_PRESET.map(r => ({ ...r })))
+    } else if (mode === 'weekends') {
+      setAvailability(WEEKENDS_PRESET.map(r => ({ ...r })))
+    } else if (!availability.some(r => r.enabled)) {
+      setAvailability(
+        CUSTOM_EMPTY_SCHEDULE.map(r => (r.weekday === 1 ? { ...r, enabled: true } : { ...r })),
+      )
+    }
+  }
+
+  function validateStep(idx: number): boolean {
     const errors: Record<string, string> = {}
 
-    if (stepIndex === 0) {
+    if (idx === 0) {
       if (!fullName.trim()) errors.fullName = 'Please enter your full name.'
-      if (!email.trim() || !email.includes('@')) {
-        errors.email = 'Please enter a valid email address.'
+      if (!email.trim() || !email.includes('@')) errors.email = 'Please enter a valid email address.'
+      if (!roleTitle.trim()) errors.roleTitle = 'Please enter your professional role or headline.'
+      if (categories.length === 0) errors.categories = 'Select at least one area of expertise.'
+      if (!isSafeHttpsUrl(linkedinUrl) || !isSafeHttpsUrl(websiteUrl)) {
+        errors.links = 'Professional links must start with https://.'
       }
-      if (!roleTitle.trim()) {
-        errors.roleTitle = 'Please enter a professional headline or current role.'
-      }
-    } else if (stepIndex === 1) {
-      if ([linkedinUrl,websiteUrl].some(value=>value && (!URL.canParse(value) || new URL(value).protocol!=='https:' || value.length>500))) {
-        errors.links='Use a valid HTTPS address for each professional link.'
-      }
-      if (categories.length === 0) {
-        errors.categories = 'Select at least one area of expertise.'
-      }
-      if (languages.length === 0) {
-        errors.languages = 'Select at least one language you mentor in.'
+    } else if (idx === 1) {
+      if (
+        services.length === 0 ||
+        !services.every(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }))
+      ) {
+        errors.services = 'Add a session with a title, valid duration (15–180 min), and price greater than ₹0.'
       }
       if (!intro.trim()) {
-        errors.intro = 'Write a short introduction so mentees know how you can help.'
+        errors.intro = 'Write one short sentence introducing how you help learners.'
       }
-    } else if (stepIndex === 2) {
-      if (!services.length || !services.every(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }))) {
-        errors.services = 'Each service needs a title, duration (15–180 min) and a price greater than ₹0.'
+      if (languages.length === 0) {
+        errors.languages = 'Choose at least one language you mentor in.'
       }
-      const paidActive = services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents }) && s.active !== false)
-      if (!paidActive) {
-        errors.services = 'Add at least one active paid service before submitting.'
-      }
-      if (!availability.some(r => r.enabled) || availability.some(r => r.enabled && (!r.startTime || r.startTime >= r.endTime))) {
-        errors.availability = 'Enable at least one weekly availability window.'
+      if (
+        scheduleMode === 'unset' ||
+        !availability.some(r => r.enabled) ||
+        availability.some(r => r.enabled && (!r.startTime || r.startTime >= r.endTime))
+      ) {
+        errors.availability = 'Choose an availability preset or configure at least one weekly window.'
       }
     }
 
@@ -414,20 +562,39 @@ function Onboarding() {
     return true
   }
 
-  async function saveAndContinue() {
+  async function saveAndAdvance() {
     if (saving || !validateStep(step)) return
 
     if (user) {
       setSaving(true)
       try {
         if (step === 0) {
-          await saveMentorProfile({ name: fullName.trim(), languages, languageDetails: languageEntries, role: roleTitle.trim(),
-            company: company.trim(), location: location.trim(), ...(photoUrl ? { photoUrl } : {}) })
+          await saveMentorProfile({
+            name: fullName.trim(),
+            role: roleTitle.trim(),
+            company: company.trim(),
+            location: location.trim(),
+            categories,
+            skills,
+            languages,
+            languageDetails: languageEntries,
+            linkedinUrl: linkedinUrl.trim() || null,
+            websiteUrl: websiteUrl.trim() || null,
+            ...(photoUrl ? { photoUrl } : {}),
+          })
         } else if (step === 1) {
-          await saveMentorProfile({ intro: intro.trim(), about: about.trim(), languages,
-            languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null, yearsExperience: yearsExp, education, companies, categories, skills })
-        } else if (step === 2) {
-          await saveMentorProfile({ timezone, availability, services })
+          await saveMentorProfile({
+            intro: intro.trim(),
+            about: about.trim(),
+            yearsExperience: yearsExp,
+            education,
+            companies,
+            timezone,
+            languages,
+            languageDetails: languageEntries,
+            availability,
+            services,
+          })
         }
       } catch (err: any) {
         toast(err?.message || 'Could not save progress to your account.', 'error')
@@ -438,13 +605,17 @@ function Onboarding() {
       }
     }
 
-    goToStep(Math.min(step + 1, STEPS.length - 1))
+    setStep(s => Math.min(s + 1, EXPRESS_STEPS.length - 1))
   }
 
-  async function handleSubmitProfile(asPrototype = false) {
-    if (publishing || uploading || !validateStep(0) || !validateStep(1) || !validateStep(2)) return
+  async function handleSubmitApplication() {
+    if (publishing || !validateStep(0) || !validateStep(1)) return
+    if (!consentAgreed) {
+      toast('Please accept the revenue-sharing and publishing terms before submitting.', 'error')
+      return
+    }
 
-    if (asPrototype || !user) {
+    if (!user) {
       setSubmitMode('prototype')
       window.scrollTo({ top: 0, behavior: 'smooth' })
       return
@@ -461,7 +632,9 @@ function Onboarding() {
         about: about.trim(),
         ...(photoUrl ? { photoUrl } : {}),
         languages,
-        languageDetails: languageEntries, linkedinUrl:linkedinUrl||null, websiteUrl:websiteUrl||null,
+        languageDetails: languageEntries,
+        linkedinUrl: linkedinUrl.trim() || null,
+        websiteUrl: websiteUrl.trim() || null,
         yearsExperience: yearsExp,
         education,
         companies,
@@ -475,13 +648,17 @@ function Onboarding() {
           description: s.description.trim(),
           durationMinutes: s.durationMinutes,
           priceCents: s.priceCents,
-          currency: s.currency,
-          format: s.format,
+          currency: s.currency || 'INR',
+          format: s.format || 'online',
         })),
-        ...((!mentor || mentor.status === 'draft') ? { reviewRequestedAt: new Date().toISOString() } : {}),
+        ...(!mentor || mentor.status === 'draft' ? { reviewRequestedAt: new Date().toISOString() } : {}),
       })
       await refresh()
-      try { localStorage.removeItem(draftKey) } catch {}
+      try {
+        localStorage.removeItem(draftKey)
+      } catch {
+        // ignore storage errors
+      }
       setPublishedSlug(saved.status === 'published' ? saved.slug : null)
       setSubmitMode('live')
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -492,110 +669,111 @@ function Onboarding() {
     }
   }
 
+  // Contextual Primary Hero CTA
+  const heroPrimaryCta = (() => {
+    if (mentor?.status === 'published') {
+      return { label: 'Open Mentor Dashboard', action: () => navigate('/mentor-dashboard') }
+    }
+    if (isLockedInReview) {
+      return { label: 'View application status', action: scrollToWorkspace }
+    }
+    if (hasDraft) {
+      return { label: 'Continue your application', action: scrollToWorkspace }
+    }
+    return { label: 'Become a mentor', action: scrollToWorkspace }
+  })()
+
   if (authLoading) {
     return (
-      <main id="main-content" className="min-h-screen bg-ivory flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-ink" />
+      <main id="main-content" className="min-h-screen bg-[#FAF7F2] flex items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-[#501C2B]" />
       </main>
     )
   }
 
-  // ── Completion State ───────────────────────────────────────
-  if (!submitMode && mentor?.verificationState && ['submitted','under_review','rejected','suspended'].includes(mentor.verificationState)) {
-    return <main className="min-h-screen max-w-xl mx-auto py-32 px-6">
-      <h1 className="text-display-md">Mentor application</h1>
-      <p className="my-5">Your application is {mentor.verificationState.replaceAll('_',' ')}. Editing is currently locked.</p>
-      <button className="btn-outline" onClick={()=>navigate('/mentor-dashboard')}>Mentor dashboard</button>
-    </main>
-  }
   if (submitMode) {
-    const existing = mentor?.status === 'published' || mentor?.status === 'paused'
+    const isExistingPublished = mentor?.status === 'published' || mentor?.status === 'paused'
     return (
-      <main id="main-content" className="min-h-screen bg-ivory py-16 px-4 sm:px-6 flex items-center justify-center">
+      <main
+        id="main-content"
+        className="hm-ed-scope min-h-screen bg-[#FAF7F2] pt-28 pb-20 px-4 sm:px-6 flex items-center justify-center"
+      >
         <motion.div
-          initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.42, ease: MOTION_EASE }}
-          className="max-w-lg w-full rounded-[2rem] border border-warm-grey bg-white p-8 sm:p-10 shadow-[0_24px_60px_rgba(21,21,21,0.08)]"
+          className="max-w-lg w-full rounded-[26px] border border-[#E6DFDA] bg-[#FFFFFF] p-8 sm:p-10 shadow-[0_24px_60px_rgba(32,30,32,0.08)]"
         >
-          <motion.div
-            initial={reduceMotion ? false : { scale: 0.72, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.42, delay: 0.08, ease: MOTION_EASE }}
-            className="w-16 h-16 rounded-2xl bg-lime flex items-center justify-center mb-6 border border-ink/15"
-          >
-            <svg viewBox="0 0 24 24" className="h-8 w-8" aria-hidden="true">
-              <motion.path
-                d="M5 12.5 L10 17.5 L19 7"
-                fill="none"
-                stroke="#151515"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                initial={reduceMotion ? false : { pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{ delay: 0.16, duration: 0.42, ease: MOTION_EASE }}
-              />
-            </svg>
-          </motion.div>
-
-          <span className="inline-block rounded-full bg-lavender px-3 py-1 text-xs font-semibold text-ink mb-4">
-            {existing ? 'Profile Saved' : submitMode === 'live' ? 'Profile Submitted' : 'Onboarding Prototype Preview'}
+          <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[#501C2B] text-[#FAF7F2] mb-6">
+            <Check className="h-7 w-7" aria-hidden="true" />
           </span>
 
-          <h1 className="text-display-md font-display text-ink mb-3">
+          <span className="block text-[12px] font-bold uppercase tracking-[0.16em] text-[#722F42] mb-2">
             {submitMode === 'live'
-              ? existing ? 'Your mentor profile has been updated.' : 'Thank you for submitting your mentor profile.'
-              : 'Prototype submission complete.'}
+              ? isExistingPublished
+                ? 'Updates saved'
+                : 'Application received'
+              : 'Draft saved in preview'}
+          </span>
+
+          <h1 className="hm-ed-display text-[30px] sm:text-[34px] font-bold text-[#201E20] leading-[1.12]">
+            {submitMode === 'live'
+              ? isExistingPublished
+                ? 'Your mentor profile has been updated.'
+                : 'Your mentor application is in.'
+              : 'Sign in to submit your draft.'}
           </h1>
 
-          <p className="text-sm text-secondary leading-relaxed mb-6">
+          <p className="mt-3 text-[16px] leading-[1.6] text-[#615D60]">
             {submitMode === 'live'
-              ? existing ? 'Your publishing status has stayed the same.' : 'Your mentor profile has been submitted for administrator review. Editing will reopen after approval or if a reviewer requests changes.'
-              : 'This demonstrates the complete 5-step mentor registration experience. Your form details are saved locally on this browser; sign in to publish a live mentor profile to Helpamart.'}
+              ? isExistingPublished
+                ? 'Your publishing status remains unchanged.'
+                : 'Our review team checks your details before public listing. Verification badges appear only after review confirms applicable details.'
+              : 'Your express onboarding draft is saved in this browser. Sign in with your account to submit it for Helpamart review.'}
           </p>
 
-          {!existing && <div className="rounded-2xl bg-ivory border border-warm-grey p-4 mb-7 space-y-2 text-xs text-ink">
-            <p className="font-bold uppercase tracking-wider text-secondary">What happens next</p>
-            <p>1. Your profile enters the Helpamart publishing and verification review workflow.</p>
-            <p>2. Verification badges are granted only after review confirms applicable details.</p>
-            <p>3. You remain in control of your session formats, pricing, and calendar availability.</p>
-          </div>}
+          <div className="mt-6 rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-4 space-y-2 text-[13.5px] text-[#201E20]">
+            <p className="font-bold uppercase tracking-[0.1em] text-[#722F42] text-[11.5px]">
+              Next steps
+            </p>
+            <p>1. Your profile enters the Helpamart publishing and verification workflow.</p>
+            <p>2. You keep full control over session formats, INR pricing, and calendar availability.</p>
+            <p>3. You can track status and prepare sessions from Mentor Studio.</p>
+          </div>
 
-          <div className="space-y-3">
+          <div className="mt-7 flex flex-col gap-3">
             {submitMode === 'live' ? (
               <>
-                {publishedSlug && <button
-                  type="button"
-                  onClick={() => navigate(`/mentor/${publishedSlug}`)}
-                  className="btn-ink w-full"
-                >
-                  View Public Mentor Profile
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>}
+                {publishedSlug && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/mentor/${publishedSlug}`)}
+                    className="hm-ed-btn-primary w-full"
+                  >
+                    <span>View Public Mentor Profile</span>
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => navigate('/mentor-dashboard')}
-                  className="btn-outline w-full"
+                  className={publishedSlug ? 'hm-ed-btn-secondary w-full' : 'hm-ed-btn-primary w-full'}
                 >
-                  Open Mentor Dashboard
+                  Open Mentor Studio
                 </button>
               </>
             ) : (
               <>
-                <Link
-                  to="/login?next=/become-a-mentor"
-                  className="btn-ink w-full"
-                >
-                  Sign in to submit live profile
+                <Link to="/login?next=/become-a-mentor" className="hm-ed-btn-primary w-full">
+                  <span>Sign in to submit profile</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <button
                   type="button"
                   onClick={() => setSubmitMode(null)}
-                  className="btn-outline w-full"
+                  className="hm-ed-btn-secondary w-full"
                 >
-                  Return to profile editor
+                  Return to draft editor
                 </button>
               </>
             )}
@@ -605,1562 +783,1196 @@ function Onboarding() {
     )
   }
 
-  const progressPct = Math.round(((step + 1) / STEPS.length) * 100)
+  const representativeSplit = calculateRevenueSplit(
+    Math.max(4900, services[0]?.priceCents || 29900),
+  )
 
   return (
-    <main id="main-content" className="min-h-screen bg-[#FAF9F6] text-[#161B22]">
-      <BecomeMentorHero
-        hasDraft={hasDraft}
-        onStart={scrollToWorkspace}
+    <main id="main-content" className="hm-ed-scope bg-[#FAF7F2] text-[#201E20] min-h-screen overflow-x-clip">
+      {/* Chapter 01 — The Invitation */}
+      <BecomeMentorHeroEditorial
+        ctaLabel={heroPrimaryCta.label}
+        ctaAction={heroPrimaryCta.action}
         onHowItWorks={() => {
-          const target = document.getElementById('how-mentoring-works')
-          target?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+          document
+            .getElementById('how-mentoring-works')
+            ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+        }}
+        onOpenBook={() => {
+          document
+            .getElementById('how-mentoring-works')
+            ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
         }}
       />
 
-      <BecomeMentorScrollStory onJumpToWorkspace={scrollToWorkspace} />
+      {/* Chapter 02 — The Mentorship Book (Scroll-driven 3D spreads) */}
+      <MentorshipBookStory onStartOnboarding={scrollToWorkspace} />
 
+      {/* Chapter 03 — Choose How You Mentor */}
+      <ServiceFormatSelector onSelectFormat={handleSelectTemplateFromChapter} />
+
+      {/* Chapter 04 — Transparent Earnings */}
+      <MentorEarningsShowcase />
+
+      {/* Chapter 05 — Real Mentors Spotlight */}
+      <MentorSpotlightSection mentors={publicMentors} onJoinClick={scrollToWorkspace} />
+
+      {/* Express Mentor Onboarding (2 main stages + confirmation) */}
       <section
         id="mentor-workspace"
         ref={workspaceRef}
-        className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 py-12 lg:py-16 scroll-mt-20"
+        aria-labelledby="express-onboarding-heading"
+        className="mx-auto max-w-[1320px] px-4 sm:px-7 lg:px-12 xl:px-16 py-16 sm:py-20 scroll-mt-20"
       >
-        {/* Warm Welcoming Workspace Introduction */}
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        {/* Header Bar & Assisted Onboarding Link */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-8">
           <div>
-            <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#176B67] mb-1.5">
-              Mentor application
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#722F42] mb-2">
+              EXPRESS MENTOR SETUP
             </p>
-            <h2 className="font-display font-bold tracking-[-0.03em] leading-[1.1] text-[clamp(1.75rem,1.3rem+1.3vw,2.35rem)] text-[#161B22]">
-              {hasDraft
-                ? "Welcome back. Let's continue where you left off."
-                : "Let's build your mentor profile."}
+            <h2 id="express-onboarding-heading" className="hm-ed-section-title text-[#201E20]">
+              {isLockedInReview
+                ? 'Your mentor application status'
+                : hasDraft
+                  ? 'Continue your mentor draft.'
+                  : 'Create your mentor profile.'}
             </h2>
-            <p className="mt-1.5 text-[15px] text-[#59636E]">
-              Start with the essentials. You can review everything before submitting.
+            <p className="mt-2 text-[16px] text-[#615D60]">
+              Two focused stages and a quick review—built to respect your schedule.
             </p>
           </div>
-          <span className="text-[12.5px] font-semibold text-[#123D3B] tabular-nums shrink-0">
-            Step {step + 1} of {STEPS.length} · {progressPct}%
-          </span>
-        </div>
 
-        {/* Slim horizontal chapter progress rail */}
-        <div className="mb-8 rounded-xl border border-[#E5E7E8] bg-white px-4 py-3 sm:px-5">
-          <div className="flex items-center justify-between gap-4 mb-2.5">
-            <nav aria-label="Onboarding steps" className="overflow-x-auto no-scrollbar">
-              <ol className="flex items-center gap-1.5 sm:gap-2 min-w-max">
-                {STEPS.map((s, i) => {
-                  const isCurrent = i === step
-                  const isDone = i < step
-                  return (
-                    <li key={s.n} className="flex items-center gap-1.5 sm:gap-2">
-                      <button
-                        type="button"
-                        onClick={() => i < step && goToStep(i)}
-                        disabled={i > step}
-                        aria-current={isCurrent ? 'step' : undefined}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-[34px] text-[12.5px] font-semibold transition-colors ${
-                          isCurrent
-                            ? 'bg-[#123D3B] text-white'
-                            : isDone
-                              ? 'bg-[#E5F3EF] text-[#123D3B] cursor-pointer hover:bg-[#d5ece5]'
-                              : 'text-[#59636E] cursor-default'
-                        }`}
-                      >
-                        <span className="font-display text-[11px] font-bold tabular-nums">
-                          {isDone ? '✓' : `0${s.n}`}
-                        </span>
-                        <span>{s.title}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ol>
-            </nav>
-          </div>
-          <div
-            className="hc-progress-track"
-            role="progressbar"
-            aria-valuenow={progressPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Mentor onboarding progress"
+          <button
+            type="button"
+            onClick={() => setAssistedOpen(true)}
+            className="inline-flex items-center gap-2 self-start md:self-end rounded-xl border border-[#D9D5D1] bg-[#FFFFFF] px-4 min-h-[44px] text-[14px] font-semibold text-[#501C2B] hover:border-[#501C2B] transition-colors cursor-pointer shrink-0"
           >
-            <div
-              className="hc-progress-fill"
-              style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }}
-            />
-          </div>
+            <HelpCircle className="h-4 w-4" aria-hidden="true" />
+            <span>Prefer help setting up?</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          {/* LEFT COLUMN (~58–62%): Guided Form Steps */}
-          <div className="lg:col-span-7 min-w-0">
-            {/* Mobile expandable live preview (keeps inputs clear) */}
-            <div className="lg:hidden">
-              <MentorLivePreview
-                name={fullName}
-                role={roleTitle}
-                company={company}
-                location={location}
-                intro={intro}
-                photoUrl={photoUrl}
-                categories={categories}
-                skills={skills}
-                languages={languages}
-                yearsExperience={yearsExp}
-                services={services}
-                availability={availability}
-              />
+        {isLockedInReview ? (
+          <div className="rounded-[24px] border border-[#E6DFDA] bg-[#FFFFFF] p-8 sm:p-10 max-w-2xl shadow-xs space-y-5">
+            <div className="inline-flex items-center gap-2 rounded-xl bg-[#F3EDE6] border border-[#E6DFDA] px-3.5 py-1.5 text-[13px] font-bold text-[#501C2B] uppercase tracking-[0.06em]">
+              Status: {mentor?.verificationState?.replaceAll('_', ' ')}
+            </div>
+            <h3 className="hm-ed-display text-2xl font-bold text-[#201E20]">
+              Your application is currently in review.
+            </h3>
+            <p className="text-[16px] leading-relaxed text-[#615D60]">
+              Editing is paused while the Helpamart review team checks your profile details. You can
+              view your status and prepare upcoming preferences in Mentor Studio.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/mentor-dashboard')}
+              className="hm-ed-btn-primary"
+            >
+              <span>Open Mentor Studio</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Subtle Maroon Progress Rail */}
+            <div className="mb-8 rounded-2xl border border-[#E6DFDA] bg-[#FFFFFF] px-4 py-4 sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
+                <nav aria-label="Onboarding stages" className="w-full min-w-0 max-w-full overflow-x-auto hm-no-scrollbar">
+                  <ol className="flex items-center gap-2 min-w-max">
+                    {EXPRESS_STEPS.map((item, idx) => {
+                      const active = idx === step
+                      const done = idx < step
+                      return (
+                        <li key={item.n}>
+                          <button
+                            type="button"
+                            onClick={() => idx < step && setStep(idx)}
+                            disabled={idx > step}
+                            aria-current={active ? 'step' : undefined}
+                            className={`inline-flex items-center gap-2 rounded-xl px-3.5 min-h-[40px] text-[13.5px] font-semibold transition-colors ${
+                              active
+                                ? 'bg-[#501C2B] text-[#FAF7F2]'
+                                : done
+                                  ? 'bg-[#F3EDE6] text-[#501C2B] cursor-pointer hover:bg-[#E8CDD0]/50'
+                                  : 'text-[#615D60] cursor-default'
+                            }`}
+                          >
+                            <span className="font-display text-[12px] font-bold">
+                              {done ? '✓' : `0${item.n}`}
+                            </span>
+                            <span>{item.title}</span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </nav>
+
+                {draftSavedLabel && (
+                  <span className="text-[12.5px] font-medium text-[#615D60]" role="status">
+                    {draftSavedLabel}
+                  </span>
+                )}
+              </div>
+
+              <div className="h-1.5 w-full rounded-full bg-[#F3EDE6] overflow-hidden">
+                <div
+                  className="h-full bg-[#501C2B] transition-transform duration-300 origin-left"
+                  style={{ transform: `scaleX(${(step + 1) / EXPRESS_STEPS.length})` }}
+                />
+              </div>
             </div>
 
-            {!user && (
-              <div className="mb-6 rounded-xl border border-[#B8D8D1] bg-[#E5F3EF]/55 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <p className="text-[13px] text-[#161B22]">
-                  Drafts save locally in this browser.{' '}
-                  <span className="text-[#303741]">Sign in anytime to submit to your account.</span>
-                </p>
-                <Link
-                  to="/login?next=/become-a-mentor"
-                  className="text-[12.5px] font-semibold text-[#123D3B] underline underline-offset-4 shrink-0"
-                >
-                  Sign in →
-                </Link>
-              </div>
-            )}
-
-            <AnimatePresence mode="wait" custom={direction}>
-              <motion.div
-                key={step}
-                custom={direction}
-                initial={reduceMotion ? false : { opacity: 0, x: direction * 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, x: direction * -14 }}
-                transition={{ duration: 0.34, ease: MOTION_EASE }}
-              >
-                {/* STEP 1: BASIC INFORMATION */}
-                {step === 0 && (
-                  <div className="space-y-6">
-                    <StepHeading
-                      refProp={stepHeadingRef}
-                      stepNumber="01"
-                      title="Introduce yourself."
-                      subtitle="Give future mentees a reason to start a conversation."
-                    />
-
-                    <div className="hc-workspace-surface p-6 sm:p-8 space-y-6">
-                      <div>
-                        <p className="field-label">Profile photograph</p>
-                        <PhotoCropUpload
-                          currentPhotoUrl={photoUrl}
-                          photoInitials={fullName?.[0]?.toUpperCase() || '?'}
-                          allowLocalPreviewFallback={!user}
-                          onPhotoUploadSuccess={url => setPhotoUrl(url)}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                        <div>
-                          <label htmlFor="mentor-fullname" className="field-label">
-                            Full name <span aria-hidden="true">*</span>
-                          </label>
-                          <input
-                            id="mentor-fullname"
-                            type="text"
-                            required
-                            autoComplete="name"
-                            value={fullName}
-                            onChange={e => {
-                              setFullName(e.target.value)
-                              clearError('fullName')
-                            }}
-                            aria-invalid={Boolean(fieldErrors.fullName)}
-                            aria-describedby={fieldErrors.fullName ? 'err-fullname' : undefined}
-                            placeholder="Your full name"
-                            className="field-input"
-                          />
-                          {fieldErrors.fullName && (
-                            <FieldError id="err-fullname" message={fieldErrors.fullName} />
-                          )}
-                        </div>
-
-                        <div>
-                          <label htmlFor="mentor-email" className="field-label">
-                            Email address <span aria-hidden="true">*</span>
-                          </label>
-                          <input
-                            id="mentor-email"
-                            readOnly={!!user?.email}
-                            type="email"
-                            required
-                            autoComplete="email"
-                            value={email}
-                            onChange={e => {
-                              setEmail(e.target.value)
-                              clearError('email')
-                            }}
-                            aria-invalid={Boolean(fieldErrors.email)}
-                            aria-describedby={fieldErrors.email ? 'err-email' : 'hint-email'}
-                            placeholder="you@example.com"
-                            className="field-input"
-                          />
-                          <p id="hint-email" className="mt-1 text-[11px] text-secondary inline-flex items-center gap-1">
-                            <Lock className="h-3 w-3" aria-hidden="true" /> Kept private — never shown on your public card.
-                          </p>
-                          {fieldErrors.email && (
-                            <FieldError id="err-email" message={fieldErrors.email} />
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label htmlFor="mentor-headline" className="field-label">
-                          Professional headline <span aria-hidden="true">*</span>
-                        </label>
-                        <input
-                          id="mentor-headline"
-                          type="text"
-                          required
-                          value={roleTitle}
-                          onChange={e => {
-                            setRoleTitle(e.target.value)
-                            clearError('roleTitle')
-                          }}
-                          aria-invalid={Boolean(fieldErrors.roleTitle)}
-                          aria-describedby={fieldErrors.roleTitle ? 'err-role' : 'hint-role'}
-                          placeholder="e.g. Product Designer · Independent Educator · Software Architect"
-                          className="field-input"
-                        />
-                        <p id="hint-role" className="mt-1.5 text-xs text-secondary">
-                          Describe what you do in a clear, approachable line.
-                        </p>
-                        {fieldErrors.roleTitle && (
-                          <FieldError id="err-role" message={fieldErrors.roleTitle} />
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                        <div>
-                          <label htmlFor="mentor-company" className="field-label">
-                            Organization / Practice <span className="font-normal text-secondary">(optional)</span>
-                          </label>
-                          <input
-                            id="mentor-company"
-                            type="text"
-                            value={company}
-                            onChange={e => setCompany(e.target.value)}
-                            placeholder="e.g. Studio, University, or Independent"
-                            className="field-input"
-                          />
-                        </div>
-
-                        <div>
-                          <label htmlFor="mentor-location" className="field-label">
-                            City / Location <span className="font-normal text-secondary">(optional)</span>
-                          </label>
-                          <input
-                            id="mentor-location"
-                            type="text"
-                            value={location}
-                            onChange={e => setLocation(e.target.value)}
-                            placeholder="e.g. Bengaluru, India"
-                            className="field-input"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 2: YOUR EXPERTISE */}
-                {step === 1 && (
-                  <StepExpertise
-                    refProp={stepHeadingRef}
-                    categories={categories}
-                    setCategories={val => {
-                      setCategories(val)
-                      clearError('categories')
-                    }}
-                    skills={skills}
-                    setSkills={setSkills}
-                    yearsExp={yearsExp}
-                    setYearsExp={setYearsExp}
-                    education={education}
-                    setEducation={setEducation}
-                    companies={companies}
-                    setCompanies={setCompanies}
-                    languageEntries={languageEntries}
-                    onChangeLanguageEntries={entries => {
-                      setLanguageEntries(entries)
-                      setLanguages(mentorLangEntriesToStringArray(entries))
-                      clearError('languages')
-                    }}
-                    intro={intro}
-                    setIntro={val => {
-                      setIntro(val)
-                      clearError('intro')
-                    }}
-                    about={about}
-                    setAbout={setAbout}
-                    fieldErrors={fieldErrors}
-                  />
-                )}
-
-                {step === 1 && (
-                  <div className="hc-workspace-surface mt-6 p-6 sm:p-8 space-y-4">
-                    <p className="field-label mb-0">Professional links <span className="font-normal text-secondary">(optional)</span></p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="field-label">LinkedIn profile<input type="url" placeholder="https://linkedin.com/in/..." className="field-input mt-1.5" value={linkedinUrl} onChange={e=>setLinkedinUrl(e.target.value.trim())}/></label>
-                      <label className="field-label">Professional website<input type="url" placeholder="https://..." className="field-input mt-1.5" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value.trim())}/></label>
-                    </div>
-                    {fieldErrors.links && <FieldError id="err-links" message={fieldErrors.links} />}
-                  </div>
-                )}
-
-                {/* STEP 3: YOUR MENTORSHIP SERVICES & AVAILABILITY */}
-                {step === 2 && (
-                  <StepServicesAndAvailability
-                    refProp={stepHeadingRef}
-                    services={services}
-                    setServices={val => {
-                      setServices(val)
-                      clearError('services')
-                    }}
-                    timezone={timezone}
-                    setTimezone={setTimezone}
-                    availability={availability}
-                    setAvailability={val => {
-                      setAvailability(val)
-                      clearError('availability')
-                    }}
-                    fieldErrors={fieldErrors}
-                  />
-                )}
-
-                {/* STEP 4: PROFILE REVIEW */}
-                {step === 3 && (
-                  <StepProfileReview
-                    refProp={stepHeadingRef}
-                    fullName={fullName}
-                    email={email}
-                    photoUrl={photoUrl}
-                    roleTitle={roleTitle}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+              {/* LEFT: Focused Express Form */}
+              <div className="lg:col-span-7 min-w-0">
+                <div className="lg:hidden">
+                  <ExpressOnboardingPreview
+                    name={fullName}
+                    role={roleTitle}
                     company={company}
-                    location={location}
                     intro={intro}
-                    about={about}
-                    categories={categories}
-                    skills={skills}
-                    yearsExp={yearsExp}
-                    education={education}
-                    companies={companies}
-                    languages={languages}
-                    languageEntries={languageEntries}
-                    linkedinUrl={linkedinUrl}
-                    websiteUrl={websiteUrl}
-                    services={services}
-                    availability={availability}
-                    timezone={timezone}
-                    onJumpToStep={target => goToStep(target)}
-                  />
-                )}
-
-                {step === 4 && user && mentor && mentor.status === 'draft' && (
-                  <div className="mb-6">
-                    <CredentialUpload key={user.id} owner={user.id} onBusy={setUploading}/>
-                  </div>
-                )}
-
-                {/* STEP 5: SUBMIT */}
-                {step === 4 && (
-                  <StepSubmit
-                    refProp={stepHeadingRef}
-                    fullName={fullName}
-                    roleTitle={roleTitle}
                     photoUrl={photoUrl}
                     categories={categories}
+                    skills={skills}
+                    languages={languages}
+                    yearsExperience={yearsExp}
                     services={services}
                     availability={availability}
-                    isSignedIn={Boolean(user)}
-                    publishing={publishing || uploading}
-                    onSubmitLive={() => handleSubmitProfile(false)}
-                    onSubmitPrototype={() => handleSubmitProfile(true)}
-                    onBack={() => goToStep(3)}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Step Navigation Controls (Steps 1–4) */}
-            {step < STEPS.length - 1 && (
-              <div className="mt-10 pt-6 border-t border-warm-grey flex items-center justify-between gap-4">
-                <button
-                  type="button"
-                  onClick={() => goToStep(Math.max(0, step - 1))}
-                  disabled={step === 0 || saving}
-                  enterKeyHint="previous"
-                  className="btn-outline disabled:opacity-35 disabled:cursor-not-allowed"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  Back
-                </button>
-
-                <button
-                  type="button"
-                  onClick={saveAndContinue}
-                  disabled={saving}
-                  enterKeyHint="next"
-                  className="hc-btn-teal"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Saving…
-                    </>
-                  ) : (
-                    <>
-                      {step === 3 ? 'Review complete · Continue' : 'Save & Continue'}
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* RIGHT COLUMN (~38–42%): Sticky Live Mentor Profile Preview */}
-          <aside
-            className="hidden lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-[104px]"
-            aria-label="Live mentor profile preview"
-          >
-            <MentorLivePreview
-              name={fullName}
-              role={roleTitle}
-              company={company}
-              location={location}
-              intro={intro}
-              photoUrl={photoUrl}
-              categories={categories}
-              skills={skills}
-              languages={languages}
-              yearsExperience={yearsExp}
-              services={services}
-              availability={availability}
-            />
-          </aside>
-        </div>
-      </section>
-    </main>
-  )
-}
-
-function StepHeading({
-  refProp,
-  stepNumber,
-  title,
-  subtitle,
-}: {
-  refProp: React.RefObject<HTMLHeadingElement | null>
-  stepNumber: string
-  title: string
-  subtitle: string
-}) {
-  return (
-    <div>
-      <p className="text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#176B67] mb-1.5">
-        Step {stepNumber}
-      </p>
-      <h2
-        ref={refProp}
-        tabIndex={-1}
-        className="font-display font-bold tracking-[-0.028em] leading-[1.1] text-[clamp(1.65rem,1.25rem+1.1vw,2.1rem)] text-[#161B22] outline-none"
-      >
-        {title}
-      </h2>
-      <p className="mt-1.5 text-[14.5px] text-[#59636E]">{subtitle}</p>
-    </div>
-  )
-}
-
-function FieldError({ id, message }: { id: string; message: string }) {
-  return (
-    <p id={id} role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-coral-deep">
-      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
-    </p>
-  )
-}
-
-function StepExpertise({
-  refProp,
-  categories,
-  setCategories,
-  skills,
-  setSkills,
-  yearsExp,
-  setYearsExp,
-  education,
-  setEducation,
-  companies,
-  setCompanies,
-  languageEntries,
-  onChangeLanguageEntries,
-  intro,
-  setIntro,
-  about,
-  setAbout,
-  fieldErrors,
-}: {
-  refProp: React.RefObject<HTMLHeadingElement | null>
-  categories: string[]
-  setCategories: (v: string[]) => void
-  skills: string[]
-  setSkills: (v: string[]) => void
-  yearsExp: number
-  setYearsExp: (v: number) => void
-  education: string[]
-  setEducation: (v: string[]) => void
-  companies: string[]
-  setCompanies: (v: string[]) => void
-  languageEntries: MentorLanguageEntry[]
-  onChangeLanguageEntries: (v: MentorLanguageEntry[]) => void
-  intro: string
-  setIntro: (v: string) => void
-  about: string
-  setAbout: (v: string) => void
-  fieldErrors: Record<string, string>
-}) {
-  const [customTopic, setCustomTopic] = useState('')
-  const [customSkill, setCustomSkill] = useState('')
-
-  const toggleItem = (list: string[], setList: (v: string[]) => void, item: string) => {
-    setList(list.includes(item) ? list.filter(i => i !== item) : [...list, item])
-  }
-
-  return (
-    <div className="space-y-5">
-      <StepHeading
-        refProp={refProp}
-        stepNumber="02"
-        title="What would you love to teach?"
-        subtitle="Select your areas of focus, skills, languages, and a concise intro."
-      />
-
-      <div className="hc-workspace-surface divide-y divide-[#E5E7E8]">
-        {/* Areas of expertise */}
-        <div className="p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="field-label mb-0">
-            Areas of expertise <span aria-hidden="true">*</span>
-          </p>
-          <span className="text-xs font-semibold text-secondary">{categories.length} selected</span>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {EXPERTISE_AREAS.map(cat => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => toggleItem(categories, setCategories, cat)}
-              aria-pressed={categories.includes(cat)}
-              className={`pill text-xs ${categories.includes(cat) ? 'pill-active' : ''}`}
-            >
-              {categories.includes(cat) ? '✓ ' : ''}
-              {cat}
-            </button>
-          ))}
-          {categories
-            .filter(c => !EXPERTISE_AREAS.includes(c))
-            .map(c => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => toggleItem(categories, setCategories, c)}
-                aria-pressed={true}
-                className="pill pill-active text-xs"
-              >
-                ✓ {c}
-              </button>
-            ))}
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <label htmlFor="custom-expertise-input" className="visually-hidden">
-            Add another area of expertise
-          </label>
-          <input
-            id="custom-expertise-input"
-            type="text"
-            value={customTopic}
-            onChange={e => setCustomTopic(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && customTopic.trim()) {
-                e.preventDefault()
-                if (!categories.includes(customTopic.trim())) {
-                  setCategories([...categories, customTopic.trim()])
-                }
-                setCustomTopic('')
-              }
-            }}
-            placeholder="Add another topic (e.g. Sustainability, Healthcare)"
-            className="field-input flex-1 text-sm"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (!customTopic.trim()) return
-              if (!categories.includes(customTopic.trim())) {
-                setCategories([...categories, customTopic.trim()])
-              }
-              setCustomTopic('')
-            }}
-            className="btn-outline !min-h-[48px] shrink-0"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" /> Add
-          </button>
-        </div>
-
-        {fieldErrors.categories && (
-          <FieldError id="err-categories" message={fieldErrors.categories} />
-        )}
-      </div>
-
-        {/* Skills */}
-        <div className="p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="field-label mb-0">Specific skills</p>
-          <span className="text-xs font-semibold text-secondary">{skills.length} selected</span>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {BASE_SKILLS.map(skill => (
-            <button
-              key={skill}
-              type="button"
-              onClick={() => toggleItem(skills, setSkills, skill)}
-              aria-pressed={skills.includes(skill)}
-              className={`pill text-xs ${skills.includes(skill) ? 'pill-active' : ''}`}
-            >
-              {skills.includes(skill) ? '✓ ' : ''}
-              {skill}
-            </button>
-          ))}
-          {skills
-            .filter(s => !BASE_SKILLS.includes(s))
-            .map(s => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => toggleItem(skills, setSkills, s)}
-                aria-pressed={true}
-                className="pill pill-active text-xs"
-              >
-                ✓ {s}
-              </button>
-            ))}
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <label htmlFor="custom-skill-input" className="visually-hidden">
-            Add specific skill
-          </label>
-          <input
-            id="custom-skill-input"
-            type="text"
-            value={customSkill}
-            onChange={e => setCustomSkill(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && customSkill.trim()) {
-                e.preventDefault()
-                if (!skills.includes(customSkill.trim())) {
-                  setSkills([...skills, customSkill.trim()])
-                }
-                setCustomSkill('')
-              }
-            }}
-            placeholder="Add a specific skill (e.g. UX Research, Financial Modeling)"
-            className="field-input flex-1 text-sm"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (!customSkill.trim()) return
-              if (!skills.includes(customSkill.trim())) {
-                setSkills([...skills, customSkill.trim()])
-              }
-              setCustomSkill('')
-            }}
-            className="btn-outline !min-h-[48px] shrink-0"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" /> Add
-          </button>
-        </div>
-      </div>
-
-        {/* Professional experience & Qualifications */}
-        <div className="p-6 sm:p-8 space-y-6">
-        <div>
-          <label htmlFor="years-exp-input" className="field-label">
-            Years of relevant experience
-          </label>
-          <div className="flex items-center gap-3">
-            <input
-              id="years-exp-input"
-              type="number"
-              min={0}
-              max={60}
-              value={yearsExp}
-              onChange={e => setYearsExp(Math.max(0, Number(e.target.value)))}
-              className="field-input w-28"
-            />
-            <span className="text-sm text-secondary">years</span>
-          </div>
-        </div>
-
-        <ListField
-          label="Companies, teams, or milestones (optional)"
-          values={companies}
-          setValues={setCompanies}
-          placeholder="e.g. Product Lead at Acme, Built independent studio"
-        />
-
-        <ListField
-          label="Education or qualifications, where relevant (optional)"
-          values={education}
-          setValues={setEducation}
-          placeholder="e.g. B.Tech Computer Science, M.Des Visual Design"
-        />
-      </div>
-
-        {/* Languages */}
-        <div className="p-6 sm:p-8">
-        <MentorshipLanguageSelector
-          value={languageEntries}
-          onChange={onChangeLanguageEntries}
-          label="Languages you mentor in *"
-          description="Choose the languages you feel comfortable holding conversations in."
-        />
-        {fieldErrors.languages && (
-          <FieldError id="err-languages" message={fieldErrors.languages} />
-        )}
-      </div>
-
-        {/* Short introduction & About */}
-        <div className="p-6 sm:p-8 space-y-5">
-        <div>
-          <label htmlFor="mentor-intro" className="field-label">
-            Short introduction <span aria-hidden="true">*</span>{' '}
-            <span className="font-normal text-secondary">(shown on discovery cards)</span>
-          </label>
-          <textarea
-            id="mentor-intro"
-            value={intro}
-            onChange={e => setIntro(e.target.value)}
-            maxLength={200}
-            rows={3}
-            aria-invalid={Boolean(fieldErrors.intro)}
-            aria-describedby={fieldErrors.intro ? 'err-intro' : 'intro-count'}
-            placeholder="One clear sentence describing who you guide and what kind of questions you love helping with."
-            className="field-input field-textarea"
-          />
-          <div className="mt-1.5 flex items-center justify-between text-xs text-secondary">
-            <span>Keep it concise and welcoming.</span>
-            <span id="intro-count">{intro.length}/200</span>
-          </div>
-          {fieldErrors.intro && <FieldError id="err-intro" message={fieldErrors.intro} />}
-        </div>
-
-        <div>
-          <label htmlFor="mentor-about" className="field-label">
-            Longer background <span className="font-normal text-secondary">(optional)</span>
-          </label>
-          <textarea
-            id="mentor-about"
-            value={about}
-            onChange={e => setAbout(e.target.value)}
-            rows={4}
-            placeholder="Share transitions you navigated, hard-won lessons, and what mentees can expect in a session."
-            className="field-input field-textarea"
-          />
-        </div>
-      </div>
-      </div>
-    </div>
-  )
-}
-
-function StepServicesAndAvailability({
-  refProp,
-  services,
-  setServices,
-  timezone,
-  setTimezone,
-  availability,
-  setAvailability,
-  fieldErrors,
-}: {
-  refProp: React.RefObject<HTMLHeadingElement | null>
-  services: Service[]
-  setServices: (v: Service[]) => void
-  timezone: string
-  setTimezone: (v: string) => void
-  availability: AvailRule[]
-  setAvailability: (v: AvailRule[]) => void
-  fieldErrors: Record<string, string>
-}) {
-  function updateService(index: number, key: keyof Service, value: unknown) {
-    setServices(services.map((s, j) => (j === index ? { ...s, [key]: value } : s)))
-  }
-
-  function addService() {
-    setServices([
-      ...services,
-      {
-        title: '',
-        description: '',
-        durationMinutes: 45,
-        priceCents: 0,
-        currency: 'INR',
-        format: 'online',
-      },
-    ])
-  }
-
-  function addFromTemplate(tpl: (typeof SERVICE_TEMPLATES)[0]) {
-    setServices([
-      ...services,
-      {
-        title: tpl.title,
-        description: tpl.description,
-        durationMinutes: tpl.durationMinutes,
-        priceCents: 0,
-        currency: 'INR',
-        format: 'online',
-      },
-    ])
-  }
-
-  function updateDay(weekday: number, key: keyof AvailRule, value: unknown) {
-    setAvailability(
-      availability.map(r => (r.weekday === weekday ? { ...r, [key]: value } : r)),
-    )
-  }
-
-  function copyToAll(weekday: number) {
-    const src = availability.find(r => r.weekday === weekday)
-    if (!src) return
-    setAvailability(
-      availability.map(r =>
-        r.enabled ? { ...r, startTime: src.startTime, endTime: src.endTime } : r,
-      ),
-    )
-  }
-
-  return (
-    <div className="space-y-6">
-      <StepHeading
-        refProp={refProp}
-        stepNumber="03"
-        title="Create your first session."
-        subtitle="Configure offerings, pricing, duration, timezone, and weekly availability."
-      />
-
-      {/* Quick Session Templates */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 space-y-3">
-        <p className="field-label mb-0">Add from a template</p>
-        <div className="flex flex-wrap gap-2">
-          {SERVICE_TEMPLATES.map(tpl => (
-            <button
-              key={tpl.title}
-              type="button"
-              onClick={() => addFromTemplate(tpl)}
-              className="pill text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{tpl.title}</span>
-              <span className="text-secondary">
-                ({tpl.durationMinutes}m · set your price)
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Services Editor */}
-      <div className="space-y-4">
-        {services.map((s, i) => {
-          const priceAmount = s.priceCents > 0 ? String(Math.round(s.priceCents / 100)) : '0'
-          return (
-            <div key={i} className="rounded-3xl border border-warm-grey bg-white p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-warm-grey pb-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-white text-xs font-bold">
-                    0{i + 1}
-                  </span>
-                  <span className="font-display font-bold text-ink">
-                    {s.title.trim() || 'New mentorship session'}
-                  </span>
-                </div>
-                {services.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setServices(services.filter((_, j) => j !== i))}
-                    aria-label="Remove service"
-                    className="p-2 text-secondary hover:text-coral-deep rounded-full hover:bg-ivory transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor={`srv-title-${i}`} className="field-label">
-                  Service title <span aria-hidden="true">*</span>
-                </label>
-                <input
-                  id={`srv-title-${i}`}
-                  type="text"
-                  value={s.title}
-                  onChange={e => updateService(i, 'title', e.target.value)}
-                  placeholder="e.g. 1:1 Mentorship Conversation"
-                  className="field-input"
-                />
-              </div>
-
-              <div>
-                <label htmlFor={`srv-desc-${i}`} className="field-label">
-                  Description
-                </label>
-                <textarea
-                  id={`srv-desc-${i}`}
-                  rows={2}
-                  value={s.description}
-                  onChange={e => updateService(i, 'description', e.target.value)}
-                  placeholder="What will you cover in this session?"
-                  className="field-input field-textarea"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div>
-                  <label htmlFor={`srv-format-${i}`} className="field-label">
-                    Session format
-                  </label>
-                  <select
-                    id={`srv-format-${i}`}
-                    value={s.format}
-                    onChange={e => updateService(i, 'format', e.target.value)}
-                    className="field-input"
-                  >
-                    {FORMATS.map(f => (
-                      <option key={f.value} value={f.value}>
-                        {f.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor={`srv-duration-${i}`} className="field-label">
-                    Duration
-                  </label>
-                  <select
-                    id={`srv-duration-${i}`}
-                    value={s.durationMinutes}
-                    onChange={e => updateService(i, 'durationMinutes', Number(e.target.value))}
-                    className="field-input"
-                  >
-                    {[15, 30, 45, 60, 90].map(m => (
-                      <option key={m} value={m}>
-                        {m} minutes
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor={`srv-price-${i}`} className="field-label">
-                    Price ({s.currency})
-                  </label>
-                  <input
-                    id={`srv-price-${i}`}
-                    type="text"
-                    inputMode="numeric"
-                    value={priceAmount}
-                    onChange={e => {
-                      const clean = e.target.value.replace(/\D/g, '')
-                      const val = clean === '' ? 0 : Math.max(0, parseInt(clean, 10))
-                      updateService(i, 'priceCents', val * 100)
-                    }}
-                    className="field-input"
                   />
                 </div>
 
-                <div>
-                  <label htmlFor={`srv-curr-${i}`} className="field-label">
-                    Currency
-                  </label>
-                  <select
-                    id={`srv-curr-${i}`}
-                    value={s.currency}
-                    onChange={e => updateService(i, 'currency', e.target.value)}
-                    className="field-input"
-                  >
-                    <option value="INR">INR (₹)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-
-        <button
-          type="button"
-          onClick={addService}
-          className="w-full rounded-2xl border-2 border-dashed border-warm-grey bg-white py-4 text-sm font-semibold text-secondary hover:border-ink hover:text-ink transition-colors flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" /> Add another service
-        </button>
-
-        {fieldErrors.services && <FieldError id="err-services" message={fieldErrors.services} />}
-      </div>
-
-      {/* Availability */}
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-5">
-        <div>
-          <label htmlFor="mentor-timezone" className="field-label flex items-center gap-2">
-            <Globe className="h-4 w-4" aria-hidden="true" /> Your timezone
-          </label>
-          <select
-            id="mentor-timezone"
-            value={timezone}
-            onChange={e => setTimezone(e.target.value)}
-            className="field-input"
-          >
-            {Intl.supportedValuesOf('timeZone').map(tz => (
-              <option key={tz} value={tz}>
-                {tz}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-2.5">
-          <p className="field-label">Weekly availability windows *</p>
-          {availability.map(rule => (
-            <div
-              key={rule.weekday}
-              className={`rounded-2xl border p-4 transition-all ${
-                rule.enabled
-                  ? 'border-ink/20 bg-ivory shadow-[0_2px_10px_rgba(21,21,21,0.03)]'
-                  : 'border-warm-grey bg-white opacity-70'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-3 cursor-pointer min-h-[40px]">
-                  <input
-                    type="checkbox"
-                    checked={rule.enabled}
-                    onChange={e => updateDay(rule.weekday, 'enabled', e.target.checked)}
-                    className="h-5 w-5 accent-ink rounded cursor-pointer"
-                  />
-                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink w-28">
-                    <span
-                      className={`h-2 w-2 rounded-full ${rule.enabled ? 'bg-lime border border-ink/25' : 'bg-warm-grey'}`}
-                      aria-hidden="true"
-                    />
-                    {DAYS[rule.weekday]}
-                  </span>
-                </label>
-
-                {rule.enabled ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="time"
-                      aria-label={`${DAYS[rule.weekday]} start time`}
-                      value={rule.startTime}
-                      onChange={e => updateDay(rule.weekday, 'startTime', e.target.value)}
-                      className="field-input !min-h-[40px] !w-auto !py-1.5 text-sm"
-                    />
-                    <span className="text-xs text-secondary">to</span>
-                    <input
-                      type="time"
-                      aria-label={`${DAYS[rule.weekday]} end time`}
-                      value={rule.endTime}
-                      onChange={e => updateDay(rule.weekday, 'endTime', e.target.value)}
-                      className="field-input !min-h-[40px] !w-auto !py-1.5 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => copyToAll(rule.weekday)}
-                      className="inline-flex items-center gap-1 rounded-full border border-warm-grey bg-white px-3 py-1.5 text-xs font-medium text-ink hover:border-ink cursor-pointer"
+                {!user && (
+                  <div className="mb-6 rounded-2xl border border-[#E6DFDA] bg-[#F3EDE6] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-[13.5px] text-[#201E20]">
+                      Drafts save locally. Sign in anytime to submit to your account.
+                    </p>
+                    <Link
+                      to="/login?next=/become-a-mentor"
+                      className="text-[13.5px] font-bold text-[#501C2B] underline underline-offset-4"
                     >
-                      <Copy className="h-3 w-3" aria-hidden="true" /> Copy to active days
-                    </button>
+                      Sign in →
+                    </Link>
                   </div>
-                ) : (
-                  <span className="text-xs text-secondary">Unavailable</span>
                 )}
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={step}
+                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+                    transition={{ duration: 0.25, ease: MOTION_EASE }}
+                    className="rounded-[26px] border border-[#E6DFDA] bg-[#FFFFFF] p-6 sm:p-8 lg:p-9 shadow-[0_10px_32px_rgba(32,30,32,0.04)]"
+                  >
+                    {/* ── STAGE 1: ABOUT YOU ───────────────────────────── */}
+                    {step === 0 && (
+                      <div className="space-y-6">
+                        <div>
+                          <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#722F42]">
+                            Stage 01 · About You
+                          </p>
+                          <h3
+                            ref={stepHeadingRef}
+                            tabIndex={-1}
+                            className="hm-ed-display mt-1.5 text-[26px] sm:text-[30px] font-bold text-[#201E20] focus:outline-none"
+                          >
+                            Let&rsquo;s start with you.
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label htmlFor="exp-name" className="block text-[14px] font-semibold text-[#201E20] mb-1.5">
+                              Full name <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              id="exp-name"
+                              type="text"
+                              autoComplete="name"
+                              value={fullName}
+                              onChange={e => {
+                                setFullName(e.target.value)
+                                clearError('fullName')
+                              }}
+                              aria-invalid={Boolean(fieldErrors.fullName)}
+                              placeholder="Your full name"
+                              className="hm-ed-input"
+                            />
+                            {fieldErrors.fullName && (
+                              <p className="mt-1.5 text-[13px] text-[#9e2a2b] flex items-center gap-1">
+                                <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                {fieldErrors.fullName}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <label htmlFor="exp-email" className="block text-[14px] font-semibold text-[#201E20] mb-1.5">
+                              Account email <span className="text-[12px] font-normal text-[#615D60]">(stays private)</span>
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="exp-email"
+                                type="email"
+                                autoComplete="email"
+                                value={email}
+                                readOnly={Boolean(user?.email)}
+                                onChange={e => {
+                                  if (user?.email) return
+                                  setEmail(e.target.value)
+                                  clearError('email')
+                                }}
+                                aria-invalid={Boolean(fieldErrors.email)}
+                                placeholder="you@example.com"
+                                className={`hm-ed-input ${user?.email ? '!bg-[#FAF7F2] text-[#615D60]' : ''}`}
+                              />
+                              {user?.email && (
+                                <Lock
+                                  className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#615D60]"
+                                  aria-label="Locked to your signed-in account"
+                                />
+                              )}
+                            </div>
+                            {fieldErrors.email && (
+                              <p className="mt-1.5 text-[13px] text-[#9e2a2b]">{fieldErrors.email}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label htmlFor="exp-role" className="block text-[14px] font-semibold text-[#201E20] mb-1.5">
+                              Professional role or headline <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              id="exp-role"
+                              type="text"
+                              value={roleTitle}
+                              onChange={e => {
+                                setRoleTitle(e.target.value)
+                                clearError('roleTitle')
+                              }}
+                              aria-invalid={Boolean(fieldErrors.roleTitle)}
+                              placeholder="e.g. Principal Product Designer"
+                              className="hm-ed-input"
+                            />
+                            {fieldErrors.roleTitle && (
+                              <p className="mt-1.5 text-[13px] text-[#9e2a2b]">{fieldErrors.roleTitle}</p>
+                            )}
+                          </div>
+
+                          <div>
+                            <label htmlFor="exp-company" className="block text-[14px] font-semibold text-[#201E20] mb-1.5">
+                              Organisation / practice <span className="text-[12px] font-normal text-[#615D60]">(optional)</span>
+                            </label>
+                            <input
+                              id="exp-company"
+                              type="text"
+                              value={company}
+                              onChange={e => setCompany(e.target.value)}
+                              placeholder="e.g. IIT Madras or Independent"
+                              className="hm-ed-input"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Searchable Primary Area of Expertise */}
+                        <div className="rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-5 space-y-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label htmlFor="exp-topic-search" className="text-[14px] font-semibold text-[#201E20]">
+                              Primary area of expertise <span aria-hidden="true">*</span>
+                            </label>
+                            <span className="text-[12.5px] font-semibold text-[#501C2B]">
+                              {categories.length} selected
+                            </span>
+                          </div>
+
+                          <div className="relative">
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#615D60]" aria-hidden="true" />
+                            <input
+                              id="exp-topic-search"
+                              type="search"
+                              value={topicSearch}
+                              onChange={e => setTopicSearch(e.target.value)}
+                              placeholder="Filter topics (e.g. AI, Design, Startups, JEE)"
+                              className="hm-ed-input !pl-10 !min-h-[44px]"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            {filteredTopics.map(topic => {
+                              const selected = categories.includes(topic)
+                              return (
+                                <button
+                                  key={topic}
+                                  type="button"
+                                  onClick={() => {
+                                    clearError('categories')
+                                    setCategories(prev =>
+                                      prev.includes(topic) ? prev.filter(c => c !== topic) : [...prev, topic],
+                                    )
+                                  }}
+                                  aria-pressed={selected}
+                                  className={`rounded-xl border px-3.5 min-h-[38px] text-[13px] font-medium transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                                      : 'bg-[#FFFFFF] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                                  }`}
+                                >
+                                  {selected ? '✓ ' : ''}
+                                  {topic}
+                                </button>
+                              )
+                            })}
+                          </div>
+
+                          <div className="flex gap-2 pt-1">
+                            <label htmlFor="exp-custom-topic" className="visually-hidden">
+                              Add custom topic
+                            </label>
+                            <input
+                              id="exp-custom-topic"
+                              type="text"
+                              value={customTopic}
+                              onChange={e => setCustomTopic(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter' && customTopic.trim()) {
+                                  e.preventDefault()
+                                  clearError('categories')
+                                  const clean = customTopic.trim()
+                                  if (!categories.includes(clean)) setCategories([...categories, clean])
+                                  setCustomTopic('')
+                                }
+                              }}
+                              placeholder="Or add another topic"
+                              className="hm-ed-input !min-h-[42px] flex-1 text-[14px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!customTopic.trim()) return
+                                clearError('categories')
+                                const clean = customTopic.trim()
+                                if (!categories.includes(clean)) setCategories([...categories, clean])
+                                setCustomTopic('')
+                              }}
+                              className="hm-ed-btn-secondary !min-h-[42px] !px-4 text-[13px]"
+                            >
+                              <Plus className="h-4 w-4" aria-hidden="true" /> Add
+                            </button>
+                          </div>
+
+                          {fieldErrors.categories && (
+                            <p className="text-[13px] text-[#9e2a2b]">{fieldErrors.categories}</p>
+                          )}
+                        </div>
+
+                        {/* Optional Photo & LinkedIn */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-[#E6DFDA]">
+                          <div>
+                            <p className="text-[14px] font-semibold text-[#201E20] mb-2">
+                              Profile portrait <span className="text-[12px] font-normal text-[#615D60]">(optional)</span>
+                            </p>
+                            <PhotoCropUpload
+                              currentPhotoUrl={photoUrl || null}
+                              photoInitials={fullName?.[0]?.toUpperCase() || '?'}
+                              onPhotoUploadSuccess={url => setPhotoUrl(url)}
+                              disabled={saving}
+                              allowLocalPreviewFallback={!user}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="exp-linkedin" className="block text-[14px] font-semibold text-[#201E20] mb-2">
+                              LinkedIn or portfolio URL <span className="text-[12px] font-normal text-[#615D60]">(optional)</span>
+                            </label>
+                            <input
+                              id="exp-linkedin"
+                              type="url"
+                              value={linkedinUrl}
+                              onChange={e => {
+                                setLinkedinUrl(e.target.value)
+                                clearError('links')
+                              }}
+                              placeholder="https://linkedin.com/in/your-profile"
+                              className="hm-ed-input"
+                            />
+                            {fieldErrors.links && (
+                              <p className="mt-1.5 text-[13px] text-[#9e2a2b]">{fieldErrors.links}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-4 border-t border-[#E6DFDA] flex justify-end">
+                          <button
+                            type="button"
+                            onClick={saveAndAdvance}
+                            disabled={saving}
+                            className="hm-ed-btn-primary w-full sm:w-auto"
+                          >
+                            {saving ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                              </>
+                            ) : (
+                              <>
+                                <span>Continue</span>
+                                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ── STAGE 2: YOUR FIRST SESSION ──────────────────── */}
+                    {step === 1 && (
+                      <div className="space-y-6">
+                        <div>
+                          <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#722F42]">
+                            Stage 02 · First Session &amp; Schedule
+                          </p>
+                          <h3
+                            ref={stepHeadingRef}
+                            tabIndex={-1}
+                            className="hm-ed-display mt-1.5 text-[26px] sm:text-[30px] font-bold text-[#201E20] focus:outline-none"
+                          >
+                            How would you like to help?
+                          </h3>
+                        </div>
+
+                        {/* Service Templates */}
+                        <div>
+                          <p className="text-[14px] font-semibold text-[#201E20] mb-2.5">
+                            Pick a session template
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {SESSION_TEMPLATES.map(tpl => {
+                              const already = services.some(s => s.title === tpl.title)
+                              return (
+                                <button
+                                  key={tpl.id}
+                                  type="button"
+                                  onClick={() => {
+                                    clearError('services')
+                                    if (services.length === 0) {
+                                      setServices([
+                                        {
+                                          title: tpl.title,
+                                          description: tpl.description,
+                                          durationMinutes: tpl.durationMinutes,
+                                          priceCents: tpl.priceCents,
+                                          currency: 'INR',
+                                          format: 'online',
+                                        },
+                                      ])
+                                    } else {
+                                      setServices(prev =>
+                                        prev.map((s, idx) =>
+                                          idx === 0
+                                            ? {
+                                                ...s,
+                                                title: tpl.title,
+                                                description: s.description || tpl.description,
+                                                durationMinutes: tpl.durationMinutes,
+                                                priceCents: s.priceCents > 0 ? s.priceCents : tpl.priceCents,
+                                              }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                  }}
+                                  aria-pressed={already}
+                                  className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
+                                    already
+                                      ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                                      : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                                  }`}
+                                >
+                                  <p className="font-display text-[14px] font-bold">{tpl.title}</p>
+                                  <p
+                                    className={`text-[12px] mt-0.5 ${
+                                      already ? 'text-[#E8CDD0]' : 'text-[#615D60]'
+                                    }`}
+                                  >
+                                    {tpl.durationMinutes} min · Suggested ₹{Math.round(tpl.priceCents / 100)}
+                                  </p>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Configured Services List */}
+                        {services.length > 0 ? (
+                          <div className="space-y-4">
+                            {services.map((srv, i) => {
+                              const split = srv.priceCents > 0 ? calculateRevenueSplit(srv.priceCents) : null
+                              return (
+                                <div
+                                  key={i}
+                                  className="rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-5 space-y-4"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[13px] font-bold text-[#501C2B]">
+                                      Session 0{i + 1}
+                                    </span>
+                                    {services.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setServices(services.filter((_, j) => j !== i))}
+                                        aria-label="Remove session"
+                                        className="p-2 text-[#615D60] hover:text-[#501C2B] cursor-pointer"
+                                      >
+                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <label htmlFor={`srv-t-${i}`} className="block text-[13.5px] font-semibold text-[#201E20] mb-1">
+                                      Session title <span aria-hidden="true">*</span>
+                                    </label>
+                                    <input
+                                      id={`srv-t-${i}`}
+                                      type="text"
+                                      value={srv.title}
+                                      onChange={e => {
+                                        clearError('services')
+                                        setServices(services.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))
+                                      }}
+                                      placeholder="e.g. 1:1 Mentorship Conversation"
+                                      className="hm-ed-input"
+                                    />
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div>
+                                      <label htmlFor={`srv-d-${i}`} className="block text-[13.5px] font-semibold text-[#201E20] mb-1">
+                                        Duration
+                                      </label>
+                                      <select
+                                        id={`srv-d-${i}`}
+                                        value={srv.durationMinutes}
+                                        onChange={e =>
+                                          setServices(
+                                            services.map((x, j) =>
+                                              j === i ? { ...x, durationMinutes: Number(e.target.value) } : x,
+                                            ),
+                                          )
+                                        }
+                                        className="hm-ed-input"
+                                      >
+                                        {[15, 30, 45, 60, 90].map(m => (
+                                          <option key={m} value={m}>
+                                            {m} minutes
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    <div>
+                                      <label htmlFor={`srv-p-${i}`} className="block text-[13.5px] font-semibold text-[#201E20] mb-1">
+                                        Fee (INR ₹) <span aria-hidden="true">*</span>
+                                      </label>
+                                      <input
+                                        id={`srv-p-${i}`}
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={srv.priceCents > 0 ? String(Math.round(srv.priceCents / 100)) : ''}
+                                        onChange={e => {
+                                          clearError('services')
+                                          const clean = e.target.value.replace(/\D/g, '')
+                                          const inr = clean === '' ? 0 : parseInt(clean, 10)
+                                          setServices(
+                                            services.map((x, j) =>
+                                              j === i ? { ...x, priceCents: inr * 100 } : x,
+                                            ),
+                                          )
+                                        }}
+                                        placeholder="299"
+                                        className="hm-ed-input tabular-nums"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label htmlFor={`srv-f-${i}`} className="block text-[13.5px] font-semibold text-[#201E20] mb-1">
+                                        Format
+                                      </label>
+                                      <select
+                                        id={`srv-f-${i}`}
+                                        value={srv.format}
+                                        onChange={e =>
+                                          setServices(
+                                            services.map((x, j) =>
+                                              j === i ? { ...x, format: e.target.value } : x,
+                                            ),
+                                          )
+                                        }
+                                        className="hm-ed-input"
+                                      >
+                                        {FORMATS.map(f => (
+                                          <option key={f.value} value={f.value}>
+                                            {f.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {QUICK_PRICE_SUGGESTIONS_INR.map(inr => (
+                                        <button
+                                          key={inr}
+                                          type="button"
+                                          onClick={() => {
+                                            clearError('services')
+                                            setServices(
+                                              services.map((x, j) =>
+                                                j === i ? { ...x, priceCents: inr * 100 } : x,
+                                              ),
+                                            )
+                                          }}
+                                          className={`rounded-lg border px-2.5 min-h-[32px] text-[12px] font-semibold tabular-nums cursor-pointer ${
+                                            srv.priceCents === inr * 100
+                                              ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                                              : 'bg-[#FFFFFF] border-[#E6DFDA] text-[#201E20]'
+                                          }`}
+                                        >
+                                          ₹{inr}
+                                        </button>
+                                      ))}
+                                    </div>
+
+                                    {split && (
+                                      <span className="text-[12.5px] font-semibold text-[#501C2B] tabular-nums">
+                                        You keep {formatInr(split.mentorShareCents, { showZeroDecimals: true })} (70%)
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl border border-dashed border-[#D9D5D1] bg-[#FAF7F2] p-5 text-center">
+                            <p className="text-[14px] text-[#615D60]">
+                              Choose one of the session templates above to configure duration and pricing.
+                            </p>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setServices(prev => [
+                              ...prev,
+                              {
+                                title: '',
+                                description: '',
+                                durationMinutes: 45,
+                                priceCents: 29900,
+                                currency: 'INR',
+                                format: 'online',
+                              },
+                            ])
+                          }
+                          className="text-[13.5px] font-semibold text-[#501C2B] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" /> Add another session
+                        </button>
+
+                        {fieldErrors.services && (
+                          <p className="text-[13px] text-[#9e2a2b]">{fieldErrors.services}</p>
+                        )}
+
+                        {/* Short Intro + Languages */}
+                        <div className="pt-4 border-t border-[#E6DFDA] space-y-5">
+                          <div>
+                            <label htmlFor="exp-intro" className="block text-[14px] font-semibold text-[#201E20] mb-1.5">
+                              Short introduction <span aria-hidden="true">*</span>{' '}
+                              <span className="text-[12px] font-normal text-[#615D60]">(shown on cards)</span>
+                            </label>
+                            <textarea
+                              id="exp-intro"
+                              rows={2}
+                              maxLength={200}
+                              value={intro}
+                              onChange={e => {
+                                setIntro(e.target.value)
+                                clearError('intro')
+                              }}
+                              aria-invalid={Boolean(fieldErrors.intro)}
+                              placeholder="One clear sentence describing who you guide and what questions you help answer."
+                              className="hm-ed-input !min-h-[84px]"
+                            />
+                            <div className="mt-1 flex justify-between text-[12px] text-[#615D60]">
+                              <span>Clear, human, no buzzwords</span>
+                              <span>{intro.length}/200</span>
+                            </div>
+                            {fieldErrors.intro && (
+                              <p className="mt-1 text-[13px] text-[#9e2a2b]">{fieldErrors.intro}</p>
+                            )}
+                          </div>
+
+                          <MentorshipLanguageSelector
+                            value={languageEntries}
+                            onChange={entries => {
+                              setLanguageEntries(entries)
+                              setLanguages(mentorLangEntriesToStringArray(entries))
+                              clearError('languages')
+                            }}
+                            label="Languages you mentor in *"
+                            description="Used to match learners with comfortable conversation languages."
+                          />
+                          {fieldErrors.languages && (
+                            <p className="text-[13px] text-[#9e2a2b]">{fieldErrors.languages}</p>
+                          )}
+                        </div>
+
+                        {/* Explicit Availability Choice */}
+                        <div className="pt-4 border-t border-[#E6DFDA] space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[14px] font-semibold text-[#201E20] flex items-center gap-2">
+                              <Calendar className="h-4 w-4 text-[#501C2B]" aria-hidden="true" />
+                              Your weekly availability <span aria-hidden="true">*</span>
+                            </p>
+                            <select
+                              aria-label="Timezone"
+                              value={timezone}
+                              onChange={e => setTimezone(e.target.value)}
+                              className="rounded-xl border border-[#D9D5D1] bg-[#FFFFFF] px-3 min-h-[38px] text-[13px] text-[#201E20]"
+                            >
+                              {TIMEZONE_OPTIONS.map(tz => (
+                                <option key={tz} value={tz}>
+                                  {tz}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            {[
+                              { id: 'weekdays' as const, label: 'Weekday evenings', note: 'Mon–Fri, 6–9 PM' },
+                              { id: 'weekends' as const, label: 'Weekends', note: 'Sat–Sun, 10 AM–2 PM' },
+                              { id: 'custom' as const, label: 'Choose my own schedule', note: 'Pick exact hours' },
+                            ].map(preset => (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => selectSchedulePreset(preset.id)}
+                                aria-pressed={scheduleMode === preset.id}
+                                className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
+                                  scheduleMode === preset.id
+                                    ? 'bg-[#501C2B] text-[#FAF7F2] border-[#501C2B]'
+                                    : 'bg-[#FAF7F2] border-[#E6DFDA] text-[#201E20] hover:border-[#722F42]'
+                                }`}
+                              >
+                                <p className="font-display text-[13.5px] font-bold">{preset.label}</p>
+                                <p
+                                  className={`text-[12px] mt-0.5 ${
+                                    scheduleMode === preset.id ? 'text-[#E8CDD0]' : 'text-[#615D60]'
+                                  }`}
+                                >
+                                  {preset.note}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+
+                          {scheduleMode !== 'unset' && (
+                            <div className="space-y-2 rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-4">
+                              {availability.map(rule => (
+                                <div
+                                  key={rule.weekday}
+                                  className="flex flex-wrap items-center justify-between gap-2 py-1"
+                                >
+                                  <label className="inline-flex items-center gap-2.5 min-h-[36px] cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={rule.enabled}
+                                      onChange={e => {
+                                        clearError('availability')
+                                        setScheduleMode('custom')
+                                        setAvailability(prev =>
+                                          prev.map(r =>
+                                            r.weekday === rule.weekday
+                                              ? { ...r, enabled: e.target.checked }
+                                              : r,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-4 w-4 accent-[#501C2B]"
+                                    />
+                                    <span className="text-[13.5px] font-semibold w-24 text-[#201E20]">
+                                      {DAYS[rule.weekday]}
+                                    </span>
+                                  </label>
+
+                                  {rule.enabled ? (
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        type="time"
+                                        aria-label={`${DAYS[rule.weekday]} start time`}
+                                        value={rule.startTime}
+                                        onChange={e => {
+                                          clearError('availability')
+                                          setScheduleMode('custom')
+                                          setAvailability(prev =>
+                                            prev.map(r =>
+                                              r.weekday === rule.weekday
+                                                ? { ...r, startTime: e.target.value }
+                                                : r,
+                                            ),
+                                          )
+                                        }}
+                                        className="rounded-lg border border-[#D9D5D1] bg-[#FFFFFF] px-2.5 min-h-[36px] text-[13px]"
+                                      />
+                                      <span className="text-[12px] text-[#615D60]">to</span>
+                                      <input
+                                        type="time"
+                                        aria-label={`${DAYS[rule.weekday]} end time`}
+                                        value={rule.endTime}
+                                        onChange={e => {
+                                          clearError('availability')
+                                          setScheduleMode('custom')
+                                          setAvailability(prev =>
+                                            prev.map(r =>
+                                              r.weekday === rule.weekday
+                                                ? { ...r, endTime: e.target.value }
+                                                : r,
+                                            ),
+                                          )
+                                        }}
+                                        className="rounded-lg border border-[#D9D5D1] bg-[#FFFFFF] px-2.5 min-h-[36px] text-[13px]"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAvailability(prev =>
+                                            prev.map(r =>
+                                              r.enabled
+                                                ? { ...r, startTime: rule.startTime, endTime: rule.endTime }
+                                                : r,
+                                            ),
+                                          )
+                                        }
+                                        title="Copy hours to active days"
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9D5D1] bg-[#FFFFFF] text-[#615D60] hover:text-[#501C2B] cursor-pointer"
+                                      >
+                                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[12px] text-[#615D60]">Unavailable</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {fieldErrors.availability && (
+                            <p className="text-[13px] text-[#9e2a2b]">{fieldErrors.availability}</p>
+                          )}
+                        </div>
+
+                        <div className="pt-4 border-t border-[#E6DFDA] flex flex-wrap items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setStep(0)}
+                            className="hm-ed-btn-secondary"
+                          >
+                            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            <span>Back</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={saveAndAdvance}
+                            disabled={saving}
+                            className="hm-ed-btn-primary"
+                          >
+                            {saving ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                              </>
+                            ) : (
+                              <>
+                                <span>Review &amp; continue</span>
+                                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ── STAGE 3: CONFIRMATION — REVIEW & SUBMIT ──────── */}
+                    {step === 2 && (
+                      <div className="space-y-6">
+                        <div>
+                          <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#722F42]">
+                            Final Check · Review &amp; Submit
+                          </p>
+                          <h3
+                            ref={stepHeadingRef}
+                            tabIndex={-1}
+                            className="hm-ed-display mt-1.5 text-[26px] sm:text-[30px] font-bold text-[#201E20] focus:outline-none"
+                          >
+                            Confirm your mentor profile.
+                          </h3>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] divide-y divide-[#E6DFDA]">
+                          <div className="p-5 flex items-start justify-between gap-4">
+                            <div>
+                              <p className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#722F42]">
+                                Identity &amp; Expertise
+                              </p>
+                              <p className="mt-1 font-display text-[19px] font-bold text-[#201E20]">
+                                {fullName}
+                              </p>
+                              <p className="text-[14.5px] text-[#615D60]">
+                                {roleTitle}
+                                {company ? ` · ${company}` : ''}
+                              </p>
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {categories.slice(0, 4).map(c => (
+                                  <span
+                                    key={c}
+                                    className="rounded-lg bg-[#FFFFFF] border border-[#E6DFDA] px-2.5 py-0.5 text-[12px] font-medium text-[#201E20]"
+                                  >
+                                    {c}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setStep(0)}
+                              className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#501C2B] hover:underline shrink-0 cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> Edit
+                            </button>
+                          </div>
+
+                          <div className="p-5 flex items-start justify-between gap-4">
+                            <div className="space-y-2 flex-1">
+                              <p className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#722F42]">
+                                Sessions &amp; Schedule ({timezone})
+                              </p>
+                              <p className="text-[14px] text-[#201E20] leading-relaxed">{intro}</p>
+                              <div className="space-y-1.5 pt-1">
+                                {services.map((srv, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="flex items-center justify-between text-[14px] font-semibold text-[#201E20]"
+                                  >
+                                    <span>
+                                      {srv.title} · {srv.durationMinutes} min
+                                    </span>
+                                    <span className="tabular-nums text-[#501C2B]">
+                                      {formatPrice(srv.priceCents, srv.currency)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              <p className="text-[13px] text-[#615D60] inline-flex items-center gap-2 flex-wrap pt-1">
+                                <span className="inline-flex items-center gap-1">
+                                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                                  {languages.join(', ')}
+                                </span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                                  {availability.filter(r => r.enabled).length} weekly windows
+                                </span>
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setStep(1)}
+                              className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#501C2B] hover:underline shrink-0 cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> Edit
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Burgundy & Ivory 70/30 Revenue Agreement */}
+                        <div className="rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-5 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-[#722F42]">
+                                Revenue Agreement
+                              </p>
+                              <h4 className="font-display text-[17px] font-bold text-[#201E20]">
+                                70% Mentor · 30% Helpamart
+                              </h4>
+                            </div>
+                            <span className="rounded-lg bg-[#501C2B] text-[#FAF7F2] px-2.5 py-1 text-[11px] font-semibold">
+                              v{REVENUE_AGREEMENT_VERSION}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2.5 text-[13.5px]">
+                            <div className="rounded-xl bg-[#FFFFFF] border border-[#E6DFDA] p-3">
+                              <p className="text-[12px] text-[#615D60]">Student fee</p>
+                              <p className="font-display font-bold text-[#201E20] mt-0.5 tabular-nums">
+                                {formatInr(representativeSplit.priceCents, { showZeroDecimals: true })}
+                              </p>
+                            </div>
+                            <div className="rounded-xl bg-[#501C2B] text-[#FAF7F2] p-3">
+                              <p className="text-[12px] text-[#E8CDD0]">Your share (70%)</p>
+                              <p className="font-display font-bold mt-0.5 tabular-nums">
+                                {formatInr(representativeSplit.mentorShareCents, { showZeroDecimals: true })}
+                              </p>
+                            </div>
+                            <div className="rounded-xl bg-[#FFFFFF] border border-[#E6DFDA] p-3">
+                              <p className="text-[12px] text-[#615D60]">Platform (30%)</p>
+                              <p className="font-display font-bold text-[#201E20] mt-0.5 tabular-nums">
+                                {formatInr(representativeSplit.platformShareCents, { showZeroDecimals: true })}
+                              </p>
+                            </div>
+                          </div>
+
+                          <label className="flex items-start gap-3 rounded-xl border border-[#D9D5D1] bg-[#FFFFFF] p-4 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={consentAgreed}
+                              onChange={e => setConsentAgreed(e.target.checked)}
+                              className="mt-0.5 h-4 w-4 accent-[#501C2B] shrink-0"
+                            />
+                            <span className="text-[13px] leading-relaxed text-[#201E20]">
+                              {REVENUE_AGREEMENT_TEXT}
+                            </span>
+                          </label>
+                        </div>
+
+                        <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setStep(1)}
+                            className="hm-ed-btn-secondary"
+                          >
+                            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            <span>Back</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleSubmitApplication}
+                            disabled={publishing}
+                            className="hm-ed-btn-primary"
+                          >
+                            {publishing ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Submitting…
+                              </>
+                            ) : (
+                              <>
+                                <span>{user ? 'Submit for review' : 'Complete draft preview'}</span>
+                                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+
+              {/* RIGHT: Sticky Compact Live Card Preview */}
+              <div className="lg:col-span-5">
+                <ExpressOnboardingPreview
+                  name={fullName}
+                  role={roleTitle}
+                  company={company}
+                  intro={intro}
+                  photoUrl={photoUrl}
+                  categories={categories}
+                  skills={skills}
+                  languages={languages}
+                  yearsExperience={yearsExp}
+                  services={services}
+                  availability={availability}
+                />
               </div>
             </div>
-          ))}
-        </div>
-
-        {fieldErrors.availability && (
-          <FieldError id="err-availability" message={fieldErrors.availability} />
+          </>
         )}
-      </div>
-    </div>
-  )
-}
+      </section>
 
-function StepProfileReview({
-  refProp,
-  fullName,
-  email,
-  photoUrl,
-  roleTitle,
-  company,
-  location,
-  intro,
-  about,
-  categories,
-  skills,
-  yearsExp,
-  education,
-  companies,
-  languages,
-  languageEntries,
-  linkedinUrl,
-  websiteUrl,
-  services,
-  availability,
-  timezone,
-  onJumpToStep,
-}: {
-  refProp: React.RefObject<HTMLHeadingElement | null>
-  fullName: string
-  email: string
-  photoUrl: string
-  roleTitle: string
-  company: string
-  location: string
-  intro: string
-  about: string
-  categories: string[]
-  skills: string[]
-  yearsExp: number
-  education: string[]
-  companies: string[]
-  languages: string[]
-  languageEntries: MentorLanguageEntry[]
-  linkedinUrl: string
-  websiteUrl: string
-  services: Service[]
-  availability: AvailRule[]
-  timezone: string
-  onJumpToStep: (idx: number) => void
-}) {
-  const activeDays = availability.filter(r => r.enabled)
-
-  return (
-    <div className="space-y-6">
-      <StepHeading
-        refProp={refProp}
-        stepNumber="04"
-        title="Meet your new profile."
-        subtitle="Review how learners will discover you alongside what stays private."
-      />
-
-      <div className="rounded-[2rem] border border-warm-grey bg-white overflow-hidden shadow-[0_16px_48px_rgba(21,21,21,0.06)]">
-        <div className="bg-ink text-white px-6 sm:px-8 py-4 flex items-center justify-between text-xs">
-          <span className="font-semibold uppercase tracking-widest text-lime">
-            Public Profile Preview
-          </span>
-          <span className="text-white/70">Visible after approval</span>
-        </div>
-
-        {/* Basic Info Block */}
-        <div className="p-6 sm:p-8 border-b border-warm-grey bg-ivory/60">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-5">
-              <div className="w-20 h-20 rounded-2xl bg-ink text-white overflow-hidden shrink-0 flex items-center justify-center font-display text-2xl font-bold">
-                {photoUrl ? (
-                  <img src={photoUrl} alt={fullName} className="w-full h-full object-cover" />
-                ) : (
-                  fullName?.[0] || '?'
-                )}
-              </div>
-              <div>
-                <h3 className="text-2xl font-display font-bold text-ink">
-                  {fullName || 'Your Name'}
-                </h3>
-                <p className="text-sm text-secondary mt-0.5">
-                  {roleTitle || 'Your Headline'}
-                  {company ? ` · ${company}` : ''}
-                </p>
-                {location && (
-                  <p className="text-xs text-secondary mt-1 inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> {location}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onJumpToStep(0)}
-              className="btn-outline !min-h-[38px] !py-1.5 !px-4 text-xs self-start"
-            >
-              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> Edit Basic Info
-            </button>
-          </div>
-        </div>
-
-        {/* Expertise & Background Block */}
-        <div className="p-6 sm:p-8 border-b border-warm-grey space-y-5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wider text-secondary">
-              Expertise, Experience &amp; Languages
-            </p>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(1)}
-              className="text-xs font-semibold text-ink underline cursor-pointer"
-            >
-              Edit Expertise
-            </button>
-          </div>
-
-          {intro && (
-            <p className="text-base text-ink leading-relaxed bg-ivory rounded-2xl p-4 border border-warm-grey">
-              {intro}
-            </p>
-          )}
-
-          {about && <p className="text-sm text-secondary leading-relaxed whitespace-pre-line">{about}</p>}
-
-          <div className="flex flex-wrap gap-2">
-            {categories.map(c => (
-              <span key={c} className="rounded-full bg-ink text-white px-3 py-1 text-xs font-medium">
-                {c}
-              </span>
-            ))}
-            {skills.map(s => (
-              <span
-                key={s}
-                className="rounded-full bg-ivory border border-warm-grey text-ink px-3 py-1 text-xs font-medium"
-              >
-                {s}
-              </span>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-secondary pt-2">
-            <div>
-              <span className="font-semibold text-ink block mb-1">Languages</span>
-              {languages.join(', ')}
-            </div>
-            <div>
-              <span className="font-semibold text-ink block mb-1">Experience</span>
-              {yearsExp} years{companies.length > 0 ? ` · ${companies.join(', ')}` : ''}
-            </div>
-            {education.length > 0 && (
-              <div>
-                <span className="font-semibold text-ink block mb-1">Education</span>
-                {education.join(', ')}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Services & Availability Block */}
+      {/* Assisted Onboarding Dialog ("Prefer help setting up?") */}
+      <dialog
+        ref={assistedDialogRef}
+        aria-labelledby="assisted-onboarding-title"
+        onCancel={e => {
+          e.preventDefault()
+          setAssistedOpen(false)
+        }}
+        className="hm-modal-dialog"
+      >
         <div className="p-6 sm:p-8 space-y-5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wider text-secondary">
-              Services &amp; Availability ({timezone})
-            </p>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(2)}
-              className="text-xs font-semibold text-ink underline cursor-pointer"
-            >
-              Edit Services
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {services.map((srv, idx) => (
-              <div key={idx} className="rounded-2xl border border-warm-grey bg-ivory p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-display font-bold text-sm text-ink">{srv.title}</h4>
-                  <span className="rounded-full bg-lime px-2.5 py-0.5 text-xs font-bold text-ink">
-                    {formatPrice(srv.priceCents, srv.currency)}
-                  </span>
-                </div>
-                {srv.description && (
-                  <p className="mt-1.5 text-xs text-secondary line-clamp-2">{srv.description}</p>
-                )}
-                <p className="mt-2.5 text-[11px] font-medium text-secondary">
-                  {srv.durationMinutes} min · {srv.format}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {activeDays.map(r => (
-              <span
-                key={r.weekday}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white border border-warm-grey px-3 py-1 text-xs font-medium text-ink"
-              >
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                {DAYS[r.weekday]}: {r.startTime}–{r.endTime}
-              </span>
-            ))}
-          </div>
-
-          {(linkedinUrl || websiteUrl || languageEntries.length > 0) && (
-            <div className="pt-3 border-t border-warm-grey text-xs text-secondary space-y-1 break-words">
-              {(linkedinUrl || websiteUrl) && (
-                <p>
-                  <strong className="text-ink">Links:</strong>{' '}
-                  {[linkedinUrl, websiteUrl].filter(Boolean).join(' · ')}
-                </p>
-              )}
-              {languageEntries.length > 0 && (
-                <p>
-                  <strong className="text-ink">Language details:</strong>{' '}
-                  {languageEntries.map(l => `${l.code} (${l.proficiency}, ${l.mode})`).join(' · ')}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Private Information Separation Box */}
-      <div className="rounded-2xl border border-ink/10 bg-lavender/35 p-5 flex items-start gap-3 text-xs text-ink">
-        <Lock className="h-4 w-4 text-[#263D31] shrink-0 mt-0.5" aria-hidden="true" />
-        <div className="space-y-1">
-          <p className="font-semibold">Kept strictly private (never shown to learners)</p>
-          <p className="text-secondary leading-relaxed">
-            Account email: <strong className="text-ink">{email || '—'}</strong> · Verification
-            credentials · Internal review history · Revenue &amp; payout records.
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function StepSubmit({
-  refProp,
-  fullName,
-  roleTitle,
-  photoUrl,
-  categories,
-  services,
-  availability,
-  isSignedIn,
-  publishing,
-  onSubmitLive,
-  onSubmitPrototype,
-  onBack,
-}: {
-  refProp: React.RefObject<HTMLHeadingElement | null>
-  fullName: string
-  roleTitle: string
-  photoUrl: string
-  categories: string[]
-  services: Service[]
-  availability: AvailRule[]
-  isSignedIn: boolean
-  publishing: boolean
-  onSubmitLive: () => void
-  onSubmitPrototype: () => void
-  onBack: () => void
-}) {
-  const [agreedRevenue, setAgreedRevenue] = useState(false)
-  const firstPaidService = services.find(s => s.priceCents > 0)
-  const activeDaysCount = availability.filter(r => r.enabled).length
-  const checks = [
-    { label: 'Basic information', detail: `${fullName} · ${roleTitle}`, done: Boolean(fullName && roleTitle) },
-    { label: 'Expertise & languages', detail: `${categories.length} areas selected`, done: categories.length > 0 },
-    { label: 'Services & availability', detail: `${services.length} services · ${activeDaysCount} active days`, done: services.length > 0 && activeDaysCount > 0 && services.some(s => validService({ title: s.title, durationMinutes: s.durationMinutes, priceCents: s.priceCents })) },
-    { label: '70/30 revenue agreement', detail: agreedRevenue ? 'Accepted' : 'Confirmation required', done: agreedRevenue },
-  ]
-  const ready = checks.every(c => c.done)
-
-  return (
-    <div className="space-y-6">
-      <StepHeading
-        refProp={refProp}
-        stepNumber="05"
-        title="Ready to share your experience?"
-        subtitle="Confirm your details and agreements to submit for publishing review."
-      />
-
-      <div className="rounded-3xl border border-warm-grey bg-white p-6 sm:p-8 space-y-6">
-        <div className="flex items-center justify-between pb-5 border-b border-warm-grey">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-ink text-white overflow-hidden flex items-center justify-center font-display font-bold">
-              {photoUrl ? <img src={photoUrl} alt="" className="w-full h-full object-cover" /> : fullName?.[0] || '?'}
-            </div>
+          <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="font-display font-bold text-ink">{fullName || 'Mentor Profile'}</p>
-              <p className="text-xs text-secondary">{roleTitle}</p>
+              <p className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-[#722F42]">
+                Assisted Onboarding
+              </p>
+              <h1 id="assisted-onboarding-title" className="hm-ed-display mt-1 text-2xl font-bold text-[#201E20]">
+                Prefer help setting up?
+              </h1>
             </div>
-          </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${ready ? 'bg-lime text-ink' : 'bg-coral/25 text-ink'}`}>
-            {ready ? 'Ready to submit' : 'Incomplete'}
-          </span>
-        </div>
-
-        <div className="space-y-3">
-          {checks.map(c => (
-            <div
-              key={c.label}
-              className="flex items-center justify-between rounded-2xl border border-warm-grey bg-ivory px-4 py-3.5"
-            >
-              <div className="flex items-center gap-3">
-                <span
-                  className={`flex h-6 w-6 items-center justify-center rounded-full ${
-                    c.done ? 'bg-lime text-ink' : 'bg-warm-grey text-secondary'
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-ink">{c.label}</p>
-                  <p className="text-xs text-secondary">{c.detail}</p>
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-ink">
-                {c.done ? 'Complete' : 'Required'}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <RevenueAgreementCard
-          priceCents={firstPaidService?.priceCents || 29900}
-          agreed={agreedRevenue}
-          onAgreeChange={setAgreedRevenue}
-        />
-
-        <div className="rounded-2xl bg-lavender/45 border border-ink/10 p-4 text-xs text-ink leading-relaxed">
-          <strong>Publishing &amp; review note:</strong> Your mentor application will be carefully reviewed by our team before it goes live on Helpamart. Pending profiles remain private until approved, and we&apos;ll notify you when your status changes.
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-warm-grey">
-          <button type="button" onClick={onBack} className="btn-outline w-full sm:w-auto">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to review
-          </button>
-
-          {isSignedIn ? (
             <button
               type="button"
-              onClick={onSubmitLive}
-              disabled={!ready || publishing}
-              className="hc-btn-teal w-full sm:w-auto"
+              onClick={() => setAssistedOpen(false)}
+              aria-label="Close assisted onboarding dialog"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E6DFDA] text-[#201E20] hover:bg-[#F3EDE6] cursor-pointer"
             >
-              {publishing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Submitting…
-                </>
-              ) : (
-                <>
-                  Submit for review <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </>
-              )}
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
-          ) : (
-            <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={onSubmitPrototype}
-                disabled={!ready}
-                className="btn-outline w-full sm:w-auto"
-              >
-                Preview submission
-              </button>
-              <Link
-                to="/login?next=/become-a-mentor"
-                className="btn-ink w-full sm:w-auto"
-              >
-                Sign in to submit <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
+          </div>
 
-function ListField({
-  label,
-  values,
-  setValues,
-  placeholder,
-}: {
-  label: string
-  values: string[]
-  setValues: (v: string[]) => void
-  placeholder?: string
-}) {
-  const [draft, setDraft] = useState('')
-  function add() {
-    if (!draft.trim()) return
-    setValues([...values, draft.trim()])
-    setDraft('')
-  }
-  return (
-    <div>
-      <label className="field-label">{label}</label>
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={draft}
-          onChange={e => setDraft(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              add()
-            }
-          }}
-          placeholder={placeholder}
-          className="field-input flex-1 text-sm"
-        />
-        <button type="button" onClick={add} className="btn-outline !min-h-[48px] shrink-0">
-          Add
-        </button>
-      </div>
-      {values.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {values.map((v, i) => (
-            <span
-              key={`${v}-${i}`}
-              className="inline-flex items-center gap-1.5 rounded-full bg-ivory border border-warm-grey px-3 py-1 text-xs font-medium text-ink"
+          <p className="text-[15.5px] leading-relaxed text-[#615D60]">
+            Send us your details in chat. Our team can help prepare your profile for you to review.
+          </p>
+
+          <div className="rounded-2xl border border-[#E6DFDA] bg-[#FAF7F2] p-4 space-y-2 text-[13.5px] text-[#201E20]">
+            <p className="font-semibold text-[#501C2B]">Asynchronous · Account Ownership Preserved</p>
+            <p>
+              No phone call required. We never ask for passwords or OTP codes. Any prepared draft
+              stays unsubmitted until you review and authorize it inside your Helpamart account.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <Link
+              to="/contact?topic=Assisted+Mentor+Setup"
+              onClick={() => setAssistedOpen(false)}
+              className="hm-ed-btn-primary flex-1"
             >
-              {v}
-              <button
-                type="button"
-                onClick={() => setValues(values.filter((_, j) => j !== i))}
-                aria-label={`Remove ${v}`}
-                className="text-secondary hover:text-coral-deep font-bold cursor-pointer"
-              >
-                ×
-              </button>
-            </span>
-          ))}
+              <span>Send details in Contact</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <a
+              href="mailto:hello@helpamart.com?subject=Assisted%20Mentor%20Onboarding"
+              className="hm-ed-btn-secondary flex-1"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              <span>hello@helpamart.com</span>
+            </a>
+          </div>
         </div>
-      )}
-    </div>
+      </dialog>
+    </main>
   )
 }
