@@ -160,7 +160,7 @@ export default function Home() {
           const rawServices = parseArr(row.services).filter((s: any) => s?.active !== false)
           const services = normalized && normalized.length > 0 ? normalized : rawServices
           const prices = services
-            .map((s: any) => (typeof s?.priceCents === 'number' && s.priceCents > 0 ? s.priceCents : null))
+            .map((s: any) => (typeof s?.priceCents === 'number' && s.priceCents >= 0 ? s.priceCents : null))
             .filter((p: any): p is number => p !== null)
           return {
             id: row.id,

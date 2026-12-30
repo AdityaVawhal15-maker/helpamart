@@ -56,6 +56,7 @@ const STEP_META = [
 ] as const
 
 function formatPrice(priceCents: number, currency = 'INR') {
+  if (priceCents === 0) return 'Complimentary (₹0)'
   const amount = Math.round(priceCents / 100)
   if (currency === 'INR') return `₹${amount}`
   if (currency === 'USD') return `$${amount}`
@@ -91,6 +92,14 @@ export default function BookingFlow() {
   const [processingStage, setProcessingStage] = useState('Securing your session…')
   const [phone, setPhone] = useState('')
   const [notes, setNotes] = useState('')
+  const [selectedTopic, setSelectedTopic] = useState('')
+  const [offerIsComplimentary, setOfferIsComplimentary] = useState(
+    Boolean(state?.service?.isComplimentary && state?.service?.priceCents === 0),
+  )
+  const [offerTopics, setOfferTopics] = useState<string[]>(state?.service?.discussionTopics || [])
+  const [offerPrepInstructions, setOfferPrepInstructions] = useState<string | null>(
+    state?.service?.preparationInstructions ?? null,
+  )
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null)
   const [holdCountdown, setHoldCountdown] = useState<string | null>(null)
   const [idempotencyKey] = useState(() => crypto.randomUUID())
@@ -157,12 +166,24 @@ export default function BookingFlow() {
         .maybeSingle()
       if (!data || cancelled) return
 
-      const { data: svcRows } = await supabase
+      let svcRows: any[] | null = null
+      const richSvcRes = await supabase
         .from('hm_mentor_services')
-        .select('id,title,description,duration_minutes,price_cents,currency,format,active')
+        .select('id,title,description,duration_minutes,price_cents,currency,format,active,is_complimentary,discussion_topics,preparation_instructions')
         .eq('mentor_id', data.id)
         .eq('active', true)
         .order('sort_order')
+      if (richSvcRes.error && ['42703', 'PGRST204'].includes(String(richSvcRes.error.code || ''))) {
+        const legacySvcRes = await supabase
+          .from('hm_mentor_services')
+          .select('id,title,description,duration_minutes,price_cents,currency,format,active,preparation_instructions')
+          .eq('mentor_id', data.id)
+          .eq('active', true)
+          .order('sort_order')
+        svcRows = legacySvcRes.data
+      } else {
+        svcRows = richSvcRes.data
+      }
       if (cancelled) return
 
       const normalizedServices: MentorService[] = Array.isArray(svcRows)
@@ -175,6 +196,9 @@ export default function BookingFlow() {
             currency: s.currency || 'INR',
             format: s.format || 'online',
             active: true,
+            isComplimentary: s.is_complimentary === true,
+            discussionTopics: Array.isArray(s.discussion_topics) ? s.discussion_topics : [],
+            preparationInstructions: s.preparation_instructions ?? null,
           }))
         : []
 
@@ -229,9 +253,17 @@ export default function BookingFlow() {
         if (res.ok) {
           const json = await res.json()
           if (!cancelled) {
-            if (typeof json.priceCents === 'number' && json.priceCents > 0) {
+            if (typeof json.priceCents === 'number' && json.priceCents >= 0) {
               setQuotedPriceCents(json.priceCents)
             }
+            setOfferIsComplimentary(Boolean(json.isComplimentary && json.priceCents === 0))
+            if (Array.isArray(json.discussionTopics)) {
+              setOfferTopics(json.discussionTopics)
+              if (json.discussionTopics.length > 0 && !selectedTopic) {
+                setSelectedTopic(json.discussionTopics[0])
+              }
+            }
+            setOfferPrepInstructions(typeof json.preparationInstructions === 'string' ? json.preparationInstructions : null)
             if (Array.isArray(json.slots)) {
               setAvailableSlotsList(json.slots)
               if (json.slots.length > 0) {
@@ -274,6 +306,7 @@ export default function BookingFlow() {
 
   const displayPriceCents = quotedPriceCents ?? selectedService.priceCents
   const displayCurrency = selectedService.currency || 'INR'
+  const isComplimentarySession = Boolean(offerIsComplimentary && displayPriceCents === 0)
   const isSelfBooking = Boolean(
     user?.id && ((mentorInfo.userId && mentorInfo.userId === user.id) || (ownMentor?.slug && ownMentor.slug === slug)),
   )
@@ -319,7 +352,7 @@ export default function BookingFlow() {
   }
 
   async function confirmBooking() {
-    if (!selectedService || submitting || isSelfBooking || !paymentsReady) return
+    if (!selectedService || submitting || isSelfBooking || (!isComplimentarySession && !paymentsReady)) return
     if (!user) {
       navigate(`/login?next=/mentor/${slug}`)
       return
@@ -333,6 +366,40 @@ export default function BookingFlow() {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData?.session?.access_token
       if (!token) throw new Error('Session expired. Please sign in again.')
+
+      if (isComplimentarySession) {
+        setProcessingStage('Creating your Google Meet room & calendar invite…')
+        const res = await fetch(`${API_BASE}/api/book`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Idempotency-Key': idempotencyKey,
+          },
+          body: JSON.stringify({
+            action: 'book-complimentary',
+            expectedPriceCents: 0,
+            mentorSlug: slug,
+            serviceId: selectedService.id || selectedService.title,
+            startAt: selectedStartAt,
+            timezone: effectiveTimezone,
+            sessionLanguage,
+            discussionTopic: selectedTopic || undefined,
+            notes: notes.trim() || undefined,
+          }),
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok || !json?.booking) {
+          throw new Error((json as { error?: string }).error || 'Could not confirm your complimentary session. Please try again.')
+        }
+        _setBooking({
+          ...json.booking,
+          currency: json.booking.currency || displayCurrency,
+          priceCents: 0,
+        })
+        setStep('done')
+        return
+      }
 
       setProcessingStage('Preparing secure checkout…')
       const res = await fetch(`${API_BASE}/api/cashfree`, {
@@ -567,6 +634,8 @@ export default function BookingFlow() {
           {STEP_META.map((item, idx) => {
             const done = idx < activeStepIndex
             const active = idx === activeStepIndex
+            const label =
+              item.key === 'review' && isComplimentarySession ? 'Review and confirm' : item.label
             return (
               <li key={item.key} className="relative z-10 flex flex-col items-center gap-1.5 text-center flex-1">
                 <span
@@ -585,7 +654,7 @@ export default function BookingFlow() {
                     active ? 'text-[#191B18] font-semibold' : 'text-[#60665F]'
                   }`}
                 >
-                  {item.label}
+                  {label}
                 </span>
               </li>
             )
@@ -795,17 +864,45 @@ export default function BookingFlow() {
                   <p className="text-[11px] text-secondary mt-1.5">{t('booking.sessionLanguageHint')}</p>
                 </div>
 
+                {/* Discussion Topic Focus Pills (when configured) */}
+                {offerTopics.length > 0 && (
+                  <div>
+                    <p className="field-label mb-2 block">Topic focus</p>
+                    <div className="flex flex-wrap gap-2">
+                      {offerTopics.map(topic => {
+                        const active = selectedTopic === topic
+                        return (
+                          <button
+                            key={topic}
+                            type="button"
+                            onClick={() => setSelectedTopic(topic)}
+                            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-ink text-white border-ink'
+                                : 'bg-ivory text-ink border-warm-grey hover:border-ink/45'
+                            }`}
+                          >
+                            {topic}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Optional Goal Question */}
                 <div>
                   <label htmlFor="booking-goal-notes" className="field-label mb-1.5 !flex items-center gap-1.5 flex-wrap">
                     <MessageSquareHeart className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
-                    <span>What would make this conversation meaningful for you?</span>
+                    <span>
+                      {offerPrepInstructions?.trim() || 'What would make this conversation meaningful for you?'}
+                    </span>
                     <span className="text-secondary font-normal text-xs">(optional)</span>
                   </label>
                   <textarea
                     id="booking-goal-notes"
                     rows={4}
-                    maxLength={1000}
+                    maxLength={isComplimentarySession ? 500 : 1000}
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
                     placeholder="Share a decision you're facing, a project you're building, or questions you'd like to focus on..."
@@ -813,7 +910,7 @@ export default function BookingFlow() {
                   />
                   <p className="mt-1 flex justify-between text-[11px] text-secondary">
                     <span>Shared with your mentor when the booking is confirmed.</span>
-                    <span>{notes.length}/1000</span>
+                    <span>{notes.length}/{isComplimentarySession ? 500 : 1000}</span>
                   </p>
                 </div>
 
@@ -945,7 +1042,9 @@ export default function BookingFlow() {
 
                   <div className="rounded-2xl bg-ivory border border-warm-grey p-4 text-xs text-secondary leading-relaxed">
                     <strong className="text-ink font-semibold">Rescheduling &amp; cancellation:</strong>{' '}
-                    You can reschedule to another open slot from My Bookings before the session starts. Paid cancellations require separate refund review by Helpamart support — no undisclosed fees are added here.
+                    {isComplimentarySession
+                      ? 'You can reschedule or cancel smoothly from My Bookings before the session starts so the confirmed time opens for another learner.'
+                      : 'You can reschedule to another open slot from My Bookings before the session starts. Paid cancellations require separate refund review by Helpamart support — no undisclosed fees are added here.'}
                   </div>
                 </div>
 
@@ -953,20 +1052,24 @@ export default function BookingFlow() {
                 <aside className="lg:col-span-5 lg:sticky lg:top-24 bg-white border border-warm-grey rounded-3xl shadow-soft p-6 sm:p-7 space-y-5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-bold uppercase tracking-wider text-secondary">
-                      Payment Summary
+                      {isComplimentarySession ? 'Session Summary' : 'Payment Summary'}
                     </p>
                     <CheckCircle2 className="h-4 w-4 text-ink" aria-hidden="true" />
                   </div>
 
                   <div className="space-y-2.5 text-sm">
                     <div className="flex justify-between gap-2">
-                      <span className="text-secondary">Session fee (mentor-set)</span>
+                      <span className="text-secondary">
+                        {isComplimentarySession ? 'Concierge session fee' : 'Session fee (mentor-set)'}
+                      </span>
                       <span className="font-semibold text-ink">{formatPrice(displayPriceCents, displayCurrency)}</span>
                     </div>
-                    <div className="flex justify-between gap-2 text-xs text-secondary">
-                      <span>Platform booking fee</span>
-                      <span>Included</span>
-                    </div>
+                    {!isComplimentarySession && (
+                      <div className="flex justify-between gap-2 text-xs text-secondary">
+                        <span>Platform booking fee</span>
+                        <span>Included</span>
+                      </div>
+                    )}
                     <div className="h-px bg-warm-grey my-2" />
                     <div className="flex justify-between items-center gap-2">
                       <span className="font-semibold text-ink">{t('booking.total')}</span>
@@ -984,11 +1087,13 @@ export default function BookingFlow() {
                   <div className="bg-lavender/35 border border-lavender-deep/20 rounded-2xl p-4 flex items-start gap-2.5">
                     <ShieldCheck className="h-4 w-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
                     <p className="text-xs text-ink/85 leading-relaxed">
-                      {t('booking.googleMeetNote')} Once checkout begins, your slot is held against double-booking for 20 minutes.
+                      {isComplimentarySession
+                        ? 'Confirmed immediately with a live Google Meet link and calendar invitation sent to both you and your mentor.'
+                        : `${t('booking.googleMeetNote')} Once checkout begins, your slot is held against double-booking for 20 minutes.`}
                     </p>
                   </div>
 
-                  {!paymentsReady ? (
+                  {!isComplimentarySession && !paymentsReady ? (
                     <div
                       role="status"
                       className="rounded-2xl border border-[#191B18]/12 bg-[#F8F7F2] px-4 py-3.5 text-sm text-[#191B18] leading-relaxed"
@@ -998,7 +1103,7 @@ export default function BookingFlow() {
                         Please try again later or contact Helpamart support at hello@helpamart.com.
                       </p>
                     </div>
-                  ) : (
+                  ) : !isComplimentarySession ? (
                     <div className="space-y-3">
                       {holdCountdown && (
                         <p className="text-xs font-semibold text-[#263D31] bg-[#C8EF83]/35 border border-[#263D31]/15 rounded-xl px-3 py-2 flex items-center justify-between">
@@ -1024,7 +1129,7 @@ export default function BookingFlow() {
                         />
                       </label>
                     </div>
-                  )}
+                  ) : null}
 
                   {step === 'processing' && (
                     <p role="status" className="text-xs font-semibold text-ink flex items-center gap-2">
@@ -1038,18 +1143,19 @@ export default function BookingFlow() {
                       type="button"
                       onClick={confirmBooking}
                       disabled={
-                        !paymentsReady ||
                         isSelfBooking ||
                         step === 'processing' ||
                         submitting ||
                         checkingPrice ||
-                        phone.length !== 10
+                        (!isComplimentarySession && (!paymentsReady || phone.length !== 10))
                       }
                       className="btn-ink w-full !bg-[#191B18] hover:!bg-[#263D31] disabled:opacity-55 disabled:cursor-not-allowed"
                     >
                       {step === 'processing'
                         ? t('booking.confirming')
-                        : `Pay ${formatPrice(displayPriceCents, displayCurrency)} & Secure Session →`}
+                        : isComplimentarySession
+                          ? 'Confirm Complimentary Session →'
+                          : `Pay ${formatPrice(displayPriceCents, displayCurrency)} & Secure Session →`}
                     </button>
                     <button
                       type="button"
@@ -1066,7 +1172,9 @@ export default function BookingFlow() {
                 {/* Mobile sticky bottom payment action */}
                 <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-[#191B18]/12 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10.5px] text-[#60665F]">Total due</p>
+                    <p className="text-[10.5px] text-[#60665F]">
+                      {isComplimentarySession ? 'Session fee' : 'Total due'}
+                    </p>
                     <p className="text-lg font-display font-bold text-[#191B18] leading-tight">
                       {formatPrice(displayPriceCents, displayCurrency)}
                     </p>
@@ -1075,18 +1183,19 @@ export default function BookingFlow() {
                     type="button"
                     onClick={confirmBooking}
                     disabled={
-                      !paymentsReady ||
                       isSelfBooking ||
                       step === 'processing' ||
                       submitting ||
                       checkingPrice ||
-                      phone.length !== 10
+                      (!isComplimentarySession && (!paymentsReady || phone.length !== 10))
                     }
                     className="btn-ink !min-h-[46px] text-xs px-5 disabled:opacity-55"
                   >
                     {step === 'processing'
                       ? 'Securing…'
-                      : `Pay ${formatPrice(displayPriceCents, displayCurrency)} →`}
+                      : isComplimentarySession
+                        ? 'Confirm Session →'
+                        : `Pay ${formatPrice(displayPriceCents, displayCurrency)} →`}
                   </button>
                 </div>
               </div>

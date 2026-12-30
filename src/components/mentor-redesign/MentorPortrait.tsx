@@ -78,7 +78,11 @@ export function MentorPortrait({
         return
       }
 
-      if (cutoutSrc || /\.png(\?|$)/i.test(img.currentSrc)) {
+      if (cutoutSrc || /\/concierge\/.+\.(png|webp)(\?|$)/i.test(img.currentSrc)) {
+        setRenderMode('cutout')
+        return
+      }
+      if (/\.png(\?|$)/i.test(img.currentSrc)) {
         // Check image alpha on same-origin assets cleanly without CORS tainting
         try {
           const sameOrigin = new URL(img.currentSrc, window.location.href).origin === window.location.origin

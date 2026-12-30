@@ -194,12 +194,15 @@ export function MentorDiscoveryCard({
     mentor.company && mentor.company !== 'Sample Preview' ? mentor.company.trim() : ''
 
   const services = Array.isArray(mentor.services) ? mentor.services : []
+  const hasGenuineFree = services.some(s => s?.active !== false && s?.priceCents === 0)
   const rawPrice =
-    formatMentorStartingPrice(
-      mentor.startingPriceCents,
-      services.length || 1,
-      services[0]?.currency || 'INR',
-    ) ?? formatConfiguredPrice(mentor.startingPriceCents, services[0]?.currency || 'INR')
+    hasGenuineFree && mentor.startingPriceCents === 0
+      ? 'Complimentary'
+      : formatMentorStartingPrice(
+          mentor.startingPriceCents,
+          services.length || 1,
+          services[0]?.currency || 'INR',
+        ) ?? formatConfiguredPrice(mentor.startingPriceCents, services[0]?.currency || 'INR')
   const priceLabel =
     rawPrice || (previewMode ? 'Set price' : isDemo ? 'Sample' : 'View sessions')
 

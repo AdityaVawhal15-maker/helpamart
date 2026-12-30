@@ -38,6 +38,10 @@ const MentorAnalytics = lazyWithRetry(() => import('@/pages/mentor-dashboard/Men
 const MentorReview = lazyWithRetry(() => import('@/pages/admin/MentorReview'))
 const AdminMeet = lazyWithRetry(() => import('@/pages/admin/AdminMeet'))
 const AdminCareers = lazyWithRetry(() => import('@/pages/admin/AdminCareers'))
+const ConciergeOverviewPage = lazyWithRetry(() => import('@/pages/admin/concierge/ConciergeOverviewPage'))
+const ConciergeEditorPage = lazyWithRetry(() => import('@/pages/admin/concierge/ConciergeEditorPage'))
+const ConciergeWorkspacePage = lazyWithRetry(() => import('@/pages/admin/concierge/ConciergeWorkspacePage'))
+const ConciergeReviewPreviewPage = lazyWithRetry(() => import('@/pages/admin/concierge/ConciergeReviewPreviewPage'))
 const CoursesLanding = lazyWithRetry(() => import('@/pages/courses/CoursesLanding'))
 const AiCourseDetail = lazyWithRetry(() => import('@/pages/courses/AiCourseDetail'))
 const AiCourseRegister = lazyWithRetry(() => import('@/pages/courses/AiCourseRegister'))
@@ -151,6 +155,15 @@ export default function App() {
           <Route path="/mentor-dashboard/analytics" element={<Protected><MentorAnalytics /></Protected>} />
           <Route path="/admin/meet" element={<Protected admin><AdminMeet /></Protected>} />
           <Route path="/admin/careers" element={<Protected admin><AdminCareers /></Protected>} />
+          <Route path="/admin/mentor-concierge" element={<Protected admin><ConciergeOverviewPage /></Protected>} />
+          <Route path="/admin/mentor-concierge/new" element={<Protected admin><ConciergeEditorPage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId/edit" element={<Protected admin><ConciergeEditorPage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId/availability" element={<Protected admin><ConciergeWorkspacePage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId/bookings" element={<Protected admin><ConciergeWorkspacePage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId/notifications" element={<Protected admin><ConciergeWorkspacePage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId/preview" element={<Protected admin><ConciergeWorkspacePage /></Protected>} />
+          <Route path="/admin/mentor-concierge/:mentorId" element={<Protected admin><ConciergeWorkspacePage /></Protected>} />
+          <Route path="/concierge-review/:mentorId" element={<ConciergeReviewPreviewPage />} />
           <Route path="/admin" element={<Protected admin><MentorReview /></Protected>} />
           <Route path="/careers" element={<CareersLanding />} />
           <Route path="/careers/jobs" element={<CareersJobs />} />

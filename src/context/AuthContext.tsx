@@ -115,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Track the currently resolved user ID to prevent race conditions & duplicate loads
   const currentUserIdRef = useRef<string | null>(null)
   const inFlightSyncRef = useRef<Promise<void> | null>(null)
+  const claimAttemptedRef = useRef<string | null>(null)
 
   /**
    * Load user profile and associated mentor from Supabase DB, metadata, and local cache.
@@ -165,6 +166,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let resolvedMentor: Mentor | null = null
 
     // Try Supabase DB mentors table (source of truth for all mentors)
+    const mapMentorRow = (data: any): Mentor => ({
+      id: data.id,
+      slug: data.slug,
+      name: data.name || resolvedUser.name,
+      role: data.role || '',
+      company: data.company || '',
+      location: data.location || '',
+      intro: data.intro || '',
+      about: data.about || '',
+      photoUrl: data.photo_url || resolvedUser.photoUrl,
+      languages: safeParseArray(data.languages).length > 0 ? safeParseArray(data.languages) : ['English'],
+      languageDetails: Array.isArray(data.language_details) ? data.language_details : undefined,
+      yearsExperience: data.years_experience ?? null,
+      linkedinUrl: data.linkedin_url || null,
+      websiteUrl: data.website_url || null,
+      education: safeParseArray(data.education),
+      companies: safeParseArray(data.companies),
+      achievements: safeParseArray(data.achievements),
+      verificationState: data.verification_state,
+      isVerified: data.is_verified === true,
+      status: data.status || 'draft',
+      updatedAt: data.updated_at,
+      reviewRequestedAt: data.review_requested_at,
+      timezone: data.timezone || resolvedUser.timezone,
+      bufferMinutes: data.buffer_minutes ?? 15,
+      advanceDays: data.advance_days ?? 30,
+      minNoticeHours: data.min_notice_hours ?? 24,
+      maxBookingsPerDay: data.max_bookings_per_day ?? 4,
+      categories: safeParseArray(data.categories),
+      skills: safeParseArray(data.skills),
+      services: safeParseArray(data.services),
+      availability: safeParseArray(data.availability),
+      startingPriceCents: data.starting_price_cents ?? null,
+      availabilityPreview: data.availability_preview ?? null,
+      managementMode: data.management_mode || 'self_service',
+      availabilityConfirmationMode: data.availability_confirmation_mode || 'recurring',
+      complimentaryEnabled: data.complimentary_enabled === true,
+    })
+
     try {
       const { data, error } = await supabase
         .from('hm_mentors')
@@ -172,39 +212,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .eq('user_id', sbUser.id)
         .maybeSingle()
       if (!error && data) {
-        resolvedMentor = {
-          id: data.id,
-          slug: data.slug,
-          name: data.name || resolvedUser.name,
-          role: data.role || '',
-          company: data.company || '',
-          location: data.location || '',
-          intro: data.intro || '',
-          about: data.about || '',
-          photoUrl: data.photo_url || resolvedUser.photoUrl,
-          languages: safeParseArray(data.languages).length > 0 ? safeParseArray(data.languages) : ['English'],
-          languageDetails: Array.isArray(data.language_details) ? data.language_details : undefined,
-          yearsExperience: data.years_experience ?? null,
-          linkedinUrl: data.linkedin_url || null,
-          websiteUrl: data.website_url || null,
-          education: safeParseArray(data.education),
-          companies: safeParseArray(data.companies),
-          achievements: safeParseArray(data.achievements),
-          verificationState: data.verification_state, isVerified: data.is_verified === true,
-          status: data.status || 'draft',
-          updatedAt: data.updated_at,
-          reviewRequestedAt: data.review_requested_at,
-          timezone: data.timezone || resolvedUser.timezone,
-          bufferMinutes: data.buffer_minutes ?? 15,
-          advanceDays: data.advance_days ?? 30,
-          minNoticeHours: data.min_notice_hours ?? 24,
-          maxBookingsPerDay: data.max_bookings_per_day ?? 4,
-          categories: safeParseArray(data.categories),
-          skills: safeParseArray(data.skills),
-          services: safeParseArray(data.services),
-          availability: safeParseArray(data.availability),
-          startingPriceCents: data.starting_price_cents ?? null,
-          availabilityPreview: data.availability_preview ?? null,
+        resolvedMentor = mapMentorRow(data)
+      } else if (!error && !data && sbUser.email_confirmed_at && claimAttemptedRef.current !== sbUser.id) {
+        claimAttemptedRef.current = sbUser.id
+        try {
+          const { data: sessData } = await supabase.auth.getSession()
+          const accessToken = sessData?.session?.access_token
+          if (accessToken) {
+            const claimRes = await fetch('/api/book', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({ action: 'claim-mentor' }),
+            })
+            if (claimRes.ok) {
+              const claimJson = await claimRes.json().catch(() => ({}))
+              if (claimJson?.claimed) {
+                const { data: claimedRow } = await supabase
+                  .from('hm_mentors')
+                  .select('*')
+                  .eq('user_id', sbUser.id)
+                  .maybeSingle()
+                if (claimedRow) resolvedMentor = mapMentorRow(claimedRow)
+              }
+            }
+          }
+        } catch {
+          // Ignore network claim failures during offline/fixture tests
         }
       }
     } catch {}

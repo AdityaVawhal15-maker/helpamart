@@ -522,46 +522,116 @@ export default function MentorDashboard() {
             )}
           </section>
 
-          {/* 3. Earnings Summary Card (4 cols) */}
-          <section className="lg:col-span-4 rounded-[24px] border border-[#E6DFDA] bg-[#FFFFFF] p-6 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[#501C2B]">
-                  <IndianRupee className="h-4 w-4" aria-hidden="true" />
-                  <h2 className="font-display text-[17px] font-bold text-[#201E20]">Earnings (70%)</h2>
-                </div>
-                <div className="inline-flex rounded-xl bg-[#FAF7F2] border border-[#E6DFDA] p-0.5 text-[11.5px] font-semibold">
-                  {(['week', 'month', 'all'] as const).map(w => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setEarningsWindow(w)}
-                      className={`px-2.5 py-1 rounded-lg capitalize cursor-pointer transition-colors ${
-                        earningsWindow === w ? 'bg-[#501C2B] text-[#FAF7F2]' : 'text-[#615D60]'
-                      }`}
-                    >
-                      {w === 'all' ? 'All' : w}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* 3. Earnings OR Contextual Mentoring Impact Card (4 cols) */}
+          {(() => {
+            const isComplimentaryImpact =
+              mentor.complimentaryEnabled ||
+              (Array.isArray(mentor.services) &&
+                mentor.services.length > 0 &&
+                mentor.services.every(s => (s.priceCents ?? 0) === 0) &&
+                earningsMetrics.netCents === 0)
 
-              <p className="font-display text-[32px] font-bold text-[#201E20] mt-4 tabular-nums">
-                {formatInr(earningsMetrics.netCents, { showZeroDecimals: true })}
-              </p>
-              <p className="text-[12.5px] text-[#615D60] mt-1 tabular-nums">
-                From {earningsMetrics.count} paid session{earningsMetrics.count === 1 ? '' : 's'} · Gross{' '}
-                {formatInr(earningsMetrics.grossCents, { showZeroDecimals: true })}
-              </p>
-            </div>
+            if (isComplimentaryImpact) {
+              const allBookings = snapshot?.bookings || []
+              const uniqueLearners = new Set(
+                allBookings
+                  .filter(b => b.status === 'confirmed' || b.status === 'completed')
+                  .map(b => b.menteeName || b.id),
+              ).size
+              const totalMinutes = allBookings
+                .filter(b => b.status === 'confirmed' || b.status === 'completed')
+                .reduce((acc, b) => {
+                  const mins = b.endAt ? Math.round((Date.parse(b.endAt) - Date.parse(b.startAt)) / 60_000) : 30
+                  return acc + (Number.isFinite(mins) && mins > 0 ? mins : 30)
+                }, 0)
+              const hoursLabel = totalMinutes >= 60 ? `${(totalMinutes / 60).toFixed(1)} hrs` : `${totalMinutes} min`
 
-            <div className="pt-4 mt-4 border-t border-[#E6DFDA] flex items-center justify-between text-[13px]">
-              <span className="text-[#615D60]">70% mentor · 30% platform</span>
-              <Link to="/mentor-dashboard/earnings" className="font-semibold text-[#501C2B] hover:underline">
-                Full ledger →
-              </Link>
-            </div>
-          </section>
+              return (
+                <section className="lg:col-span-4 rounded-[24px] border border-[#E6DFDA] bg-[#FFFFFF] p-6 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[#501C2B]">
+                        <UserCheck className="h-4 w-4" aria-hidden="true" />
+                        <h2 className="font-display text-[17px] font-bold text-[#201E20]">Mentoring Impact</h2>
+                      </div>
+                      <span className="rounded-full bg-[#FAF7F2] border border-[#E6DFDA] px-2.5 py-0.5 text-[11px] font-semibold text-[#501C2B]">
+                        Complimentary
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 mt-4">
+                      <div>
+                        <p className="text-[11.5px] text-[#615D60]">Learners guided</p>
+                        <p className="font-display text-[28px] font-bold text-[#201E20] tabular-nums">
+                          {uniqueLearners}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11.5px] text-[#615D60]">1:1 time</p>
+                        <p className="font-display text-[28px] font-bold text-[#501C2B] tabular-nums">
+                          {hoursLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-[12.5px] text-[#615D60] mt-2 tabular-nums">
+                      {snapshot?.stats.upcoming ?? 0} upcoming · {snapshot?.stats.completed ?? 0} completed sessions
+                    </p>
+                  </div>
+
+                  <div className="pt-4 mt-4 border-t border-[#E6DFDA] flex items-center justify-between text-[13px]">
+                    <span className="text-[#615D60]">
+                      {mentor.availabilityConfirmationMode === 'weekly_confirmed' ? 'Weekly confirmed' : 'Impact-first mentoring'}
+                    </span>
+                    <Link to="/mentor-dashboard/bookings" className="font-semibold text-[#501C2B] hover:underline">
+                      View sessions →
+                    </Link>
+                  </div>
+                </section>
+              )
+            }
+
+            return (
+              <section className="lg:col-span-4 rounded-[24px] border border-[#E6DFDA] bg-[#FFFFFF] p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#501C2B]">
+                      <IndianRupee className="h-4 w-4" aria-hidden="true" />
+                      <h2 className="font-display text-[17px] font-bold text-[#201E20]">Earnings (70%)</h2>
+                    </div>
+                    <div className="inline-flex rounded-xl bg-[#FAF7F2] border border-[#E6DFDA] p-0.5 text-[11.5px] font-semibold">
+                      {(['week', 'month', 'all'] as const).map(w => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => setEarningsWindow(w)}
+                          className={`px-2.5 py-1 rounded-lg capitalize cursor-pointer transition-colors ${
+                            earningsWindow === w ? 'bg-[#501C2B] text-[#FAF7F2]' : 'text-[#615D60]'
+                          }`}
+                        >
+                          {w === 'all' ? 'All' : w}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="font-display text-[32px] font-bold text-[#201E20] mt-4 tabular-nums">
+                    {formatInr(earningsMetrics.netCents, { showZeroDecimals: true })}
+                  </p>
+                  <p className="text-[12.5px] text-[#615D60] mt-1 tabular-nums">
+                    From {earningsMetrics.count} paid session{earningsMetrics.count === 1 ? '' : 's'} · Gross{' '}
+                    {formatInr(earningsMetrics.grossCents, { showZeroDecimals: true })}
+                  </p>
+                </div>
+
+                <div className="pt-4 mt-4 border-t border-[#E6DFDA] flex items-center justify-between text-[13px]">
+                  <span className="text-[#615D60]">70% mentor · 30% platform</span>
+                  <Link to="/mentor-dashboard/earnings" className="font-semibold text-[#501C2B] hover:underline">
+                    Full ledger →
+                  </Link>
+                </div>
+              </section>
+            )
+          })()}
 
           {/* 4. Profile Performance Card (4 cols) */}
           <section className="lg:col-span-4 rounded-[24px] border border-[#E6DFDA] bg-[#FFFFFF] p-6 flex flex-col justify-between">

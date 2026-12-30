@@ -613,7 +613,12 @@ async function callMeetSpacesApi(
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({}),
+          body: JSON.stringify({
+            config: {
+              accessType: 'OPEN',
+              entryPointAccess: 'ALL',
+            },
+          }),
         },
         timeoutMs,
       )
@@ -781,5 +786,97 @@ export async function createGoogleMeetRoomWithRecovery(
       return await callMeetSpacesApi(freshToken.accessToken, opts)
     }
     throw err
+  }
+}
+
+export interface MeetOpenAccessOutcome {
+  configuredOpen: boolean
+  spaceName: string | null
+  accessType: 'OPEN' | 'TRUSTED_OR_POLICY_LIMITED' | 'SKIPPED'
+  detail?: string
+}
+
+/**
+ * Best-effort enforcement of OPEN knock-free admission on a created Google Meet link
+ * so both mentor and learner can join smoothly if the organizer account's host/domain policy allows it.
+ * Never fabricates URLs and never breaks booking confirmation if the Workspace policy disallows OPEN.
+ */
+export async function ensureMeetSpaceOpenAccess(
+  accessToken: string,
+  meetUrlOrCode: string | null | undefined,
+  opts: MeetRuntimeOptions = {},
+): Promise<MeetOpenAccessOutcome> {
+  if (typeof meetUrlOrCode !== 'string') {
+    return { configuredOpen: false, spaceName: null, accessType: 'SKIPPED', detail: 'Missing meeting URL' }
+  }
+  const match = meetUrlOrCode.trim().match(/(?:https:\/\/meet\.google\.com\/)?([a-z]{3}-[a-z]{4}-[a-z]{3})$/i)
+  if (!match) {
+    return { configuredOpen: false, spaceName: null, accessType: 'SKIPPED', detail: 'Invalid meeting code format' }
+  }
+  const code = match[1].toLowerCase()
+  const fetchImpl = opts.fetchImpl ?? globalThis.fetch
+  const timeoutMs = opts.timeoutMs ?? 6000
+  const prefix = opts.logPrefix ?? '[MEET]'
+  const reqTag = opts.requestId ? ` req=${opts.requestId}` : ''
+
+  try {
+    const getRes = await fetchWithTimeout(
+      fetchImpl,
+      `https://meet.googleapis.com/v2/spaces/${encodeURIComponent(code)}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+      timeoutMs,
+    )
+    if (!getRes.ok) {
+      return {
+        configuredOpen: false,
+        spaceName: null,
+        accessType: 'TRUSTED_OR_POLICY_LIMITED',
+        detail: `Meet space lookup returned HTTP ${getRes.status}.`,
+      }
+    }
+    const spaceObj = safeParseJson(await getRes.text().catch(() => ''))
+    const spaceName = typeof spaceObj?.name === 'string' ? spaceObj.name : null
+    if (!spaceName) {
+      return { configuredOpen: false, spaceName: null, accessType: 'TRUSTED_OR_POLICY_LIMITED', detail: 'Missing space resource name.' }
+    }
+
+    const patchRes = await fetchWithTimeout(
+      fetchImpl,
+      `https://meet.googleapis.com/v2/${spaceName}?updateMask=config.accessType,config.entryPointAccess`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          config: {
+            accessType: 'OPEN',
+            entryPointAccess: 'ALL',
+          },
+        }),
+      },
+      timeoutMs,
+    )
+    if (patchRes.ok) {
+      console.log(`${prefix}${reqTag} configured Meet accessType=OPEN`)
+      return { configuredOpen: true, spaceName, accessType: 'OPEN' }
+    }
+    return {
+      configuredOpen: false,
+      spaceName,
+      accessType: 'TRUSTED_OR_POLICY_LIMITED',
+      detail: `Organizer policy restricted open join (HTTP ${patchRes.status}).`,
+    }
+  } catch {
+    return {
+      configuredOpen: false,
+      spaceName: null,
+      accessType: 'TRUSTED_OR_POLICY_LIMITED',
+      detail: 'Meet space access configuration skipped on transient error.',
+    }
   }
 }

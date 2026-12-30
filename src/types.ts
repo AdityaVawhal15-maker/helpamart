@@ -33,6 +33,9 @@ export type MentorService = {
   currency: string
   format: string
   active?: boolean
+  isComplimentary?: boolean
+  discussionTopics?: string[]
+  preparationInstructions?: string | null
 }
 
 export type Mentor = {
@@ -71,6 +74,9 @@ export type Mentor = {
   availabilityPreview: string | null
   rating?: number
   reviewCount?: number
+  managementMode?: 'self_service' | 'admin_managed'
+  availabilityConfirmationMode?: 'recurring' | 'weekly_confirmed'
+  complimentaryEnabled?: boolean
 }
 
 export type Booking = {
@@ -96,4 +102,6 @@ export type Booking = {
   menteeName?: string
   sessionLanguage?: string
   notes?: string | null
+  isComplimentary?: boolean
+  discussionTopic?: string | null
 }

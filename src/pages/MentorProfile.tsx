@@ -46,6 +46,12 @@ function formatPriceLabel(priceCents: number | null | undefined, currency = 'INR
   return `${currency} ${amount}`
 }
 
+function mentorGivenName(fullName?: string | null): string {
+  const tokens = (fullName || '').trim().split(/\s+/).filter(Boolean)
+  const idx = tokens.findIndex(t => !/^(dr|prof|mr|mrs|ms|shri|sri)\.?$/i.test(t))
+  return tokens[idx >= 0 ? idx : 0] || 'Mentor'
+}
+
 const EASE = [0.22, 1, 0.36, 1] as const
 
 export default function MentorProfile() {
@@ -138,17 +144,34 @@ export default function MentorProfile() {
           return
         }
 
-        const { data: offers, error: offerError } = await supabase
+        let offers: any[] | null = null
+        const richOfferRes = await supabase
           .from('hm_mentor_services')
-          .select('id,title,description,duration_minutes,price_cents,currency,format')
+          .select('id,title,description,duration_minutes,price_cents,currency,format,is_complimentary,discussion_topics,preparation_instructions')
           .eq('mentor_id', data.id)
           .eq('active', true)
           .order('sort_order')
-        if (offerError) throw offerError
+        if (richOfferRes.error && ['42703', 'PGRST204'].includes(String(richOfferRes.error.code || ''))) {
+          const legacyOfferRes = await supabase
+            .from('hm_mentor_services')
+            .select('id,title,description,duration_minutes,price_cents,currency,format,preparation_instructions')
+            .eq('mentor_id', data.id)
+            .eq('active', true)
+            .order('sort_order')
+          if (legacyOfferRes.error) throw legacyOfferRes.error
+          offers = legacyOfferRes.data
+        } else if (richOfferRes.error) {
+          throw richOfferRes.error
+        } else {
+          offers = richOfferRes.data
+        }
         const services = (offers ?? []).map(s => ({
           ...s,
           durationMinutes: s.duration_minutes,
           priceCents: s.price_cents,
+          isComplimentary: s.is_complimentary === true,
+          discussionTopics: Array.isArray(s.discussion_topics) ? s.discussion_topics : [],
+          preparationInstructions: s.preparation_instructions ?? null,
         }))
         const prices = services
           .map((s: any) => (typeof s.priceCents === 'number' ? s.priceCents : null))
@@ -185,6 +208,9 @@ export default function MentorProfile() {
           availability: parseArr(data.availability),
           startingPriceCents: prices.length > 0 ? Math.min(...prices) : null,
           availabilityPreview: data.availability_preview ?? null,
+          managementMode: data.management_mode || 'self_service',
+          availabilityConfirmationMode: data.availability_confirmation_mode || 'recurring',
+          complimentaryEnabled: data.complimentary_enabled === true,
         }
 
         setMentor(loaded)
@@ -222,7 +248,15 @@ export default function MentorProfile() {
         if (!response.ok) throw Error()
         const { slots, priceCents } = await response.json()
         if (!controller.signal.aborted) setQuotedPrice(priceCents)
-        if (!controller.signal.aborted) setSlotData({ timezone, durationMinutes, slots })
+        if (!controller.signal.aborted) {
+          setSlotData({ timezone, durationMinutes, slots })
+          if (Array.isArray(slots) && slots.length > 0 && slots[0]?.day) {
+            const firstDt = new Date(`${slots[0].day}T12:00:00Z`)
+            if (!Number.isNaN(firstDt.getTime())) {
+              setCalMonth(new Date(firstDt.getUTCFullYear(), firstDt.getUTCMonth(), 1))
+            }
+          }
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setSlotData(null)
@@ -258,7 +292,8 @@ export default function MentorProfile() {
         )
 
   const startingPriceLabel =
-    typeof mentor.startingPriceCents === 'number' && mentor.startingPriceCents > 0
+    typeof mentor.startingPriceCents === 'number' &&
+    (mentor.startingPriceCents > 0 || (mentor.startingPriceCents === 0 && mentor.complimentaryEnabled))
       ? formatPriceLabel(mentor.startingPriceCents, mentor.services[0]?.currency || 'INR')
       : null
 
@@ -362,7 +397,7 @@ export default function MentorProfile() {
                     style={{ backgroundColor: accent.primary }}
                     className="inline-flex items-center gap-2 rounded-full px-5 min-h-[44px] text-[13.5px] font-display font-semibold text-white hover:opacity-92 active:scale-[0.98] transition-all cursor-pointer"
                   >
-                    <span>Book a session with {mentor.name.split(' ')[0]}</span>
+                    <span>Book a session with {mentorGivenName(mentor.name)}</span>
                     <ArrowDown className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
@@ -443,6 +478,7 @@ export default function MentorProfile() {
                   demoBookingConfirm={demoBookingConfirm}
                   onResetDemoConfirm={() => setDemoBookingConfirm(false)}
                   onBook={handleBook}
+                  weeklyConfirmedMode={mentor.availabilityConfirmationMode === 'weekly_confirmed'}
                 />
               </section>
             )}

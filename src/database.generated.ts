@@ -19,13 +19,16 @@ export interface DatabaseRows {
     calendar_status: string | null
     cashfree_order_id: string | null
     cashfree_payment_id: string | null
+    commission_rate_bps: number | null
     completed_at: string | null
     created_at: string
     currency: string
+    discussion_topic: string | null
     end_at: string
     expires_at: string | null
     id: string
     idempotency_key: string | null
+    is_complimentary: boolean
     is_historical_complimentary: boolean
     meet_claim: string | null
     meet_claimed_at: string | null
@@ -34,11 +37,14 @@ export interface DatabaseRows {
     mentee_id: string
     mentor_email: string | null
     mentor_id: string
+    mentor_share_cents: number | null
     notes: string | null
     paid_at: string | null
     payment_provider: string | null
     payment_status: string
+    platform_share_cents: number | null
     price_cents: number
+    pricing_version: string | null
     reminder_30_sent_at: string | null
     reminder_60_sent_at: string | null
     service_id: string
@@ -183,6 +189,78 @@ export interface DatabaseRows {
     post_id: string
     updated_at: string
   }
+  hm_concierge_slots: {
+    booking_id: string | null
+    confirmation_channel: string | null
+    confirmed_at: string | null
+    confirmed_by: string | null
+    created_at: string
+    end_at: string
+    id: string
+    mentor_id: string
+    note: string | null
+    service_id: string | null
+    slot_date: string
+    start_at: string
+    status: string
+    timezone: string
+    updated_at: string
+  }
+  hm_contact_enquiries: {
+    created_at: string
+    customer_email_status: string
+    email: string
+    email_normalized: string
+    expires_at: string
+    id: string
+    ip_hash: string | null
+    message: string
+    name: string
+    owner_email_status: string
+    reference_id: string
+    topic: string
+    updated_at: string
+  }
+  hm_course_registrations: {
+    ai_level: string
+    amount_cents: number
+    coding_experience: string
+    course_slug: string
+    course_title: string
+    created_at: string
+    currency: string
+    current_status: string
+    email: string
+    enrollment_status: string
+    full_name: string
+    id: string
+    institution: string | null
+    learning_objective: string
+    payment_status: string
+    phone: string | null
+    preferred_language: string
+    reference_id: string
+    review_notes: string | null
+    updated_at: string
+  }
+  hm_courses: {
+    campaign_headline: string | null
+    capacity: number | null
+    course_date: string | null
+    created_at: string
+    currency: string
+    delivery_mode: string | null
+    duration: string | null
+    id: string
+    instructor_name: string | null
+    level: string
+    price_cents: number
+    session_time: string | null
+    slug: string
+    status: string
+    title: string
+    updated_at: string
+  }
   hm_deliveries: {
     attempts: number
     audience: string
@@ -192,6 +270,49 @@ export interface DatabaseRows {
     recipient: string | null
     state: string
     updated_at: string
+  }
+  hm_email_circuit_breaker: {
+    id: string
+    last_error: string | null
+    last_error_code: string | null
+    opened_at: string | null
+    reason: string | null
+    state: string
+    updated_at: string
+  }
+  hm_email_queue: {
+    attempts: number
+    created_at: string
+    expires_at: string
+    html_body: string | null
+    id: string
+    idempotency_key: string
+    kind: string
+    last_error: string | null
+    last_error_code: string | null
+    max_attempts: number
+    next_retry_at: string
+    recipient_email: string
+    reference_id: string
+    reply_to: string | null
+    sent_at: string | null
+    status: string
+    subject: string
+    text_body: string | null
+    updated_at: string
+  }
+  hm_email_rate_limits: {
+    expires_at: string
+    hits: number
+    scope: string
+    window_started_at: string
+  }
+  hm_email_send_log: {
+    created_at: string
+    id: string
+    kind: string
+    reference_id: string
+    status: string
   }
   hm_events: {
     actor_id: string | null
@@ -244,6 +365,31 @@ export interface DatabaseRows {
     scope: string
     started_at: string
   }
+  hm_mentor_concierge_meta: {
+    claim_invited_at: string | null
+    claim_invited_by: string | null
+    claim_status: string
+    claimed_at: string | null
+    claimed_user_id: string | null
+    created_at: string
+    created_by: string | null
+    internal_notes: string | null
+    mentor_id: string
+    notification_email: string | null
+    original_photo_path: string | null
+    portrait_crop: Json
+    preferences: Json
+    preview_token_expires_at: string | null
+    preview_token_hash: string | null
+    preview_token_revoked_at: string | null
+    profile_approval_channel: string | null
+    profile_approval_note: string | null
+    profile_approval_state: string
+    profile_approved_at: string | null
+    profile_approved_by: string | null
+    updated_at: string
+    updated_by: string | null
+  }
   hm_mentor_earnings: {
     booking_id: string | null
     commission_cents: number
@@ -264,9 +410,11 @@ export interface DatabaseRows {
     created_at: string
     currency: string
     description: string
+    discussion_topics: string[]
     duration_minutes: number
     format: string
     id: string
+    is_complimentary: boolean
     languages: string[]
     mentor_id: string
     preparation_instructions: string | null
@@ -281,11 +429,14 @@ export interface DatabaseRows {
     advance_days: number
     archived_at: string | null
     availability: Json
+    availability_confirmation_mode: string
     availability_preview: string | null
     buffer_minutes: number
     categories: string[]
+    change_request_sections: string[]
     companies: string[]
     company: string
+    complimentary_enabled: boolean
     created_at: string
     education: string[]
     id: string
@@ -295,14 +446,20 @@ export interface DatabaseRows {
     languages: string[]
     linkedin_url: string | null
     location: string
+    management_mode: string
     max_bookings_per_day: number
     min_notice_hours: number
     name: string
     photo_url: string | null
+    policy_version: string | null
     price_max_cents: number | null
     price_min_cents: number | null
     profile_view_count: number
     published_at: string | null
+    rejection_reason: string | null
+    revenue_agreement_accepted_at: string | null
+    revenue_agreement_rate_bps: number | null
+    revenue_agreement_version: string | null
     review_requested_at: string | null
     role: string
     services: Json
@@ -312,7 +469,7 @@ export interface DatabaseRows {
     status: string
     timezone: string
     updated_at: string
-    user_id: string
+    user_id: string | null
     verification_state: string
     website_url: string | null
     years_experience: number | null
@@ -396,6 +553,16 @@ export interface DatabaseRows {
     status: string
     total_cents: number
     updated_at: string
+  }
+  hm_platform_settings: {
+    id: string
+    max_session_price_cents: number
+    mentor_share_bps: number
+    min_session_price_cents: number
+    platform_share_bps: number
+    revenue_policy_version: string
+    updated_at: string
+    updated_by: string | null
   }
   hm_profile_views: {
     created_at: string

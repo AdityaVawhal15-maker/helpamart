@@ -265,7 +265,7 @@ export async function sweepUpcomingBookingReminders(
       .from('hm_bookings')
       .select('id,mentor_id,mentee_id,mentor_email,student_email,service_title,start_at,end_at,timezone,meet_link,status,payment_status')
       .in('status', ['confirmed', 'completed'])
-      .eq('payment_status', 'completed')
+      .in('payment_status', ['completed', 'not_required'])
       .gte('end_at', fromIso)
       .lte('start_at', toIso)
       .limit(50)
@@ -274,19 +274,23 @@ export async function sweepUpcomingBookingReminders(
       checked = data.length
       const mentorIds = [...new Set(data.map((r: any) => r.mentor_id).filter(Boolean))]
       const menteeIds = [...new Set(data.map((r: any) => r.mentee_id).filter(Boolean))]
-      const [mentorsRes, profilesRes] = await Promise.all([
+      const [mentorsRes, profilesRes, metaRes] = await Promise.all([
         mentorIds.length ? db.from('hm_mentors').select('id,name').in('id', mentorIds) : Promise.resolve({ data: [] as any[] }),
         menteeIds.length ? db.from('hm_profiles').select('id,full_name').in('id', menteeIds) : Promise.resolve({ data: [] as any[] }),
+        mentorIds.length
+          ? db.from('hm_mentor_concierge_meta').select('mentor_id,notification_email').in('mentor_id', mentorIds).then(r => r, () => ({ data: [] as any[] }))
+          : Promise.resolve({ data: [] as any[] }),
       ])
       const mentorNames = new Map((mentorsRes.data || []).map((m: any) => [m.id, m.name || 'Mentor']))
       const menteeNames = new Map((profilesRes.data || []).map((p: any) => [p.id, p.full_name || 'Learner']))
+      const conciergeEmails = new Map(((metaRes as any).data || []).map((c: any) => [c.mentor_id, c.notification_email || null]))
       for (const row of data as any[]) {
         const result = await enqueueBookingReminders(
           db,
           {
             bookingId: row.id,
             mentorName: mentorNames.get(row.mentor_id) || 'Mentor',
-            mentorEmail: row.mentor_email || null,
+            mentorEmail: row.mentor_email || conciergeEmails.get(row.mentor_id) || null,
             menteeName: menteeNames.get(row.mentee_id) || 'Learner',
             menteeEmail: row.student_email || null,
             serviceTitle: row.service_title || '1:1 Mentorship Session',

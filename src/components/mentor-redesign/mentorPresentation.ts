@@ -207,7 +207,7 @@ export function formatStartingPriceLabel(
   currency = 'INR',
   hasGenuineFree = false,
 ): string | null {
-  if (hasGenuineFree && priceCents === 0) return 'Free'
+  if (hasGenuineFree && priceCents === 0) return 'Complimentary'
   const formatted = formatMentorStartingPrice(priceCents ?? null, serviceCount || 1, currency)
   if (formatted) return formatted
   if (typeof priceCents === 'number' && priceCents > 0) {

@@ -26,6 +26,8 @@ export interface CalendarBookingInput {
   timezone: string
   notes?: string | null
   sessionLanguage?: string | null
+  discussionTopic?: string | null
+  hideGuestEmails?: boolean
 }
 
 export interface CalendarEventOutcome {
@@ -98,6 +100,7 @@ function buildDescription(input: CalendarBookingInput): string {
     `Duration: ${durationMinutes} min`,
   ]
   if (input.sessionLanguage) lines.push(`Language: ${input.sessionLanguage}`)
+  if (input.discussionTopic) lines.push(`Topic Focus: ${input.discussionTopic}`)
   lines.push('', 'Manage your booking:', 'https://helpamart.com/dashboard/bookings')
   return lines.join('\n')
 }
@@ -160,7 +163,7 @@ export async function upsertBookingCalendarEvent(
     },
     guestsCanInviteOthers: false,
     guestsCanModify: false,
-    guestsCanSeeOtherGuests: true,
+    guestsCanSeeOtherGuests: input.hideGuestEmails === false,
     reminders: {
       useDefault: false,
       overrides: [

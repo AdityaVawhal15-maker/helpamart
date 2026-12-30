@@ -183,6 +183,22 @@ export default function Bookings() {
     }
     if (!window.confirm('Cancel this session?')) return
     try {
+      const { data: sess } = await supabase.auth.getSession()
+      if (sess.session?.access_token && booking.priceCents === 0) {
+        const res = await fetch('/api/book', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sess.session.access_token}`,
+          },
+          body: JSON.stringify({ action: 'cancel', bookingId: booking.id }),
+        })
+        if (res.ok) {
+          setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, status: 'cancelled' } : b))
+          toast('Booking cancelled and calendar updated.', 'success')
+          return
+        }
+      }
       const { error } = await supabase
         .from('hm_bookings')
         .update({ status: 'cancelled', updated_at: new Date().toISOString() })

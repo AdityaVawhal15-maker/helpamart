@@ -6,12 +6,14 @@ import {
   GoogleMeetError,
   MEET_CALENDAR_SCOPE,
   createGoogleMeetRoomWithRecovery,
+  ensureMeetSpaceOpenAccess,
   getGoogleAccessToken,
   isValidMeetUrl,
   resolveCentralMeetCredentials,
 } from './_googleMeet.js'
 import { upsertBookingCalendarEvent } from './_googleCalendar.js'
 import { enqueueBookingReminders } from './_reminders.js'
+import { sendConciergeBookingNotifications } from './_conciergeEmails.js'
 
 function escapeText(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -372,23 +374,77 @@ export async function finalize(
   requestId: string,
   opts: { allowAdminRetry?: boolean } = {},
 ) {
-  let bookingQuery = db.from('hm_bookings')
-    .select('id,mentee_id,mentor_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,calendar_event_id,calendar_status,notes,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency')
+  let booking: any = null
+  const richBooking = db
+    .from('hm_bookings')
+    .select(
+      'id,mentee_id,mentor_id,service_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,calendar_event_id,calendar_status,notes,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency,is_complimentary,discussion_topic',
+    )
     .eq('id', bookingId)
-  if (!opts.allowAdminRetry) {
-    if (!userId) throw Error('Unavailable')
-    bookingQuery = bookingQuery.eq('mentee_id', userId)
+  const { data: richRow, error: richErr } = await (opts.allowAdminRetry
+    ? richBooking.maybeSingle()
+    : richBooking.eq('mentee_id', userId || '').maybeSingle())
+
+  if (richErr && ['42703', 'PGRST204'].includes(String(richErr.code || ''))) {
+    const legacyBooking = db
+      .from('hm_bookings')
+      .select(
+        'id,mentee_id,mentor_id,service_id,mentor_email,student_email,service_title,start_at,end_at,timezone,price_cents,payment_status,status,meet_link,calendar_event_id,calendar_status,notes,session_language,cashfree_order_id,cashfree_payment_id,payment_provider,currency',
+      )
+      .eq('id', bookingId)
+    const { data: legacyRow, error: legacyErr } = await (opts.allowAdminRetry
+      ? legacyBooking.maybeSingle()
+      : legacyBooking.eq('mentee_id', userId || '').maybeSingle())
+    if (legacyErr) throw legacyErr
+    booking = legacyRow ? { ...legacyRow, is_complimentary: false, discussion_topic: null } : null
+  } else {
+    if (richErr) throw richErr
+    booking = richRow
   }
-  const { data: booking, error } = await bookingQuery.maybeSingle()
-  if (error) throw error
-  if (!booking || !['confirmed','pending','paid_pending_meeting'].includes(booking.status)) throw Error('Unavailable')
+
+  if (!booking) throw Error('Unavailable')
+  const isComplimentary =
+    booking.is_complimentary === true &&
+    booking.payment_provider === 'complimentary' &&
+    booking.payment_status === 'not_required' &&
+    booking.price_cents === 0
+
+  const validStates = isComplimentary
+    ? ['reserved', 'confirmed', 'pending', 'paid_pending_meeting']
+    : ['confirmed', 'pending', 'paid_pending_meeting']
+  if (!validStates.includes(booking.status)) throw Error('Unavailable')
   const ownerId = booking.mentee_id
-  // Every booking must be paid — no free sessions
-  if (booking.payment_status !== 'completed') throw Error('Unverified')
-  const { data: mentor, error: mentorError } = await db.from('hm_mentors').select('name,user_id,photo_url').eq('id', booking.mentor_id).maybeSingle()
-  if (mentorError || !mentor) throw Error('Mentor lookup failed')
+  if (!isComplimentary && booking.payment_status !== 'completed') throw Error('Unverified')
+
+  let mentor: any = null
+  const richMentor = await db
+    .from('hm_mentors')
+    .select('name,role,user_id,photo_url,management_mode,complimentary_enabled')
+    .eq('id', booking.mentor_id)
+    .maybeSingle()
+  if (richMentor.error && ['42703', 'PGRST204'].includes(String(richMentor.error.code || ''))) {
+    const legacyMentor = await db
+      .from('hm_mentors')
+      .select('name,role,user_id,photo_url')
+      .eq('id', booking.mentor_id)
+      .maybeSingle()
+    if (legacyMentor.error || !legacyMentor.data) throw Error('Mentor lookup failed')
+    mentor = { ...legacyMentor.data, management_mode: 'self_service', complimentary_enabled: false }
+  } else {
+    if (richMentor.error || !richMentor.data) throw Error('Mentor lookup failed')
+    mentor = richMentor.data
+  }
   const mentorName = mentor?.name || 'Mentor'
   const mentorPhoto = mentor?.photo_url || null
+  let effectiveMentorEmail: string | null = booking.mentor_email || null
+  if (!effectiveMentorEmail && mentor.management_mode === 'admin_managed') {
+    const { data: metaEmail } = await db
+      .from('hm_mentor_concierge_meta')
+      .select('notification_email')
+      .eq('mentor_id', booking.mentor_id)
+      .maybeSingle()
+    effectiveMentorEmail = metaEmail?.notification_email || null
+  }
   const result = (meetUrl: string, calendarStatus: string | null = booking.calendar_status ?? null) => ({ booking: {
     id: bookingId, mentorName, startAt: booking.start_at, endAt: booking.end_at,
     meetUrl, meetLink: meetUrl, priceCents: booking.price_cents, currency: 'INR',
@@ -397,11 +453,25 @@ export async function finalize(
   } })
   if (isValidMeetUrl(booking.meet_link) && booking.status === 'confirmed') return result(booking.meet_link)
   if (Date.parse(booking.start_at) <= Date.now()) throw Error('Past booking')
-  // Verify payment with Cashfree before finalizing
-  if (booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id || !booking.cashfree_payment_id)
-    throw Error('Payment verification required')
-  const paid = await successfulPayment(booking.cashfree_order_id, booking.price_cents, booking.currency)
-  if (!paid || String(paid.cf_payment_id) !== booking.cashfree_payment_id) throw Error('Payment verification required')
+
+  if (isComplimentary) {
+    const { data: svcCheck } = await db
+      .from('hm_mentor_services')
+      .select('id,is_complimentary,price_cents')
+      .eq('id', booking.service_id)
+      .eq('mentor_id', booking.mentor_id)
+      .eq('active', true)
+      .maybeSingle()
+    if (!mentor.complimentary_enabled || !svcCheck?.is_complimentary || svcCheck.price_cents !== 0) {
+      throw Error('Complimentary verification failed')
+    }
+  } else {
+    // Verify payment with Cashfree before finalizing paid bookings
+    if (booking.payment_provider !== 'cashfree' || !booking.cashfree_order_id || !booking.cashfree_payment_id)
+      throw Error('Payment verification required')
+    const paid = await successfulPayment(booking.cashfree_order_id, booking.price_cents, booking.currency)
+    if (!paid || String(paid.cf_payment_id) !== booking.cashfree_payment_id) throw Error('Payment verification required')
+  }
   const claim = crypto.randomUUID()
   const { data: winner, error: lockError } = await db.from('hm_bookings')
     .update({ meet_claim: claim, meet_claimed_at: new Date().toISOString() })
@@ -418,7 +488,7 @@ export async function finalize(
     if (credentials.ok === false) throw Error(credentials.code)
     const tokenInfo = await getGoogleAccessToken(credentials.credentials, db, { requestId, forceRefresh: false })
     const scopes = tokenInfo.grantedScope ? tokenInfo.grantedScope.split(/\s+/) : []
-    const canUseCalendar = scopes.includes(MEET_CALENDAR_SCOPE) && !!booking.mentor_email && !!booking.student_email
+    const canUseCalendar = scopes.includes(MEET_CALENDAR_SCOPE) && !!effectiveMentorEmail && !!booking.student_email
     if (canUseCalendar) {
       const { data: studentProfile } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
       const cal = await upsertBookingCalendarEvent(
@@ -427,7 +497,7 @@ export async function finalize(
           bookingId,
           serviceTitle: booking.service_title || '1:1 Mentorship Session',
           mentorName,
-          mentorEmail: booking.mentor_email!,
+          mentorEmail: effectiveMentorEmail!,
           studentName: studentProfile?.full_name || 'Student',
           studentEmail: booking.student_email!,
           startAt: booking.start_at,
@@ -435,6 +505,8 @@ export async function finalize(
           timezone: booking.timezone,
           notes: booking.notes || null,
           sessionLanguage: booking.session_language || null,
+          discussionTopic: booking.discussion_topic || null,
+          hideGuestEmails: true,
         },
         { requestId },
       )
@@ -453,6 +525,8 @@ export async function finalize(
       created = true
       meetUrl = cal.meetUrl
       calendarStatus = 'created'
+      const openAccess = await ensureMeetSpaceOpenAccess(tokenInfo.accessToken, meetUrl, { requestId })
+      if (openAccess.spaceName) spaceName = openAccess.spaceName
     } else {
       const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
       created = true
@@ -483,6 +557,46 @@ export async function finalize(
     }).eq('id', bookingId).eq('meet_claim', claim).is('meet_link', null)
     if (releaseError) console.error('[FINALIZE] claim recovery required', { requestId })
     throw failure
+  }
+  const isConcierge = isComplimentary || mentor.management_mode === 'admin_managed'
+  if (isConcierge) {
+    try {
+      const { data: student } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
+      const menteeName = student?.full_name || 'Learner'
+      await Promise.allSettled([
+        sendConciergeBookingNotifications(db, {
+          bookingId,
+          mentorName,
+          mentorRole: mentor.role || undefined,
+          mentorEmail: effectiveMentorEmail || booking.mentor_email,
+          menteeName,
+          menteeEmail: booking.student_email,
+          serviceTitle: booking.service_title || '1:1 Mentorship Session',
+          startAt: booking.start_at,
+          endAt: booking.end_at,
+          timezone: booking.timezone,
+          meetUrl,
+          discussionTopic: booking.discussion_topic || null,
+          sessionLanguage: booking.session_language || null,
+          notes: booking.notes || null,
+        }),
+        enqueueBookingReminders(db, {
+          bookingId,
+          mentorName,
+          mentorEmail: effectiveMentorEmail || booking.mentor_email,
+          menteeName,
+          menteeEmail: booking.student_email,
+          serviceTitle: booking.service_title || '1:1 Mentorship Session',
+          startAt: booking.start_at,
+          endAt: booking.end_at,
+          timezone: booking.timezone,
+          meetUrl,
+        }),
+      ])
+    } catch {
+      console.error('[FINALIZE] concierge delivery failed', { requestId })
+    }
+    return result(meetUrl, calendarStatus)
   }
   if(process.env.HELPAMART_OPERATIONS==='enabled') return result(meetUrl, calendarStatus)
   try {

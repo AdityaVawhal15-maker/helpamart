@@ -65,6 +65,7 @@ grep -q 'Slot unavailable' "$dbdir/a" "$dbdir/b"
 echo "Concurrent booking test passed"
 run_sql tests/db/operations.sql
 run_sql tests/db/financial.sql
+run_sql tests/db/concierge.sql
 if [[ "${1:-}" == --load ]]; then
   run_sql tests/db/performance.sql
   pgbench -n -f tests/db/read.pgbench -c 8 -j 4 -T 8 postgres

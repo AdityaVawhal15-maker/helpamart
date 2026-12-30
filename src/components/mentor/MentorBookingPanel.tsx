@@ -45,6 +45,7 @@ export interface MentorBookingPanelProps {
   demoBookingConfirm: boolean
   onResetDemoConfirm: () => void
   onBook: () => void
+  weeklyConfirmedMode?: boolean
 }
 
 /**
@@ -75,6 +76,7 @@ export function MentorBookingPanel({
   demoBookingConfirm,
   onResetDemoConfirm,
   onBook,
+  weeklyConfirmedMode = false,
 }: MentorBookingPanelProps) {
   const reduceMotion = useReducedMotion()
   const availableDates = new Set(slots?.map(s => s.day) ?? [])
@@ -203,11 +205,17 @@ export function MentorBookingPanel({
           <div className="rounded-xl bg-[#FAF9F6] border border-[#E5E7E8] p-7 text-center">
             <Calendar className="h-7 w-7 text-[#59636E] mx-auto mb-2.5" aria-hidden="true" />
             <p className="text-[14px] font-semibold text-[#161B22]">
-              {slots ? 'No open slots right now.' : 'Could not load availability.'}
+              {slots
+                ? weeklyConfirmedMode
+                  ? 'New slots will be announced soon.'
+                  : 'No open slots right now.'
+                : 'Could not load availability.'}
             </p>
             <p className="mt-1 text-[12.5px] text-[#59636E]">
               {slots
-                ? 'This mentor has not opened booking windows for the selected period.'
+                ? weeklyConfirmedMode
+                  ? 'Dates open weekly as confirmed with the mentor. Please check back shortly.'
+                  : 'This mentor has not opened booking windows for the selected period.'
                 : 'Please refresh the page to try again.'}
             </p>
           </div>
