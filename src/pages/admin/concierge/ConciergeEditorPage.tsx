@@ -49,18 +49,32 @@ export default function ConciergeEditorPage() {
   const [timezone, setTimezone] = useState('Asia/Kolkata')
   const [complimentaryEnabled, setComplimentaryEnabled] = useState(true)
   const [availabilityMode, setAvailabilityMode] = useState<'weekly_confirmed' | 'recurring'>('weekly_confirmed')
-  const [serviceId, setServiceId] = useState<string | undefined>(undefined)
-  const [serviceTitle, setServiceTitle] = useState('1:1 Executive Guidance & Strategy Conversation')
-  const [serviceDescription, setServiceDescription] = useState(
-    'A focused, honest 30-minute conversation covering decisions, startups, personal growth, and clarity.',
-  )
-  const [durationMinutes, setDurationMinutes] = useState(30)
-  const [priceRupees, setPriceRupees] = useState(0)
+  const [offerings, setOfferings] = useState<Array<{
+    id?: string
+    title: string
+    description: string
+    durationMinutes: number
+    priceRupees: number
+  }>>([
+    {
+      title: '1:1 Executive Guidance & Strategy Conversation',
+      description: 'A focused, honest 30-minute conversation covering decisions, startups, personal growth, and clarity.',
+      durationMinutes: 30,
+      priceRupees: 0,
+    },
+  ])
   const [discussionTopics, setDiscussionTopics] = useState<string[]>(DEFAULT_TOPICS)
   const [customTopic, setCustomTopic] = useState('')
   const [prepInstructions, setPrepInstructions] = useState(
     'What is the main question or decision you would like to discuss?',
   )
+
+  const primaryOffering = offerings[0] || {
+    title: '1:1 Executive Guidance & Strategy Conversation',
+    description: '',
+    durationMinutes: 30,
+    priceRupees: 0,
+  }
 
   const [bufferMinutes, setBufferMinutes] = useState(0)
   const [minNoticeHours, setMinNoticeHours] = useState(4)
@@ -119,15 +133,19 @@ export default function ConciergeEditorPage() {
         setMaxBookingsPerDay(m.max_bookings_per_day ?? 4)
         setCurrentPhotoUrl(m.photo_url || null)
 
-        const svc = m.services?.[0]
-        if (svc) {
-          setServiceId(svc.id)
-          setServiceTitle(svc.title || '')
-          setServiceDescription(svc.description || '')
-          setDurationMinutes(svc.duration_minutes || 30)
-          setPriceRupees(svc.is_complimentary ? 0 : Math.round((svc.price_cents || 0) / 100))
-          setDiscussionTopics(svc.discussion_topics?.length ? svc.discussion_topics : m.skills || DEFAULT_TOPICS)
-          setPrepInstructions(svc.preparation_instructions || '')
+        if (Array.isArray(m.services) && m.services.length > 0) {
+          const first = m.services[0]
+          setOfferings(
+            m.services.map(s => ({
+              id: s.id,
+              title: s.title || '',
+              description: s.description || '',
+              durationMinutes: s.duration_minutes || 30,
+              priceRupees: s.is_complimentary ? 0 : Math.round((s.price_cents || 0) / 100),
+            })),
+          )
+          setDiscussionTopics(first.discussion_topics?.length ? first.discussion_topics : m.skills || DEFAULT_TOPICS)
+          setPrepInstructions(first.preparation_instructions || '')
         }
         if (detail.conciergeMeta) {
           setNotificationEmail(detail.conciergeMeta.notificationEmail || '')
@@ -151,7 +169,26 @@ export default function ConciergeEditorPage() {
   }, [mentorId])
 
   const liveMentorPreview = useMemo(() => {
-    const priceCents = complimentaryEnabled ? 0 : Math.max(49, priceRupees || 49) * 100
+    const mappedServices = offerings.map((o, idx) => {
+      const pCents = complimentaryEnabled ? 0 : Math.max(49, o.priceRupees || 49) * 100
+      return {
+        id: o.id || `preview-svc-${idx}`,
+        title: o.title || '1:1 Guidance Session',
+        description: o.description,
+        durationMinutes: o.durationMinutes,
+        priceCents: pCents,
+        currency: 'INR',
+        format: 'online',
+        isComplimentary: complimentaryEnabled,
+        discussionTopics,
+        preparationInstructions: prepInstructions || null,
+      }
+    })
+    const priceCents = mappedServices.length
+      ? Math.min(...mappedServices.map(s => s.priceCents))
+      : complimentaryEnabled
+        ? 0
+        : 4900
     return {
       id: mentorId || 'concierge-draft-preview',
       slug: slug || 'concierge-preview',
@@ -166,20 +203,7 @@ export default function ConciergeEditorPage() {
       categories,
       skills,
       startingPriceCents: priceCents,
-      services: [
-        {
-          id: serviceId || 'preview-svc',
-          title: serviceTitle || '1:1 Guidance Session',
-          description: serviceDescription,
-          durationMinutes,
-          priceCents,
-          currency: 'INR',
-          format: 'online',
-          isComplimentary: complimentaryEnabled,
-          discussionTopics,
-          preparationInstructions: prepInstructions || null,
-        },
-      ],
+      services: mappedServices,
     }
   }, [
     mentorId,
@@ -196,11 +220,7 @@ export default function ConciergeEditorPage() {
     categories,
     skills,
     complimentaryEnabled,
-    priceRupees,
-    serviceId,
-    serviceTitle,
-    serviceDescription,
-    durationMinutes,
+    offerings,
     discussionTopics,
     prepInstructions,
   ])
@@ -230,7 +250,22 @@ export default function ConciergeEditorPage() {
     }
     setSaving(true)
     try {
-      const priceCents = complimentaryEnabled ? 0 : Math.max(49, priceRupees || 49) * 100
+      const servicesPayload = offerings
+        .map(o => ({
+          ...(o.id ? { id: o.id } : {}),
+          title: o.title.trim() || '1:1 Guidance Session',
+          description: o.description.trim(),
+          durationMinutes: o.durationMinutes,
+          priceCents: complimentaryEnabled ? 0 : Math.max(49, o.priceRupees || 49) * 100,
+          currency: 'INR',
+          format: 'online',
+          active: true,
+          isComplimentary: complimentaryEnabled,
+          discussionTopics,
+          preparationInstructions: prepInstructions.trim() || null,
+        }))
+        .filter(s => s.title.length > 0)
+
       const payload = {
         ...(isEditing ? { mentorId } : {}),
         slug: slug.trim() || undefined,
@@ -257,21 +292,7 @@ export default function ConciergeEditorPage() {
         maxBookingsPerDay,
         availabilityPreview:
           availabilityMode === 'weekly_confirmed' ? 'Weekly confirmed' : defaultScheduleLabel.slice(0, 32),
-        services: [
-          {
-            ...(serviceId ? { id: serviceId } : {}),
-            title: serviceTitle.trim() || '1:1 Guidance Session',
-            description: serviceDescription.trim(),
-            durationMinutes,
-            priceCents,
-            currency: 'INR',
-            format: 'online',
-            active: true,
-            isComplimentary: complimentaryEnabled,
-            discussionTopics,
-            preparationInstructions: prepInstructions.trim() || null,
-          },
-        ],
+        services: servicesPayload,
         notificationEmail: notificationEmail.trim().toLowerCase() || null,
         internalNotes: internalNotes.trim() || null,
         portraitCrop,
@@ -607,7 +628,9 @@ export default function ConciergeEditorPage() {
                     checked={complimentaryEnabled}
                     onChange={e => {
                       setComplimentaryEnabled(e.target.checked)
-                      if (e.target.checked) setPriceRupees(0)
+                      if (e.target.checked) {
+                        setOfferings(prev => prev.map(item => ({ ...item, priceRupees: 0 })))
+                      }
                     }}
                     className="accent-[#501C2B] w-4 h-4"
                   />
@@ -615,64 +638,129 @@ export default function ConciergeEditorPage() {
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="hmc-svc-title" className="block text-xs font-semibold text-[#615D60] mb-1.5">
-                    Session title
-                  </label>
-                  <input
-                    id="hmc-svc-title"
-                    className="hmc-field"
-                    value={serviceTitle}
-                    onChange={e => setServiceTitle(e.target.value)}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="hmc-duration" className="block text-xs font-semibold text-[#615D60] mb-1.5">
-                      Duration (min)
-                    </label>
-                    <select
-                      id="hmc-duration"
-                      className="hmc-field"
-                      value={durationMinutes}
-                      onChange={e => setDurationMinutes(Number(e.target.value))}
-                    >
-                      {[15, 30, 45, 60, 90].map(m => (
-                        <option key={m} value={m}>
-                          {m} min
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="hmc-price" className="block text-xs font-semibold text-[#615D60] mb-1.5">
-                      Fee (INR)
-                    </label>
-                    <input
-                      id="hmc-price"
-                      type="number"
-                      min={complimentaryEnabled ? 0 : 49}
-                      disabled={complimentaryEnabled}
-                      className="hmc-field disabled:bg-[#F3EDE6] disabled:text-[#501C2B] font-semibold"
-                      value={complimentaryEnabled ? 0 : priceRupees}
-                      onChange={e => setPriceRupees(Number(e.target.value))}
-                    />
-                  </div>
-                </div>
-              </div>
+              <div className="space-y-3">
+                {offerings.map((item, idx) => (
+                  <div
+                    key={item.id || `offering-${idx}`}
+                    className="rounded-2xl border border-[#E5DDD5] bg-[#FAF7F2]/60 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#501C2B]">
+                        Offering {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      {offerings.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setOfferings(prev => prev.filter((_, i) => i !== idx))}
+                          className="text-xs font-semibold text-[#991B1B] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
 
-              <div>
-                <label htmlFor="hmc-svc-desc" className="block text-xs font-semibold text-[#615D60] mb-1.5">
-                  Session description
-                </label>
-                <textarea
-                  id="hmc-svc-desc"
-                  rows={2}
-                  className="hmc-field !min-h-[68px] py-2"
-                  value={serviceDescription}
-                  onChange={e => setServiceDescription(e.target.value)}
-                />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor={`hmc-svc-title-${idx}`} className="block text-xs font-semibold text-[#615D60] mb-1.5">
+                          Session title
+                        </label>
+                        <input
+                          id={`hmc-svc-title-${idx}`}
+                          className="hmc-field"
+                          value={item.title}
+                          onChange={e =>
+                            setOfferings(prev =>
+                              prev.map((row, i) => (i === idx ? { ...row, title: e.target.value } : row)),
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor={`hmc-duration-${idx}`} className="block text-xs font-semibold text-[#615D60] mb-1.5">
+                            Duration (min)
+                          </label>
+                          <select
+                            id={`hmc-duration-${idx}`}
+                            className="hmc-field"
+                            value={item.durationMinutes}
+                            onChange={e =>
+                              setOfferings(prev =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, durationMinutes: Number(e.target.value) } : row,
+                                ),
+                              )
+                            }
+                          >
+                            {[15, 30, 45, 60, 90].map(m => (
+                              <option key={m} value={m}>
+                                {m} min
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={`hmc-price-${idx}`} className="block text-xs font-semibold text-[#615D60] mb-1.5">
+                            Fee (INR)
+                          </label>
+                          <input
+                            id={`hmc-price-${idx}`}
+                            type="number"
+                            min={complimentaryEnabled ? 0 : 49}
+                            disabled={complimentaryEnabled}
+                            className="hmc-field disabled:bg-[#F3EDE6] disabled:text-[#501C2B] font-semibold"
+                            value={complimentaryEnabled ? 0 : item.priceRupees}
+                            onChange={e =>
+                              setOfferings(prev =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, priceRupees: Number(e.target.value) } : row,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor={`hmc-svc-desc-${idx}`} className="block text-xs font-semibold text-[#615D60] mb-1.5">
+                        Session description
+                      </label>
+                      <textarea
+                        id={`hmc-svc-desc-${idx}`}
+                        rows={2}
+                        className="hmc-field !min-h-[68px] py-2"
+                        value={item.description}
+                        onChange={e =>
+                          setOfferings(prev =>
+                            prev.map((row, i) => (i === idx ? { ...row, description: e.target.value } : row)),
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                {offerings.length < 6 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOfferings(prev => [
+                        ...prev,
+                        {
+                          title: '',
+                          description: '',
+                          durationMinutes: primaryOffering.durationMinutes || 30,
+                          priceRupees: complimentaryEnabled ? 0 : primaryOffering.priceRupees,
+                        },
+                      ])
+                    }
+                    className="hmc-btn-soft !min-h-[38px] !text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    Add another offering under shared calendar
+                  </button>
+                )}
               </div>
 
               <div>

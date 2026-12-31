@@ -67,6 +67,7 @@ test('TEST 02 & 12: Weekly slot confirmation filters strictly to available futur
 
   const fakeSlots = [
     { id: 'slot-avail', mentor_id: 'm-1', service_id: 'svc-1', start_at: confirmedStart.toISOString(), end_at: confirmedEnd.toISOString(), status: 'available' },
+    { id: 'slot-shared', mentor_id: 'm-1', service_id: null, start_at: new Date(confirmedStart.getTime() + 90 * 60_000).toISOString(), end_at: new Date(confirmedEnd.getTime() + 90 * 60_000).toISOString(), status: 'available' },
     { id: 'slot-unconf', mentor_id: 'm-1', service_id: 'svc-1', start_at: unconfirmedStart.toISOString(), end_at: unconfirmedEnd.toISOString(), status: 'unconfirmed' },
     { id: 'slot-blocked', mentor_id: 'm-1', service_id: 'svc-1', start_at: blockedStart.toISOString(), end_at: blockedEnd.toISOString(), status: 'blocked' },
   ]
@@ -148,9 +149,15 @@ test('TEST 02 & 12: Weekly slot confirmation filters strictly to available futur
   process.env.HELPAMART_OPERATIONS = ''
   try {
     const open = await openSlots(mockDb, offering)
-    assert.equal(open.length, 1)
+    assert.equal(open.length, 2)
     assert.equal(open[0].slotId, 'slot-avail')
     assert.equal(open[0].start, confirmedStart.toISOString())
+    assert.equal(open[1].slotId, 'slot-shared')
+
+    const secondOffering = { ...offering, service: { ...offering.service, id: 'svc-2', title: 'Decision Clarity' } }
+    const openSharedOnly = await openSlots(mockDb, secondOffering)
+    assert.equal(openSharedOnly.length, 1)
+    assert.equal(openSharedOnly[0].slotId, 'slot-shared')
   } finally {
     process.env.HELPAMART_OPERATIONS = prevOps
   }

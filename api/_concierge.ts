@@ -762,22 +762,16 @@ async function createConciergeMentor(
     approvalState,
   })
 
-  const { data: syncedSvcs } = await db
-    .from('hm_mentor_services')
-    .select('id')
-    .eq('mentor_id', mentorId)
-    .eq('active', true)
-
   // Optionally pre-generate initial candidate slots if supplied (never confirms automatically unless requested)
   if (Array.isArray(body?.initialSlotDates) && body.initialSlotDates.length > 0) {
     const startTime = TIME_RE.test(String(body?.initialStartTime || '')) ? String(body.initialStartTime) : '11:00'
     const endTime = TIME_RE.test(String(body?.initialEndTime || '')) ? String(body.initialEndTime) : '13:00'
     const tz = insertRow.timezone
     const dur = (servicesJson[0] as any)?.durationMinutes || 30
-    const primarySvcId = syncedSvcs?.[0]?.id || null
+    const explicitSvcId = UUID_RE.test(String(body?.serviceId || '')) ? String(body.serviceId) : null
     await insertSlotsFromDateList(db, {
       mentorId,
-      serviceId: primarySvcId,
+      serviceId: explicitSvcId,
       dates: body.initialSlotDates,
       startTime,
       endTime,
@@ -1047,7 +1041,7 @@ async function togglePublishConcierge(
   } else {
     const { error: pauseErr } = await db
       .from('hm_mentors')
-      .update({ status: 'paused' })
+      .update({ status: 'paused', is_verified: false })
       .eq('id', mentorId)
     if (pauseErr) throw pauseErr
   }
@@ -1139,6 +1133,7 @@ async function manageWeeklySlots(
   if (!mentor) return res.status(404).json({ error: 'Mentor not found.' })
   const tz = mentor.timezone || 'Asia/Kolkata'
   const dur = Math.min(180, Math.max(15, Number(body?.durationMinutes) || svc?.duration_minutes || 30))
+  const sharedServiceId = UUID_RE.test(String(body?.serviceId || '')) ? String(body.serviceId) : null
 
   if (mode === 'add_range') {
     const startDate = cleanStr(body?.startDate, 10)
@@ -1160,7 +1155,7 @@ async function manageWeeklySlots(
     const status = body?.confirmImmediately === true ? 'available' : 'unconfirmed'
     const out = await insertSlotsFromDateList(db, {
       mentorId,
-      serviceId: svc?.id || null,
+      serviceId: sharedServiceId,
       dates,
       startTime,
       endTime,
@@ -1187,7 +1182,7 @@ async function manageWeeklySlots(
     const status = body?.confirmImmediately === true ? 'available' : 'unconfirmed'
     const { error } = await db.from('hm_concierge_slots').insert({
       mentor_id: mentorId,
-      service_id: svc?.id || null,
+      service_id: sharedServiceId,
       slot_date: slotDate,
       start_at: startIso,
       end_at: endIso,
@@ -1230,7 +1225,7 @@ async function manageWeeklySlots(
         const slotDate = new Intl.DateTimeFormat('sv-SE', { timeZone: tz, dateStyle: 'short' }).format(new Date(sMs))
         return {
           mentor_id: mentorId,
-          service_id: s.service_id || svc?.id || null,
+          service_id: s.service_id || null,
           slot_date: slotDate,
           start_at: new Date(sMs).toISOString(),
           end_at: new Date(eMs).toISOString(),

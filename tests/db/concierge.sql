@@ -169,6 +169,15 @@ begin
   update public.hm_bookings set status = 'confirmed', meet_link = 'https://meet.google.com/hij-klmn-opq' where id = b2;
   assert (select count(*) = 2 from public.hm_bookings where mentor_id = cid and status = 'confirmed');
 
+  -- Shared null service_id slot works cleanly with reserve_complimentary_session & pause preserves verification_state
+  insert into public.hm_concierge_slots (mentor_id, service_id, slot_date, start_at, end_at, timezone, status, note)
+  values (cid, null, (current_date + 8), (current_date + 8) + interval '11 hours', (current_date + 8) + interval '11 hours 30 minutes', 'Asia/Kolkata', 'available', 'shared calendar slot');
+  assert exists (select 1 from public.hm_concierge_slots where mentor_id = cid and service_id is null and status = 'available');
+
+  update public.hm_mentors set status = 'paused', is_verified = false where id = cid;
+  assert (select status = 'paused' and verification_state = 'approved' from public.hm_mentors where id = cid);
+  update public.hm_mentors set status = 'published', is_verified = true where id = cid;
+
   -- Cancellation liberates future slot back to available automatically
   update public.hm_bookings set status = 'cancelled' where id = b1;
   assert (select status = 'available' and booking_id is null from public.hm_concierge_slots where id = slot1);

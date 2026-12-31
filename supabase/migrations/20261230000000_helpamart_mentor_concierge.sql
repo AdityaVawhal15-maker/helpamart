@@ -10,19 +10,23 @@ set local statement_timeout = '30s';
 -- 1. Support unclaimed admin-managed mentors & non-PII Concierge modes on hm_mentors
 do $$
 declare
-  c_name text;
+  c_row record;
 begin
-  -- Replace strict bidirectional publish=approved check so approved mentors may be temporarily
-  -- paused or archived without violating verification history, while still forbidding
-  -- status='published' unless verification_state='approved'.
-  select conname into c_name
-  from pg_constraint
-  where conrelid = 'public.hm_mentors'::regclass
-    and contype = 'c'
-    and pg_get_constraintdef(oid) ilike '%status%published%verification_state%approved%';
-  if c_name is not null then
-    execute format('alter table public.hm_mentors drop constraint %I', c_name);
-  end if;
+  -- Replace strict bidirectional publish=approved check and is_verified=published check so approved
+  -- Concierge mentors may be temporarily paused or archived without losing verification history,
+  -- while still forbidding status='published' or is_verified=true unless verification_state='approved'.
+  for c_row in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.hm_mentors'::regclass
+      and contype = 'c'
+      and (
+        pg_get_constraintdef(oid) ilike '%status%published%verification_state%approved%'
+        or pg_get_constraintdef(oid) ilike '%is_verified%status%published%'
+      )
+  loop
+    execute format('alter table public.hm_mentors drop constraint %I', c_row.conname);
+  end loop;
 end $$;
 
 alter table public.hm_mentors
