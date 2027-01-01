@@ -14,6 +14,20 @@ import { isValidMeetUrl, maskEmailForLog } from './_googleMeet.js'
 
 export const CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events'
 
+export class CalendarApiError extends Error {
+  readonly status: number
+  readonly reason: string
+  readonly apiDisabled: boolean
+
+  constructor(opts: { message: string; status: number; reason: string; apiDisabled: boolean }) {
+    super(opts.message)
+    this.name = 'CalendarApiError'
+    this.status = opts.status
+    this.reason = opts.reason
+    this.apiDisabled = opts.apiDisabled
+  }
+}
+
 export interface CalendarBookingInput {
   bookingId: string
   serviceTitle: string
@@ -204,10 +218,38 @@ export async function upsertBookingCalendarEvent(
   }
 
   if (!res.ok || !res.data) {
-    console.error(
-      `${prefix}${reqTag} event upsert failed status=${res.status} mentor=${maskEmailForLog(input.mentorEmail)}`,
+    const errObj =
+      res.data?.error && typeof res.data.error === 'object'
+        ? (res.data.error as Record<string, unknown>)
+        : null
+    const firstErr =
+      Array.isArray(errObj?.errors) && errObj.errors[0] && typeof errObj.errors[0] === 'object'
+        ? (errObj.errors[0] as Record<string, unknown>)
+        : null
+    const detailWithReason = Array.isArray(errObj?.details)
+      ? (errObj.details.find((d: unknown) => d && typeof d === 'object' && 'reason' in d) as
+          | Record<string, unknown>
+          | undefined)
+      : undefined
+    const reason = String(
+      detailWithReason?.reason || firstErr?.reason || errObj?.status || `HTTP_${res.status}`,
     )
-    throw new Error(`Calendar event provisioning failed (HTTP ${res.status}).`)
+    const errMsg = String(errObj?.message || '')
+    const apiDisabled =
+      res.status === 403 &&
+      (reason === 'SERVICE_DISABLED' ||
+        reason === 'accessNotConfigured' ||
+        /has not been used in project|is disabled/i.test(errMsg))
+
+    console.error(
+      `${prefix}${reqTag} event upsert failed status=${res.status} reason=${reason} mentor=${maskEmailForLog(input.mentorEmail)}`,
+    )
+    throw new CalendarApiError({
+      message: `Calendar event provisioning failed (HTTP ${res.status} ${reason}).`,
+      status: res.status,
+      reason,
+      apiDisabled,
+    })
   }
 
   const extracted = extractMeetEntryPoint(res.data)

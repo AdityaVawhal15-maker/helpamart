@@ -11,7 +11,7 @@ import {
   isValidMeetUrl,
   resolveCentralMeetCredentials,
 } from './_googleMeet.js'
-import { upsertBookingCalendarEvent } from './_googleCalendar.js'
+import { CalendarApiError, upsertBookingCalendarEvent } from './_googleCalendar.js'
 import { enqueueBookingReminders } from './_reminders.js'
 import { sendConciergeBookingNotifications } from './_conciergeEmails.js'
 
@@ -478,7 +478,7 @@ export async function finalize(
     .eq('id', bookingId).eq('payment_status', booking.payment_status).eq('status', booking.status)
     .is('meet_link', null).is('meet_claim', null).select('id').maybeSingle()
   if (lockError || !winner) throw Error('Already processing')
-  let meetUrl: string
+  let meetUrl = ''
   let spaceName: string | null = null
   let calendarEventId: string | null = booking.calendar_event_id ?? null
   let calendarStatus: string | null = booking.calendar_status ?? null
@@ -489,50 +489,63 @@ export async function finalize(
     const tokenInfo = await getGoogleAccessToken(credentials.credentials, db, { requestId, forceRefresh: false })
     const scopes = tokenInfo.grantedScope ? tokenInfo.grantedScope.split(/\s+/) : []
     const canUseCalendar = scopes.includes(MEET_CALENDAR_SCOPE) && !!effectiveMentorEmail && !!booking.student_email
+    let fallbackReason: string | null = null
     if (canUseCalendar) {
-      const { data: studentProfile } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
-      const cal = await upsertBookingCalendarEvent(
-        tokenInfo.accessToken,
-        {
-          bookingId,
-          serviceTitle: booking.service_title || '1:1 Mentorship Session',
-          mentorName,
-          mentorEmail: effectiveMentorEmail!,
-          studentName: studentProfile?.full_name || 'Student',
-          studentEmail: booking.student_email!,
-          startAt: booking.start_at,
-          endAt: booking.end_at,
-          timezone: booking.timezone,
-          notes: booking.notes || null,
-          sessionLanguage: booking.session_language || null,
-          discussionTopic: booking.discussion_topic || null,
-          hideGuestEmails: true,
-        },
-        { requestId },
-      )
-      calendarEventId = cal.eventId
-      if (cal.conferenceStatus !== 'ready' || !cal.meetUrl) {
-        calendarStatus = cal.conferenceStatus === 'pending' ? 'conference_pending' : 'conference_failed'
-        await db.from('hm_bookings').update({
-          calendar_event_id: calendarEventId,
-          calendar_status: calendarStatus,
-          meet_claim: null,
-          meet_claimed_at: null,
-          updated_at: new Date().toISOString(),
-        }).eq('id', bookingId).eq('meet_claim', claim)
-        throw new Error(calendarStatus === 'conference_pending' ? 'MEET_PENDING' : 'MEET_CONFERENCE_FAILED')
+      try {
+        const { data: studentProfile } = await db.from('hm_profiles').select('full_name').eq('id', ownerId).maybeSingle()
+        const cal = await upsertBookingCalendarEvent(
+          tokenInfo.accessToken,
+          {
+            bookingId,
+            serviceTitle: booking.service_title || '1:1 Mentorship Session',
+            mentorName,
+            mentorEmail: effectiveMentorEmail!,
+            studentName: studentProfile?.full_name || 'Student',
+            studentEmail: booking.student_email!,
+            startAt: booking.start_at,
+            endAt: booking.end_at,
+            timezone: booking.timezone,
+            notes: booking.notes || null,
+            sessionLanguage: booking.session_language || null,
+            discussionTopic: booking.discussion_topic || null,
+            hideGuestEmails: true,
+          },
+          { requestId },
+        )
+        calendarEventId = cal.eventId
+        if (cal.conferenceStatus !== 'ready' || !cal.meetUrl) {
+          calendarStatus = cal.conferenceStatus === 'pending' ? 'conference_pending' : 'conference_failed'
+          await db.from('hm_bookings').update({
+            calendar_event_id: calendarEventId,
+            calendar_status: calendarStatus,
+            meet_claim: null,
+            meet_claimed_at: null,
+            updated_at: new Date().toISOString(),
+          }).eq('id', bookingId).eq('meet_claim', claim)
+          throw new Error(calendarStatus === 'conference_pending' ? 'MEET_PENDING' : 'MEET_CONFERENCE_FAILED')
+        }
+        created = true
+        meetUrl = cal.meetUrl
+        calendarStatus = 'created'
+        const openAccess = await ensureMeetSpaceOpenAccess(tokenInfo.accessToken, meetUrl, { requestId })
+        if (openAccess.spaceName) spaceName = openAccess.spaceName
+      } catch (calErr) {
+        if (calErr instanceof CalendarApiError && (calErr.apiDisabled || calErr.status === 403)) {
+          console.warn(
+            `[FINALIZE] req=${requestId} Calendar API unavailable (${calErr.reason}); using Meet v2 space creation`,
+          )
+          fallbackReason = calErr.apiDisabled ? 'calendar_api_disabled' : 'calendar_permission_denied'
+        } else {
+          throw calErr
+        }
       }
-      created = true
-      meetUrl = cal.meetUrl
-      calendarStatus = 'created'
-      const openAccess = await ensureMeetSpaceOpenAccess(tokenInfo.accessToken, meetUrl, { requestId })
-      if (openAccess.spaceName) spaceName = openAccess.spaceName
-    } else {
+    }
+    if (!meetUrl) {
       const room = await createGoogleMeetRoomWithRecovery(credentials.credentials, db, { requestId })
       created = true
       meetUrl = room.meetingUri
       spaceName = room.spaceName || null
-      calendarStatus = 'scope_upgrade_required'
+      calendarStatus = fallbackReason || 'scope_upgrade_required'
     }
     const { error: saveError } = await db.from('hm_bookings').update({
       meet_link: meetUrl,

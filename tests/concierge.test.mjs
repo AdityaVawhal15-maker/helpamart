@@ -31,7 +31,7 @@ registerHooks({
 })
 
 const { buildConciergeEmailPreview, sendConciergeBookingChangeNotifications, sendConciergeBookingNotifications } = await import('../api/_conciergeEmails.ts')
-const { bookingCalendarEventId, upsertBookingCalendarEvent } = await import('../api/_googleCalendar.ts')
+const { CalendarApiError, bookingCalendarEventId, upsertBookingCalendarEvent } = await import('../api/_googleCalendar.ts')
 const { ensureMeetSpaceOpenAccess } = await import('../api/_googleMeet.ts')
 const { zonedLocalToIso } = await import('../api/_concierge.ts')
 const { openSlots } = await import('../api/_reservation.ts')
@@ -215,6 +215,39 @@ test('TEST 17 & 18: Calendar creation hides attendee list privacy (guestsCanSeeO
   assert.equal(sentBody.guestsCanSeeOtherGuests, false)
   assert.match(sentBody.description, /Topic Focus: Decision-Making/)
   assert.equal(cal.meetUrl, 'https://meet.google.com/abc-defg-hij')
+
+  // Disabled Calendar API surfaces structured CalendarApiError for clean Meet v2 fallback
+  await assert.rejects(
+    () =>
+      upsertBookingCalendarEvent(
+        'mock-oauth-token',
+        {
+          bookingId,
+          serviceTitle: 'Executive Strategy Session',
+          mentorName: 'Synthetic Exec',
+          mentorEmail: 'mentor@example.invalid',
+          studentName: 'Synthetic Learner',
+          studentEmail: 'learner@example.invalid',
+          startAt: '2027-01-09T05:30:00.000Z',
+          endAt: '2027-01-09T06:00:00.000Z',
+          timezone: 'Asia/Kolkata',
+        },
+        {
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                error: {
+                  code: 403,
+                  message: 'Google Calendar API has not been used in project 000 before or it is disabled.',
+                  details: [{ reason: 'SERVICE_DISABLED' }],
+                },
+              }),
+              { status: 403 },
+            ),
+        },
+      ),
+    err => err instanceof CalendarApiError && err.apiDisabled === true && err.reason === 'SERVICE_DISABLED',
+  )
 
   // Meet v2 OPEN access patch succeeds when permitted
   const openOutcome = await ensureMeetSpaceOpenAccess('mock-token', 'https://meet.google.com/abc-defg-hij', {
